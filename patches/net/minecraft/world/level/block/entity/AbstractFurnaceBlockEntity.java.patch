@@ -176,7 +176,7 @@
                                  changed = true;
                              }
                          } else {
-@@ -221,11 +_,13 @@
+@@ -221,11 +_,14 @@
          if (changed) {
              setChanged(level, pos, state);
          }
@@ -187,11 +187,12 @@
      private static void consumeFuel(ServerLevel level, BlockPos pos, NonNullList<ItemStack> items, ItemStack fuel) {
          Item fuelItem = fuel.getItem();
 -        ItemStackTemplate remainder = fuelItem.getCraftingRemainder();
++        // Neo: use stack-sensitive remainder getter
 +        ItemStackTemplate remainder = fuel.getCraftingRemainder();
          ItemStack newFuel = fuel;
          fuel.shrink(1);
          if (remainder != null) {
-@@ -254,30 +_,63 @@
+@@ -254,30 +_,65 @@
          return resultCount <= maxResultCount;
      }
  
@@ -243,18 +244,23 @@
 -    }
 -
 -    public float getSpeedMultiplier(ServerLevel level, ItemStack fuelItem) {
+-        return ResolvableFloat.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::speedMultiplier, this.getLootContext(level), 1.0F);
+-    }
+-
+-    private static int getTotalCookTime(RecipeHolder<? extends AbstractCookingRecipe> recipe, AbstractFurnaceBlockEntity entity) {
 +        return true; // Paper - make burn return a boolean again
 +    }
 +
 +    protected int getBurnDuration(ServerLevel level, ItemStack fuelItem) {
++        // Neo: add fuel stack to loot context
 +        return ResolvableInt.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::burnTime, this.getLootContext(level, fuelItem), 0);
 +    }
 +
 +    protected float getSpeedMultiplier(ServerLevel level, ItemStack fuelItem) {
-         return ResolvableFloat.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::speedMultiplier, this.getLootContext(level), 1.0F);
-     }
- 
--    private static int getTotalCookTime(RecipeHolder<? extends AbstractCookingRecipe> recipe, AbstractFurnaceBlockEntity entity) {
++        // Neo: add fuel stack to loot context
++        return ResolvableFloat.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::speedMultiplier, this.getLootContext(level, fuelItem), 1.0F);
++    }
++
 +    public static int getTotalCookTime(RecipeHolder<? extends AbstractCookingRecipe> recipe, AbstractFurnaceBlockEntity entity) {
 +        // Paper start - cook speed multiplier API
 +        return entity.cookSpeedMultiplier != 1.0d ? (int) Math.ceil(getTotalCookTimeVanilla(recipe, entity) / entity.cookSpeedMultiplier) : getTotalCookTimeVanilla(recipe, entity);
@@ -268,7 +274,7 @@
  
      @Override
      public void setItem(int slot, ItemStack itemStack) {
-+        setItem(slot, itemStack, false);
++        this.setItem(slot, itemStack, false);
 +    }
 +
 +    // Neo: Skip side-effects if insideTransaction is true so the caller can defer them until the transaction commits
@@ -312,10 +318,10 @@
 +    @Override
 +    public void onTransfer(int slot, int amountChange, net.neoforged.neoforge.transfer.transaction.TransactionContext transaction) {
 +        if (slot == 0) {
-+            int currentAmount = getItem(slot).getCount();
++            int currentAmount = this.getItem(slot).getCount();
 +            if (currentAmount == 0 || currentAmount == amountChange) {
-+                cookingResetJournal.updateSnapshots(transaction);
-+                needsCookingReset = true;
++                this.cookingResetJournal.updateSnapshots(transaction);
++                this.needsCookingReset = true;
 +            }
 +        }
 +    }

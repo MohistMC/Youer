@@ -1,15 +1,19 @@
 --- a/net/minecraft/world/level/block/StemBlock.java
 +++ b/net/minecraft/world/level/block/StemBlock.java
-@@ -63,13 +_,14 @@
+@@ -63,13 +_,18 @@
  
      @Override
      protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-+        if (!level.isAreaLoaded(pos, 1)) return; // Forge: prevent loading unloaded chunks when checking neighbor's light
++        // Neo: prevent loading unloaded chunks when checking neighbor's light
++        if (!level.isAreaLoaded(pos, 1)) {
++            return;
++        }
          if (level.getRawBrightness(pos, 0) >= 9) {
 -            float growthSpeed = CropBlock.getGrowthSpeed(this, level, pos);
 -            if (random.nextInt((int)(25.0F / growthSpeed) + 1) == 0) {
 +            float f = CropBlock.getGrowthSpeed(state, level, pos);
 +            if (net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextFloat() < ((this == Blocks.PUMPKIN_STEM ? level.spigotConfig.pumpkinModifier : level.spigotConfig.melonModifier) / (100.0F * (Math.floor((25.0F / f) + 1)))))) {
++                BlockState prevState = state;
                  int age = state.getValue(AGE);
                  if (age < 7) {
                      state = state.setValue(AGE, age + 1);
@@ -32,7 +36,7 @@
                          }
                      }
                  }
-+                net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, pos, state);
++                net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, pos, prevState);
              }
          }
      }

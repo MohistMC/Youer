@@ -17,11 +17,11 @@
          Level level = player.level();
          player.sendOverlayMessage(Component.translatable("container.isLocked", displayName));
          if (!level.isClientSide()) {
-@@ -124,9 +_,17 @@
+@@ -124,8 +_,17 @@
  
      @Override
      public void setItem(int slot, ItemStack itemStack) {
-+        setItem(slot, itemStack, false);
++        this.setItem(slot, itemStack, false);
 +    }
 +
 +    // Neo: Skip side-effects if insideTransaction is true so the caller can defer them until the transaction commits
@@ -29,13 +29,12 @@
 +    public void setItem(int slot, ItemStack itemStack, boolean insideTransaction) {
          this.getItems().set(slot, itemStack);
          itemStack.limitSize(this.getMaxStackSize(itemStack));
--        this.setChanged();
-+        if (!insideTransaction) {
-+            this.setChanged();
++        if (insideTransaction) {
++            return;
 +        }
+         this.setChanged();
      }
  
-     @Override
 @@ -177,15 +_,29 @@
          output.discard("Items");
      }

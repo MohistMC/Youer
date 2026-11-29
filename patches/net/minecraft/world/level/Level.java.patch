@@ -29,14 +29,6 @@
  import net.minecraft.sounds.SoundEvent;
  import net.minecraft.sounds.SoundEvents;
  import net.minecraft.sounds.SoundSource;
-@@ -48,7 +_,6 @@
- import net.minecraft.world.damagesource.DamageSource;
- import net.minecraft.world.damagesource.DamageSources;
- import net.minecraft.world.entity.Entity;
--import net.minecraft.world.entity.EntityEvent;
- import net.minecraft.world.entity.EntitySelector;
- import net.minecraft.world.entity.boss.enderdragon.EnderDragon;
- import net.minecraft.world.entity.boss.enderdragon.EnderDragonPart;
 @@ -58,6 +_,7 @@
  import net.minecraft.world.item.crafting.RecipeAccess;
  import net.minecraft.world.level.biome.Biome;
@@ -1067,7 +1059,7 @@
          LevelChunk chunk = this.getChunkAt(pos);
          Block block = blockState.getBlock();
 +
-+        pos = pos.immutable(); // Forge - prevent mutable BlockPos leaks
++        pos = pos.immutable(); // Neo - prevent mutable BlockPos leaks
 +        net.neoforged.neoforge.common.util.BlockSnapshot blockSnapshot = null;
 +        if (this.captureBlockSnapshots && !this.isClientSide) {
 +            blockSnapshot = net.neoforged.neoforge.common.util.BlockSnapshot.create(this.dimension, this, pos, updateFlags);
@@ -1116,13 +1108,13 @@
 +        return true;
 +    }
 +
-+    // Split off from original setBlockState(BlockPos, BlockState, int, int) method in order to directly send client and physic updates
++    /// Neo: split off from [#setBlock(BlockPos, BlockState, int, int)] in order to directly send client and physic updates
 +    public void markAndNotifyBlock(BlockPos pos, @Nullable LevelChunk chunk, BlockState oldState, BlockState blockState, int updateFlags, int updateLimit) {
 +        Block block = blockState.getBlock();
          BlockState newState = this.getBlockState(pos);
          if (newState == blockState) {
              if (oldState != newState) {
-@@ -253,15 +_,66 @@
+@@ -253,15 +_,67 @@
              if ((updateFlags & 16) == 0 && updateLimit > 0) {
                  int neighbourUpdateFlags = updateFlags & -34;
                  oldState.updateIndirectNeighbourShapes(this, pos, neighbourUpdateFlags, updateLimit - 1);
@@ -1148,6 +1140,7 @@
 -
 -        return true;
 -    }
++            // Neo: notify the block that its state changed
 +            blockState.onBlockStateChange(this, pos, oldState);
 +        }
 +    }
@@ -1280,7 +1273,7 @@
          return chunk.getBlockState(pos);
      }
  
-@@ -452,9 +_,18 @@
+@@ -452,9 +_,19 @@
      }
  
      public void addBlockEntityTicker(TickingBlockEntity ticker) {
@@ -1288,6 +1281,7 @@
          (this.tickingBlockEntities ? this.pendingBlockEntityTickers : this.blockEntityTickers).add(ticker);
      }
  
++    /// Neo: capture the given newly added BEs to call [BlockEntity#onLoad()] on
 +    public void addFreshBlockEntities(java.util.Collection<BlockEntity> beList) {
 +        if (this.tickingBlockEntities) {
 +            this.pendingFreshBlockEntities.addAll(beList);
@@ -1403,11 +1397,12 @@
              this.getChunkAt(pos).addAndRegisterBlockEntity(blockEntity);
          }
      }
-@@ -630,6 +_,7 @@
+@@ -630,6 +_,8 @@
          if (this.isInValidBounds(pos)) {
              this.getChunkAt(pos).removeBlockEntity(pos);
          }
-+        this.updateNeighbourForOutputSignal(pos, getBlockState(pos).getBlock()); //Notify neighbors of changes
++        // Neo: Notify neighbors of changes
++        this.updateNeighbourForOutputSignal(pos, this.getBlockState(pos).getBlock());
      }
  
      public boolean isLoaded(BlockPos pos) {
@@ -1570,34 +1565,40 @@
  
      public <T extends Entity> boolean hasEntities(EntityTypeTest<Entity, T> type, AABB bb, Predicate<? super T> selector) {
          Profiler.get().incrementCounter("hasEntities");
-@@ -783,7 +_,7 @@
+@@ -750,6 +_,7 @@
+                 return Continuation.ABORT;
+             }
+ 
++            if (false) // Neo: disable dragon-specific handling, part entities are handled below
+             if (e instanceof EnderDragon enderDragon) {
+                 for (EnderDragonPart subEntity : enderDragon.getSubEntities()) {
+                     T castSubPart = type.tryCast(subEntity);
+@@ -762,6 +_,14 @@
+ 
+             return Continuation.CONTINUE;
+         });
++        // Neo: handle part entities
++        for (net.neoforged.neoforge.entity.PartEntity<?> p : this.dragonParts()) {
++            T t = type.tryCast(p);
++            if (t != null && t.getBoundingBox().intersects(bb) && selector.test(t)) {
++                hasEntities.setTrue();
++                break;
++            }
++        }
+         return hasEntities.isTrue();
+     }
+ 
+@@ -783,7 +_,8 @@
          return this.getPlayerByUUID(uuid);
      }
  
 -    public abstract Collection<EnderDragonPart> dragonParts();
++    // Neo: widen generic to support non-dragon part entities
 +    public abstract Collection<? extends net.neoforged.neoforge.entity.PartEntity<?>> dragonParts();
  
      public void blockEntityChanged(BlockPos pos) {
          if (this.hasChunkAt(pos)) {
-@@ -810,7 +_,7 @@
-         return true;
-     }
- 
--    public void broadcastEntityEvent(Entity entity, @EntityEvent.Value byte event) {
-+    public void broadcastEntityEvent(Entity entity, byte event) {
-     }
- 
-     public void broadcastDamageEvent(Entity entity, DamageSource source) {
-@@ -886,7 +_,7 @@
- 
-     public abstract @Nullable MapItemSavedData getMapData(MapId id);
- 
--    public void globalLevelEvent(@LevelEvent.Value int type, BlockPos pos, int data) {
-+    public void globalLevelEvent(int type, BlockPos pos, int data) {
-     }
- 
-     public CrashReportCategory fillReportDetails(CrashReport report) {
-@@ -915,17 +_,20 @@
+@@ -915,17 +_,23 @@
  
      public abstract Scoreboard getScoreboard();
  
@@ -1610,11 +1611,11 @@
              BlockPos relativePos = pos.relative(direction);
              if (this.hasChunkAt(relativePos)) {
                  BlockState state = this.getBlockState(relativePos);
--                if (state.is(Blocks.COMPARATOR)) {
--                    this.neighborChanged(state, relativePos, changedBlock, null, false);
--                } else if (state.isRedstoneConductor(this, relativePos)) {
++                // Neo: broken BE update handling patch, requires BC to fix
 +                state.onNeighborChange(this, relativePos, pos);
-+                if (state.isRedstoneConductor(this, relativePos)) {
+                 if (state.is(Blocks.COMPARATOR)) {
+                     this.neighborChanged(state, relativePos, changedBlock, null, false);
+                 } else if (state.isRedstoneConductor(this, relativePos)) {
                      relativePos = relativePos.relative(direction);
                      state = this.getBlockState(relativePos);
 -                    if (state.is(Blocks.COMPARATOR)) {

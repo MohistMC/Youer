@@ -230,10 +230,11 @@
                  } catch (RejectedExecutionException ignored) {
                      this.disconnect(Component.translatable("multiplayer.disconnect.server_shutdown"));
                  } catch (ClassCastException exception) {
-@@ -199,6 +_,7 @@
+@@ -199,6 +_,8 @@
              throw new IllegalStateException("Invalid inbound protocol: " + protocol.id());
          }
  
++        // Neo: capture the inbound protocol
 +        this.inboundProtocol = protocol;
          this.packetListener = packetListener;
          this.disconnectListener = null;
@@ -562,7 +563,7 @@
  
      public boolean isConnected() {
          return this.channel != null && this.channel.isOpen();
-@@ -536,44 +_,75 @@
+@@ -536,34 +_,45 @@
          }
      }
  
@@ -618,11 +619,7 @@
              } else {
                  this.disconnectionHandled = true;
                  PacketListener packetListener = this.getPacketListener();
-                 PacketListener disconnectListener = packetListener != null ? packetListener : this.disconnectListener;
-                 if (disconnectListener != null) {
-                     DisconnectionDetails details = Objects.requireNonNullElseGet(
--                        this.getDisconnectionDetails(), () -> new DisconnectionDetails(Component.translatable("multiplayer.disconnect.generic"))
-+                            this.getDisconnectionDetails(), () -> new DisconnectionDetails(Component.translatable("multiplayer.disconnect.generic"))
+@@ -574,6 +_,26 @@
                      );
                      disconnectListener.onDisconnect(details);
                  }
@@ -649,19 +646,22 @@
              }
          }
      }
-@@ -589,4 +_,108 @@
+@@ -589,4 +_,111 @@
      public void setBandwidthLogger(LocalSampleLogger bandwidthLogger) {
          this.bandwidthDebugMonitor = new BandwidthDebugMonitor(bandwidthLogger);
      }
 +
++    /// Neo: {@return the underlying Netty channel}
 +    public Channel channel() {
 +        return this.channel;
 +    }
 +
++    /// Neo: {@return the direction of this connection}
 +    public PacketFlow getDirection() {
 +        return this.receiving;
 +    }
 +
++    /// Neo: {@return the active inbound protocol}
 +    public ProtocolInfo<?> getInboundProtocol() {
 +        return Objects.requireNonNull(this.inboundProtocol, "Inbound protocol not set?");
 +    }

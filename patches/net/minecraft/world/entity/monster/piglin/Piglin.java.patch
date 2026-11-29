@@ -121,11 +121,12 @@
      }
  
      protected ItemStack addToInventory(ItemStack itemStack) {
-@@ -165,7 +_,12 @@
+@@ -165,7 +_,13 @@
          return Monster.createMonsterAttributes().add(Attributes.MAX_HEALTH, 16.0).add(Attributes.MOVEMENT_SPEED, 0.35F).add(Attributes.ATTACK_DAMAGE, 5.0);
      }
  
 -    public static boolean checkPiglinSpawnRules(EntityType<Piglin> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
++    // Neo: widen generic to support subclasses
 +    public static boolean checkPiglinSpawnRules(EntityType<? extends Piglin> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
 +        // Purpur start - Config to disable hostile mob spawn on ice
 +        if (canSpawnInBlueAndPackedIce(level, pos)) {
@@ -143,20 +144,22 @@
          this.getBrain().tick(level, this);
          profiler.pop();
          PiglinAi.updateActivity(this);
-@@ -316,7 +_,7 @@
+@@ -316,7 +_,8 @@
          } else if (this.isChargingCrossbow()) {
              return PiglinArmPose.CROSSBOW_CHARGE;
          } else {
 -            return this.isHolding(Items.CROSSBOW) && CrossbowItem.isCharged(this.getWeaponItem()) ? PiglinArmPose.CROSSBOW_HOLD : PiglinArmPose.DEFAULT;
++            // Neo: add support for modded crossbows
 +            return this.isHolding(is -> is.getItem() instanceof net.minecraft.world.item.CrossbowItem) && CrossbowItem.isCharged(this.getWeaponItem()) ? PiglinArmPose.CROSSBOW_HOLD : PiglinArmPose.DEFAULT;
          }
      }
  
-@@ -345,7 +_,7 @@
+@@ -345,7 +_,8 @@
  
      @Override
      public boolean canUseNonMeleeWeapon(ItemStack item) {
 -        return item.getItem() == Items.CROSSBOW || item.has(DataComponents.KINETIC_WEAPON);
++        // Neo: add support for modded crossbows
 +        return item.is(net.neoforged.neoforge.common.Tags.Items.PIGLIN_USABLE_CROSSBOWS) || item.has(DataComponents.KINETIC_WEAPON);
      }
  

@@ -1,56 +1,65 @@
 --- a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
 +++ b/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
-@@ -104,11 +_,24 @@
+@@ -104,32 +_,44 @@
                  Vec3 teleportPos = this.oldPosition();
                  if (owner instanceof ServerPlayer player) {
                      if (player.connection.isAcceptingMessages()) {
 -                        if (this.random.nextFloat() < 0.05F && level.isSpawningMonsters() && level.getLevelData().getDifficulty() != Difficulty.PEACEFUL) {
-+                        // CraftBukkit start
-+                        // Store pre teleportation position as the teleport has been moved up.
-+                        final double preTeleportX = player.getX(), preTeleportY = player.getY(), preTeleportZ = player.getZ();
-+                        final float preTeleportYRot = player.getYRot(), preTeleportXRot = player.getXRot();
-+                        ServerPlayer newOwner = player.teleport(new TeleportTransition(
-+                            level, teleportPos, Vec3.ZERO, 0.0F, 0.0F, Relative.ROTATION, TeleportTransition.DO_NOTHING).withCause(org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.ENDER_PEARL));
-+                        if (newOwner == null) {
-+                            this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.HIT);
-+                            return;
-+                        }
-+                        net.neoforged.neoforge.event.entity.EntityTeleportEvent.EnderPearl event = net.neoforged.neoforge.event.EventHooks.onEnderPearlLand(player, this.getX(), this.getY(), this.getZ(), this, 5.0F, hitResult);
-+                        if (!event.isCanceled()) { // Don't indent to lower patch size
-+                        if (this.random.nextFloat() < level.purpurConfig.enderPearlEndermiteChance && level.isSpawningMonsters() && level.getLevelData().getDifficulty() != Difficulty.PEACEFUL) {
-                             Endermite endermite = EntityTypes.ENDERMITE.create(level, EntitySpawnReason.TRIGGERED);
-                             if (endermite != null) {
+-                            Endermite endermite = EntityTypes.ENDERMITE.create(level, EntitySpawnReason.TRIGGERED);
+-                            if (endermite != null) {
 -                                endermite.snapTo(owner.getX(), owner.getY(), owner.getZ(), owner.getYRot(), owner.getXRot());
 -                                level.addFreshEntity(endermite);
-+                                endermite.setPlayerSpawned(true); // Purpur - Add back player spawned endermite API
-+                                endermite.snapTo(preTeleportX, preTeleportY, preTeleportZ, preTeleportYRot, preTeleportXRot); // Paper - spawn endermite at pre teleport position as teleport has been moved up
-+                                level.addFreshEntity(endermite, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.ENDER_PEARL); // Paper - add reason
-                             }
-                         }
- 
-@@ -116,20 +_,25 @@
-                             owner.setPortalCooldown();
-                         }
- 
+-                            }
+-                        }
+-
+-                        if (this.isOnPortalCooldown()) {
+-                            owner.setPortalCooldown();
+-                        }
+-
 -                        ServerPlayer newOwner = player.teleport(
 -                            new TeleportTransition(level, teleportPos, Vec3.ZERO, 0.0F, 0.0F, Relative.ROTATION, TeleportTransition.DO_NOTHING)
 -                        );
-+                        // CraftBukkit start - moved up
-+                        // ServerPlayer newOwner = player.teleport(
-+                        //     new TeleportTransition(
-+                        //         level, teleportPos, Vec3.ZERO, 0.0F, 0.0F, Relative.union(Relative.ROTATION, Relative.DELTA), TeleportTransition.DO_NOTHING
-+                        //     )
-+                        // );
-+                        // CraftBukkit end - moved up
-                         if (newOwner != null) {
-                             newOwner.resetFallDistance();
-                             newOwner.resetCurrentImpulseContext();
+-                        if (newOwner != null) {
+-                            newOwner.resetFallDistance();
+-                            newOwner.resetCurrentImpulseContext();
 -                            newOwner.hurtServer(player.level(), this.damageSources().enderPearl(), 5.0F);
-+                            newOwner.hurtServer(player.level(), this.damageSources().enderPearl().eventEntityDamager(this), this.level().purpurConfig.enderPearlDamage); // CraftBukkit // Paper - fix DamageSource API
-                         }
- 
-                         this.playSound(level, teleportPos);
-+                        } //Forge: End
+-                        }
+-
+-                        this.playSound(level, teleportPos);
++                        net.neoforged.neoforge.event.entity.EntityTeleportEvent.EnderPearl event = net.neoforged.neoforge.event.EventHooks.onEnderPearlLand(player, this.getX(), this.getY(), this.getZ(), this, this.level().purpurConfig.enderPearlDamage, hitResult);
++                        if (!event.isCanceled()) {
++                            teleportPos = event.getTarget();
++                            // CraftBukkit start
++                            // Store pre teleportation position as the teleport has been moved up.
++                            final double preTeleportX = player.getX(), preTeleportY = player.getY(), preTeleportZ = player.getZ();
++                            final float preTeleportYRot = player.getYRot(), preTeleportXRot = player.getXRot();
++                            ServerPlayer newOwner = player.teleport(new TeleportTransition(
++                                level, teleportPos, Vec3.ZERO, 0.0F, 0.0F, Relative.ROTATION, TeleportTransition.DO_NOTHING).withCause(org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.ENDER_PEARL));
++                            if (newOwner == null) {
++                                this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.HIT);
++                                return;
++                            }
++                            if (this.random.nextFloat() < level.purpurConfig.enderPearlEndermiteChance && level.isSpawningMonsters() && level.getLevelData().getDifficulty() != Difficulty.PEACEFUL) {
++                                Endermite endermite = EntityTypes.ENDERMITE.create(level, EntitySpawnReason.TRIGGERED);
++                                if (endermite != null) {
++                                    endermite.setPlayerSpawned(true); // Purpur - Add back player spawned endermite API
++                                    endermite.snapTo(preTeleportX, preTeleportY, preTeleportZ, preTeleportYRot, preTeleportXRot); // Paper - spawn endermite at pre teleport position as teleport has been moved up
++                                    level.addFreshEntity(endermite, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.ENDER_PEARL); // Paper - add reason
++                                }
++                            }
++
++                            if (this.isOnPortalCooldown()) {
++                                owner.setPortalCooldown();
++                            }
++
++                            if (newOwner != null) {
++                                newOwner.resetFallDistance();
++                                newOwner.resetCurrentImpulseContext();
++                                newOwner.hurtServer(player.level(), this.damageSources().enderPearl().eventEntityDamager(this), event.getAttackDamage()); // CraftBukkit // Paper - fix DamageSource API
++                            }
++
++                            this.playSound(level, teleportPos);
++                        }
                      }
                  } else {
                      Entity newOwner = owner.teleport(

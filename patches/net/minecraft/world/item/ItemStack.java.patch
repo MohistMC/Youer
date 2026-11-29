@@ -69,14 +69,14 @@
 +        var e = net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.UseItemOnBlockEvent(context, net.neoforged.neoforge.event.entity.player.UseItemOnBlockEvent.UsePhase.ITEM_AFTER_BLOCK));
 +        if (e.isCanceled()) return e.getCancellationResult();
 +        if (!context.getLevel().isClientSide()) return net.neoforged.neoforge.common.CommonHooks.onPlaceItemIntoWorld(context);
-+        return onItemUse(context, (c) -> getItem().useOn(context));
++        return onItemUse(context, this.getItem()::useOn);
 +    }
 +
 +    @Override
 +    public InteractionResult onItemUseFirst(UseOnContext context) {
 +        var e = net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.UseItemOnBlockEvent(context, net.neoforged.neoforge.event.entity.player.UseItemOnBlockEvent.UsePhase.ITEM_BEFORE_BLOCK));
 +        if (e.isCanceled()) return e.getCancellationResult();
-+        return onItemUse(context, (c) -> getItem().onItemUseFirst(this, context));
++        return onItemUse(context, (c) -> this.getItem().onItemUseFirst(this, c));
 +    }
 +
 +    private InteractionResult onItemUse(UseOnContext context, java.util.function.Function<UseOnContext, InteractionResult> callback) {
@@ -354,6 +354,16 @@
      public static boolean matchesIgnoringComponents(ItemStack a, ItemStack b, Predicate<DataComponentType<?>> ignoredPredicate) {
          if (a == b) {
              return true;
+@@ -722,6 +_,9 @@
+ 
+         if (level instanceof ServerLevel serverLevel) {
+             this.getItem().inventoryTick(this, serverLevel, owner, slot);
++        } else {
++            // Neo: Add support for ticking items in the inventory on the client side
++            this.getItem().clientInventoryTick(this, level, owner, slot);
+         }
+     }
+ 
 @@ -763,6 +_,12 @@
          return this.getItem().useOnRelease(this);
      }

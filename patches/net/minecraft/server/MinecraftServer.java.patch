@@ -135,17 +135,13 @@
      private final StructureTemplateManager structureTemplateManager;
      private final ServerTickRateManager tickRateManager;
      private final ServerDebugSubscribers debugSubscribers = new ServerDebugSubscribers(this);
-@@ -288,12 +_,226 @@
+@@ -288,12 +_,222 @@
      private final SuppressedExceptionCollector suppressedExceptions = new SuppressedExceptionCollector();
      private final DiscontinuousFrame tickFrame;
      private final PacketProcessor packetProcessor;
 -    private final TimerQueue<MinecraftServer> scheduledEvents;
 +    // Paper - per-level scheduledEvents
      private final ServerClockManager clockManager;
-+    private static final com.google.gson.Gson STATUS_GSON = new com.google.gson.Gson();
-+    /// Neo: cache the server status JSON in case a client spams requests
-+    @Nullable
-+    private String cachedServerStatus;
 +    private final Map<ResourceKey<Level>, long[]> perWorldTickTimes = Maps.newIdentityHashMap();
 +
 +    /// Neo: data attachments scoped to this server
@@ -912,7 +908,7 @@
          this.running = false;
          if (wait) {
              try {
-@@ -701,37 +_,233 @@
+@@ -701,37 +_,232 @@
          }
      }
  
@@ -1058,8 +1054,7 @@
 +            this.initTickSchedule(); // Paper - improve tick loop
              this.statusIcon = this.loadStatusIcon().orElse(null);
              this.status = this.buildServerStatus();
-+            resetStatusCache(status);
-+
+ 
 +            // Spigot start
 +            // Paper start
 +            LOGGER.info("Running delayed init tasks");
@@ -1107,7 +1102,7 @@
 +                }
 +            }
 +            // Purpur end - Migrate Setting to reintroduce end void rings
- 
++
              while (this.running) {
 -                long thisTickNanos;
 +                final long tickStart = System.nanoTime(); // Paper - improve tick loop
@@ -1317,7 +1312,7 @@
                  this.emptyTicks++;
              } else {
                  this.emptyTicks = 0;
-@@ -957,25 +_,67 @@
+@@ -957,12 +_,26 @@
                      this.autoSave();
                  }
  
@@ -1344,9 +1339,7 @@
          this.tickRateManager.tick();
          this.tickChildren(haveTime);
          if (nano - this.lastServerStatus >= STATUS_EXPIRE_TIME_NANOS) {
-             this.lastServerStatus = nano;
-             this.status = this.buildServerStatus();
-+            this.resetStatusCache(status);
+@@ -971,11 +_,38 @@
          }
  
          this.ticksUntilAutosave--;
@@ -2047,7 +2040,7 @@
      }
  
      public boolean acceptsTransfers() {
-@@ -2204,6 +_,24 @@
+@@ -2204,6 +_,21 @@
          return this.debugSubscribers;
      }
  
@@ -2060,13 +2053,10 @@
 +        return this.perWorldTickTimes.get(dim);
 +    }
 +
-+    private void resetStatusCache(ServerStatus status) {
-+        this.cachedServerStatus = STATUS_GSON.toJson(ServerStatus.CODEC.encodeStart(com.mojang.serialization.JsonOps.INSTANCE, status)
-+                .result().orElseThrow());
-+    }
-+
++    /// @deprecated Neo: cached status is non-functional
++    @Deprecated(forRemoval = true, since = "26.3")
 +    public @Nullable String getStatusJson() {
-+        return this.cachedServerStatus;
++        return null;
 +    }
 +
      public enum MultiplayerScope {

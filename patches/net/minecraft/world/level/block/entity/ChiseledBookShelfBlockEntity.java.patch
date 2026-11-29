@@ -18,10 +18,30 @@
  import org.slf4j.Logger;
  
  public class ChiseledBookShelfBlockEntity extends BlockEntity implements ListBackedContainer {
-@@ -27,6 +_,41 @@
+@@ -27,6 +_,61 @@
      private static final int DEFAULT_LAST_INTERACTED_SLOT = -1;
      private final NonNullList<ItemStack> items = NonNullList.withSize(6, ItemStack.EMPTY);
      public int lastInteractedSlot = -1;
++	// Neo: Make lastInteractedSlot transactional, and defer updateState until end of a transaction
++    private final net.neoforged.neoforge.transfer.transaction.SnapshotJournal<Integer> lastInteractedSlotJournal = new net.neoforged.neoforge.transfer.transaction.SnapshotJournal<>() {
++        @Override
++        protected Integer createSnapshot() {
++            return lastInteractedSlot;
++        }
++
++        @Override
++        protected void revertToSnapshot(Integer snapshot) {
++            lastInteractedSlot = snapshot;
++        }
++
++        @Override
++        protected void onRootCommit(Integer originalState) {
++            // If the block entity was removed, skip updateState to avoid the setBlock call that would overwrite the current block
++            if (!isRemoved()) {
++                updateState(lastInteractedSlot);
++            }
++        }
++    };
 +    // CraftBukkit start - add fields and methods
 +    public List<HumanEntity> transaction = new java.util.ArrayList<>();
 +    private int maxStack = 1;
@@ -78,7 +98,7 @@
          }
  
          return retrievedItem;
-@@ -88,12 +_,50 @@
+@@ -88,12 +_,31 @@
  
      @Override
      public void setItem(int slot, ItemStack itemStack) {
@@ -104,29 +124,10 @@
          }
 +    }
 +
-+    // Neo: Make lastInteractedSlot transactional, and defer updateState until end of a transaction
-+    private final net.neoforged.neoforge.transfer.transaction.SnapshotJournal<Integer> lastInteractedSlotJournal = new net.neoforged.neoforge.transfer.transaction.SnapshotJournal<>() {
-+        @Override
-+        protected Integer createSnapshot() {
-+            return lastInteractedSlot;
-+        }
-+        @Override
-+        protected void revertToSnapshot(Integer snapshot) {
-+            lastInteractedSlot = snapshot;
-+        }
-+        @Override
-+        protected void onRootCommit(Integer originalState) {
-+            // If the block entity was removed, skip updateState to avoid the setBlock call that would overwrite the current block
-+            if (!isRemoved()) {
-+                updateState(lastInteractedSlot);
-+            }
-+        }
-+    };
-+
 +    @Override
 +    public void onTransfer(int slot, int amountChange, net.neoforged.neoforge.transfer.transaction.TransactionContext transaction) {
 +        this.lastInteractedSlotJournal.updateSnapshots(transaction);
-+        lastInteractedSlot = slot;
++        this.lastInteractedSlot = slot;
      }
  
      @Override

@@ -9,7 +9,7 @@
  import java.util.Optional;
  import net.minecraft.core.BlockPos;
  import net.minecraft.core.Holder;
-@@ -18,12 +_,51 @@
+@@ -18,12 +_,58 @@
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.Vec3;
  import net.minecraft.world.ticks.ContainerSingleItem;
@@ -22,6 +22,13 @@
      public static final String TICKS_SINCE_SONG_STARTED_TAG_ID = "ticks_since_song_started";
      private ItemStack item = ItemStack.EMPTY;
      private final JukeboxSongPlayer jukeboxSongPlayer = new JukeboxSongPlayer(this::onSongChanged, this.getBlockPos());
++    // Neo: Support deferring non-transactional notification and song player update until the end of a transaction
++    private final net.neoforged.neoforge.transfer.transaction.RootCommitJournal itemChangedJournal =
++            new net.neoforged.neoforge.transfer.transaction.RootCommitJournal(() -> {
++                if (!isRemoved()) {
++                    itemChanged();
++                }
++            });
 +    // CraftBukkit start - add fields and methods
 +    public List<HumanEntity> transaction = new java.util.ArrayList<HumanEntity>();
 +    private int maxStack = MAX_STACK;
@@ -61,37 +68,33 @@
  
      public JukeboxBlockEntity(BlockPos worldPosition, BlockState blockState) {
          super(BlockEntityTypes.JUKEBOX, worldPosition, blockState);
-@@ -109,9 +_,34 @@
-         return retrievedItem;
+@@ -110,8 +_,30 @@
      }
  
-+    // Neo: Support deferring non-transactional notification and song player update until the end of a transaction
-+    private final net.neoforged.neoforge.transfer.transaction.RootCommitJournal itemChangedJournal =
-+            new net.neoforged.neoforge.transfer.transaction.RootCommitJournal(() -> {
-+                if (!isRemoved()) {
-+                    itemChanged();
-+                }
-+            });
-+    @Override
+     @Override
 +    public void onTransfer(int slot, int amountChange, net.neoforged.neoforge.transfer.transaction.TransactionContext transaction) {
-+        itemChangedJournal.updateSnapshots(transaction);
++        this.itemChangedJournal.updateSnapshots(transaction);
 +    }
 +
++    /// Neo: handle transaction-aware inventory mutation
 +    @Override
 +    public void setItem(int slot, ItemStack stack, boolean insideTransaction) {
 +        if (slot == 0) {
 +            if (insideTransaction) {
 +                this.item = stack;
 +            } else {
-+                setTheItem(stack);
++                this.setTheItem(stack);
 +            }
 +        }
 +    }
-     @Override
++
++    @Override
      public void setTheItem(ItemStack itemStack) {
          this.item = itemStack;
-+        itemChanged();
++        this.itemChanged();
 +    }
++
++    /// Neo: extracted from [#setTheItem(ItemStack)] for use in transaction commit
 +    private void itemChanged() {
          boolean itemWasInserted = !this.item.isEmpty();
          Optional<Holder<JukeboxSong>> maybeSong = JukeboxSong.fromStack(this.item);

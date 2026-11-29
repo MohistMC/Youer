@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/monster/cubemob/MagmaCube.java
 +++ b/net/minecraft/world/entity/monster/cubemob/MagmaCube.java
-@@ -46,13 +_,76 @@
+@@ -46,13 +_,77 @@
          this.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, IronGolem.class, true));
      }
  
@@ -66,6 +66,7 @@
          return Monster.createMonsterAttributes().add(Attributes.MOVEMENT_SPEED, 0.2F);
      }
  
++    // Neo: widen generic to support subclasses
      public static boolean checkMagmaCubeSpawnRules(
 -        EntityType<MagmaCube> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random
 +        EntityType<? extends MagmaCube> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random
@@ -78,7 +79,7 @@
          return level.getDifficulty() != Difficulty.PEACEFUL;
      }
  
-@@ -96,17 +_,29 @@
+@@ -96,17 +_,30 @@
          float sizeJumpBoostPower = this.getSize() * 0.1F;
          this.setDeltaMovement(movement.x, this.getJumpPower() + sizeJumpBoostPower, movement.z);
          this.needsSync = true;
@@ -86,8 +87,9 @@
 +        net.neoforged.neoforge.common.CommonHooks.onLivingJump(this);
      }
  
++    /// @deprecated Neo: use [#jumpInFluid] instead
++    @Deprecated
      @Override
-+    @Deprecated // FORGE: use jumpInFluid instead
      protected void jumpInLiquid(TagKey<Fluid> type) {
 -        if (type == FluidTags.LAVA) {
 +        this.jumpInLiquidInternal(() -> type == FluidTags.LAVA, () -> super.jumpInLiquid(type));

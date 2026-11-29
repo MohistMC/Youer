@@ -1,13 +1,27 @@
 --- a/net/minecraft/client/player/LocalPlayer.java
 +++ b/net/minecraft/client/player/LocalPlayer.java
-@@ -560,7 +_,14 @@
+@@ -231,6 +_,11 @@
+     }
+ 
+     @Override
++    public void resetLastActionTime() {
++
++    }
++
++    @Override
+     public void tick() {
+         if (this.connection.hasClientLoaded()) {
+             this.dropSpamThrottler.tick();
+@@ -560,7 +_,16 @@
  
      @Override
      public void playSound(SoundEvent sound, float volume, float pitch) {
 -        this.level().playLocalSound(this.getX(), this.getY(), this.getZ(), sound, this.getSoundSource(), volume, pitch, false);
 +        net.minecraft.core.Holder<SoundEvent> holder = net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(sound);
 +        net.neoforged.neoforge.event.PlayLevelSoundEvent.AtEntity event = net.neoforged.neoforge.event.EventHooks.onPlaySoundAtEntity(this, holder, this.getSoundSource(), volume, pitch);
-+        if (event.isCanceled() || event.getSound() == null) return;
++        if (event.isCanceled() || event.getSound() == null) {
++            return;
++        }
 +        sound = event.getSound().value();
 +        SoundSource source = event.getSource();
 +        volume = event.getNewVolume();
@@ -24,11 +38,12 @@
          this.minecraft.getTutorial().onInput(this.input);
          boolean wasAutoJump = false;
          if (this.autoJumpTime > 0) {
-@@ -847,7 +_,7 @@
+@@ -847,7 +_,8 @@
          }
  
          boolean justToggledCreativeFlight = false;
 -        if (abilities.mayfly) {
++        // Neo: check creative flight attribute
 +        if (this.mayFly()) {
              if (this.minecraft.gameMode.isSpectator()) {
                  if (!abilities.flying) {
@@ -42,25 +57,17 @@
      }
  
      public Portal.Transition getActivePortalLocalTransition() {
-@@ -1002,6 +_,13 @@
-     }
+@@ -999,6 +_,13 @@
  
-     @Override
-+    public boolean canGlide() {
-+        // Neo: Override canGlide for the client to check if it is connected to a neo forge server, and if not then fall back to checking the worn items.
-+        // This way when Player#tryToStartFallFlying is called, on the client, it is able to check for the vanilla components on equipped items
-+        return !getAbilities().flying && canGlide(connection.getConnectionType().isNeoForge());
+     public float getSpinningEffectAngle(float partialTick) {
+         return this.spinningEffectTime + partialTick * this.spinningEffectSpeed;
 +    }
 +
 +    @Override
-     public void rideTick() {
-         super.rideTick();
-         this.handsBusy = false;
-@@ -1333,4 +_,7 @@
-     public List<Identifier> getActivePostEffects() {
-         return this.postEffects;
++    public boolean canGlide() {
++        // Neo: Override canGlide for the client to check if it is connected to a NeoForge server, and if not then fall back to checking the worn items.
++        // This way when Player#tryToStartFallFlying is called, on the client, it is able to check for the vanilla components on equipped items
++        return !this.getAbilities().flying && this.canGlide(this.connection.getConnectionType().isNeoForge());
      }
-+
-+    @Override
-+    public void resetLastActionTime() {} // Purpur - Ridables
- }
+ 
+     @Override

@@ -59,21 +59,22 @@
  import org.jetbrains.annotations.Contract;
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
-@@ -216,7 +_,8 @@
+@@ -216,17 +_,21 @@
      public static final float ELYTRA_VERTICAL_AIR_DRAG = 0.98F;
      public static final float BASE_SWIM_SPEED = 0.02F;
      private int currentImpulseContextResetGraceTime = 0;
 -    public static final Predicate<LivingEntity> PLAYER_NOT_WEARING_DISGUISE_ITEM = livingEntity -> {
-+    // Neo: Support IItemExtension#isGazeDisguise
++    /// Neo: extended version of [#PLAYER_NOT_WEARING_DISGUISE_ITEM] with support for [net.neoforged.neoforge.common.extensions.IItemExtension#isGazeDisguise]
 +    public static final java.util.function.BiPredicate<LivingEntity, @org.jspecify.annotations.Nullable LivingEntity> PLAYER_NOT_WEARING_DISGUISE_ITEM_FOR_TARGET = (livingEntity, target) -> {
          if (livingEntity instanceof Player player) {
              ItemStack helmet = player.getItemBySlot(EquipmentSlot.HEAD);
-             return !helmet.is(ItemTags.GAZE_DISGUISE_EQUIPMENT);
-@@ -224,9 +_,12 @@
+-            return !helmet.is(ItemTags.GAZE_DISGUISE_EQUIPMENT);
++            return !helmet.isGazeDisguise(player, target);
+         } else {
              return true;
          }
      };
-+    /** @deprecated Neo: use {@link #PLAYER_NOT_WEARING_DISGUISE_ITEM_FOR_TARGET} with target info instead */
++    /// @deprecated Neo: use [#PLAYER_NOT_WEARING_DISGUISE_ITEM_FOR_TARGET] with target info instead
 +    @Deprecated
 +    public static final Predicate<LivingEntity> PLAYER_NOT_WEARING_DISGUISE_ITEM = livingEntity -> PLAYER_NOT_WEARING_DISGUISE_ITEM_FOR_TARGET.test(livingEntity, null);
      private final AttributeMap attributes;
@@ -104,7 +105,7 @@
      private @Nullable LivingEntity lastHurtMob;
      private int lastHurtMobTimestamp;
      private float speed;
-@@ -282,14 +_,42 @@
+@@ -282,14 +_,40 @@
      private final EnumMap<EquipmentSlot, Reference2ObjectMap<Enchantment, Set<EnchantmentLocationBasedEffect>>> activeLocationDependentEnchantments = new EnumMap<>(
          EquipmentSlot.class
      );
@@ -112,13 +113,11 @@
 +    public final EntityEquipment equipment;
      private Waypoint.Icon locatorBarIcon = new Waypoint.Icon();
      public @Nullable Vec3 currentImpulseImpactPos;
-+    /**
-+     * This field stores information about damage dealt to this entity.
-+     * a new {@link net.neoforged.neoforge.common.damagesource.DamageContainer} is instantiated
-+     * via {@link #hurt(DamageSource, float)} after invulnerability checks, and is removed from
-+     * the stack before the method's return.
-+     **/
-+    protected java.util.@Nullable Stack<net.neoforged.neoforge.common.damagesource.DamageContainer> damageContainers = new java.util.Stack<>();
++    /// Neo: This field stores information about damage dealt to this entity.
++    /// A new [net.neoforged.neoforge.common.damagesource.DamageContainer] is instantiated
++    /// via [#hurtServer(ServerLevel, DamageSource, float)] after invulnerability checks, and is removed from
++    /// the stack before the method's return.
++    protected java.util.Stack<net.neoforged.neoforge.common.damagesource.DamageContainer> damageContainers = new java.util.Stack<>();
 +
 +    // CraftBukkit start
 +    public int expToDrop;
@@ -175,28 +174,30 @@
              this.updateFluidInteraction();
          }
  
-@@ -386,7 +_,15 @@
+@@ -386,7 +_,16 @@
  
                  double scale = Math.min(0.2F + power / 15.0, 2.5);
                  int particles = (int)(150.0 * scale);
 -                level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, onState), x, y, z, particles, 0.0, 0.0, 0.0, 0.15F);
-+                if (!onState.addLandingEffects(level, pos, onState, this, particles)) {
-+                    // CraftBukkit start - visiblity api
-+                    if (this instanceof ServerPlayer) {
-+                        level.sendParticlesSource((ServerPlayer) this, new BlockParticleOption(ParticleTypes.BLOCK, onState, pos), false, false, x, y, z, particles, 0.0, 0.0, 0.0, 0.15F);
-+                    } else {
-+                        level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, onState, pos), x, y, z, particles, 0.0, 0.0, 0.0, 0.15F);
-+                    }
-+                    // CraftBukkit end
++                if (onState.addLandingEffects(level, pos, onState, this, particles)) {
++                    return;
 +                }
++                // CraftBukkit start - visiblity api
++                if (this instanceof ServerPlayer) {
++                    level.sendParticlesSource((ServerPlayer) this, new BlockParticleOption(ParticleTypes.BLOCK, onState, pos), false, false, x, y, z, particles, 0.0, 0.0, 0.0, 0.15F);
++                } else {
++                    level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, onState, pos), x, y, z, particles, 0.0, 0.0, 0.0, 0.15F);
++                }
++                // CraftBukkit end
              }
          }
  
-@@ -396,6 +_,7 @@
+@@ -396,6 +_,8 @@
          }
      }
  
-+    @Deprecated //FORGE: Use canDrownInFluidType instead
++    /// @deprecated Neo: use [#canDrownInFluidType] instead
++    @Deprecated
      public boolean canBreatheUnderwater() {
          return this.is(EntityTypeTags.CAN_BREATHE_UNDER_WATER);
      }
@@ -903,16 +904,20 @@
          if (this.isDeadOrDying()) {
              return false;
          }
-@@ -1190,25 +_,66 @@
+@@ -1189,26 +_,70 @@
+         if (source.is(DamageTypeTags.IS_FIRE) && this.hasEffect(MobEffects.FIRE_RESISTANCE)) {
              return false;
          }
- 
++        // Neo: Avoid negative base damage being passed through due to entity-specific damage calculations like rolled-up Armadillos
++        if (damage < 0.0F) {
++            return false;
++        }
 +        this.damageContainers.push(new net.neoforged.neoforge.common.damagesource.DamageContainer(source, damage));
 +        if (net.neoforged.neoforge.common.CommonHooks.onEntityIncomingDamage(this, this.damageContainers.peek())) {
 +            this.damageContainers.pop();
 +            return false;
 +        }
-+
+ 
          if (this.isSleeping()) {
              this.stopSleeping();
          }
@@ -974,7 +979,7 @@
          if (Float.isNaN(damage) || Float.isInfinite(damage)) {
              damage = Float.MAX_VALUE;
          }
-+        this.damageContainers.peek().setNewDamage(damage); // Update container with vanilla changes
++        this.damageContainers.peek().setNewDamage(damage); // Neo: Update container with vanilla changes
  
 -        boolean tookFullDamage = true;
 +        boolean performSideEffects = true; // Neo: Rename local variable to be more clear on its behavior
@@ -994,7 +999,7 @@
                  return false;
              }
 +
-+            // If we are going to do damage despite invulnerability (due to the damage being higher than prior), we need to setup the container differently.
++            // Neo: If we are going to do damage despite invulnerability (due to the damage being higher than prior), we need to setup the container differently.
 +            this.damageContainers.peek().setShouldCauseSideEffects(false);
 +            this.damageContainers.peek().setPostAttackInvulnerabilityTicks(this.damageCooldownTime);
 +            this.damageContainers.peek().setReduction(net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.INVULNERABILITY, this.lastHurt);
@@ -1002,7 +1007,7 @@
              this.actuallyHurt(level, source, damage - this.lastHurt);
 -            this.lastHurt = damage;
 -            tookFullDamage = false;
-+            // lastHurt, in both blocks, needs to always be set to the value of `damage` since it is pre-reduction. Using a post reduction value invalidates iframes.
++            // Neo: lastHurt, in both blocks, needs to always be set to the value of `damage` since it is pre-reduction. Using a post reduction value invalidates iframes.
 +            // Since we're in the "damage while invuln is active" block, we need to make sure we don't reduce the lastHurt amount.
 +            this.lastHurt = java.lang.Math.max(this.lastHurt, damage);
 +            this.damageCooldownTime = this.damageContainers.peek().getPostAttackInvulnerabilityTicks();
@@ -1073,11 +1078,12 @@
          if (!blocked) {
              this.indicateDamage(xd, zd);
          }
-@@ -1321,7 +_,7 @@
+@@ -1321,7 +_,8 @@
          }
  
          BlocksAttacks blocksAttacks = blockingWith.get(DataComponents.BLOCKS_ATTACKS);
 -        if (blocksAttacks != null && !blocksAttacks.bypassedBy().map(t -> t.contains(source.typeHolder())).orElse(false)) {
++        // Neo: move blocking checks into event dispatch
 +        if (blocksAttacks != null) {
              if (source.getDirectEntity() instanceof AbstractArrow abstractArrow && abstractArrow.getPierceLevel() > 0) {
                  return 0.0F;
@@ -1509,29 +1515,22 @@
      public Optional<BlockPos> getLastClimbablePos() {
          return this.lastClimbablePos;
      }
-@@ -1717,17 +_,11 @@
-         } else {
-             BlockPos ladderCheckPos = this.blockPosition();
+@@ -1719,11 +_,10 @@
              BlockState state = this.getInBlockState();
--            if (this.isFallFlying() && state.is(BlockTags.CAN_GLIDE_THROUGH)) {
--                return false;
+             if (this.isFallFlying() && state.is(BlockTags.CAN_GLIDE_THROUGH)) {
+                 return false;
 -            } else if (state.is(BlockTags.CLIMBABLE)) {
 -                this.lastClimbablePos = Optional.of(ladderCheckPos);
 -                return true;
 -            } else if (state.getBlock() instanceof TrapDoorBlock && this.trapdoorUsableAsLadder(ladderCheckPos, state)) {
 -                this.lastClimbablePos = Optional.of(ladderCheckPos);
--                return true;
--            } else {
--                return false;
--            }
-+            if (this.isFallFlying() && state.is(BlockTags.CAN_GLIDE_THROUGH))
-+                return false;
-+            Optional<BlockPos> ladderPos = net.neoforged.neoforge.common.CommonHooks.isLivingOnLadder(state, level(), ladderCheckPos, this);
-+            if (ladderPos.isPresent()) this.lastClimbablePos = ladderPos;
-+            return ladderPos.isPresent();
-         }
-     }
- 
++            }
++            Optional<BlockPos> ladderPos = net.neoforged.neoforge.common.CommonHooks.isLivingOnLadder(state, this.level(), ladderCheckPos, this);
++            if (ladderPos.isPresent()) {
++                this.lastClimbablePos = ladderPos;
+                 return true;
+             } else {
+                 return false;
 @@ -1742,7 +_,7 @@
  
      @Override
@@ -1541,19 +1540,21 @@
      }
  
      public boolean isLookingAtMe(LivingEntity target, double coneSize, boolean adjustForDistance, boolean seeThroughTransparentBlocks, double... gazeHeights) {
-@@ -1788,6 +_,11 @@
+@@ -1788,6 +_,13 @@
              effectiveFallDistance = fallDistance;
          }
  
 +        var event = net.neoforged.neoforge.common.CommonHooks.onLivingFall(this, effectiveFallDistance, damageModifier);
-+        if (event.isCanceled()) return false;
++        if (event.isCanceled()) {
++            return false;
++        }
 +        effectiveFallDistance = event.getDistance();
 +        damageModifier = event.getDamageMultiplier();
 +
          boolean damaged = super.causeFallDamage(effectiveFallDistance, damageModifier, damageSource);
          int dmg = this.calculateFallDamage(effectiveFallDistance, damageModifier);
          if (dmg > 0) {
-@@ -1851,10 +_,10 @@
+@@ -1851,10 +_,11 @@
              int xx = Mth.floor(this.getX());
              int yy = Mth.floor(this.getY() - 0.2F);
              int zz = Mth.floor(this.getZ());
@@ -1563,16 +1564,20 @@
              if (!state.isAir()) {
 -                SoundType soundType = state.getSoundType();
 -                this.playSound(soundType.getFallSound(), soundType.getVolume() * 0.5F, soundType.getPitch() * 0.75F);
++                // Neo: let the block control the fall sound
 +                state.playFallSound(this.level(), pos, this);
              }
          }
      }
-@@ -1879,6 +_,8 @@
+@@ -1879,6 +_,11 @@
          if (!(damage <= 0.0F)) {
              int durabilityDamage = (int)Math.max(1.0F, damage / 4.0F);
  
 +            net.neoforged.neoforge.common.CommonHooks.onArmorHurt(damageSource, slots, durabilityDamage, this);
-+            if (true) return; //Neo: Invalidates the loop. Armor damage happens in common hook.
++            // Neo: Invalidates the loop. Armor damage happens in common hook.
++            if (true) {
++                return;
++            }
              for (EquipmentSlot slot : slots) {
                  ItemStack itemStack = this.getItemBySlot(slot);
                  Equippable equippable = itemStack.get(DataComponents.EQUIPPABLE);
@@ -1625,7 +1630,7 @@
  
          if (enchantmentArmor > 0.0F) {
              damage = CombatRules.getDamageAfterMagicAbsorb(damage, enchantmentArmor);
-+            this.damageContainers.peek().setReduction(net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.ENCHANTMENTS,this.damageContainers.peek().getNewDamage() - damage);
++            this.damageContainers.peek().setReduction(net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.ENCHANTMENTS, this.damageContainers.peek().getNewDamage() - damage);
          }
  
          return damage;
@@ -1699,11 +1704,12 @@
  
      public final int getStingerCount() {
          return this.entityData.get(DATA_STINGER_COUNT_ID);
-@@ -2017,6 +_,10 @@
+@@ -2017,6 +_,11 @@
      }
  
      public boolean swing(InteractionHand hand, SwingAnimation animation, boolean sendToSwingingEntity) {
 +        ItemStack stack = this.getItemInHand(hand);
++        // Neo: let the item handle the swing animation
 +        if (!stack.isEmpty() && stack.onEntitySwing(this, hand)) {
 +            return true;
 +        }
@@ -1719,14 +1725,16 @@
          this.hurtDuration = 10;
          this.hurtTime = this.hurtDuration;
          SoundEvent hurtSound = this.getHurtSound(source);
-@@ -2160,13 +_,15 @@
+@@ -2160,13 +_,17 @@
  
      private void swapHandItems() {
          ItemStack tmp = this.getItemBySlot(EquipmentSlot.OFFHAND);
 -        this.setItemSlot(EquipmentSlot.OFFHAND, this.getItemBySlot(EquipmentSlot.MAINHAND));
 -        this.setItemSlot(EquipmentSlot.MAINHAND, tmp);
 +        var event = net.neoforged.neoforge.common.CommonHooks.onLivingSwapHandItems(this);
-+        if (event.isCanceled()) return;
++        if (event.isCanceled()) {
++            return;
++        }
 +        this.setItemSlot(EquipmentSlot.OFFHAND, event.getItemSwappedToOffHand());
 +        this.setItemSlot(EquipmentSlot.MAINHAND, event.getItemSwappedToMainHand());
      }
@@ -1738,20 +1746,23 @@
      }
  
      @Override
-@@ -2265,6 +_,12 @@
-     public void setItemSlot(EquipmentSlot slot, ItemStack itemStack) {
+@@ -2266,6 +_,15 @@
          this.onEquipItem(slot, this.equipment.set(slot, itemStack), itemStack);
      }
-+    /** Neo: Passing {@code true} for {@code insideTransaction} sets the item without side-effects (calling {@link #onEquipItem}).
-+     * Callers are responsible for performing the deferred side-effects, when the active transaction commits. */
+ 
++    /// Neo: Passing `true` for `insideTransaction` sets the item without side-effects (calling [#onEquipItem]).
++    /// Callers are responsible for performing the deferred side-effects, when the active transaction commits.
 +    public void setItemSlot(EquipmentSlot slot, ItemStack itemStack, boolean insideTransaction) {
 +        var oldStack = this.equipment.set(slot, itemStack);
-+        if (!insideTransaction) this.onEquipItem(slot, oldStack, itemStack);
++        if (!insideTransaction) {
++            this.onEquipItem(slot, oldStack, itemStack);
++        }
 +    }
- 
++
      public float getArmorCoverPercentage() {
          int total = 0;
-@@ -2356,27 +_,43 @@
+         int count = 0;
+@@ -2356,27 +_,45 @@
          return this.hasEffect(MobEffects.JUMP_BOOST) ? 0.1F * (this.getEffect(MobEffects.JUMP_BOOST).getAmplifier() + 1.0F) : 0.0F;
      }
  
@@ -1784,16 +1795,18 @@
          }
      }
  
-+    @Deprecated // FORGE: use sinkInFluid instead
++    /// @deprecated Neo: use [#sinkInFluid] instead
++    @Deprecated
      protected void goDownInWater() {
 -        this.setDeltaMovement(this.getDeltaMovement().add(0.0, -0.04F, 0.0));
 +        this.sinkInFluid(net.neoforged.neoforge.common.NeoForgeMod.WATER_TYPE.value());
      }
  
-+    @Deprecated // FORGE: use jumpInFluid instead
++    /// @deprecated Neo: use [#jumpInFluid] instead
++    @Deprecated
      protected void jumpInLiquid(TagKey<Fluid> type) {
 -        this.setDeltaMovement(this.getDeltaMovement().add(0.0, 0.04F, 0.0));
-+        this.setDeltaMovement(this.getDeltaMovement().add(0.0D, (double)0.04F * this.getAttributeValue(net.neoforged.neoforge.common.NeoForgeMod.SWIM_SPEED), 0.0D));
++        this.setDeltaMovement(this.getDeltaMovement().add(0.0, 0.04F * this.getAttributeValue(net.neoforged.neoforge.common.NeoForgeMod.SWIM_SPEED), 0.0));
      }
  
      protected float getWaterSlowDown() {
@@ -1836,11 +1849,12 @@
              this.moveRelative(airSpeed, input);
              this.move(MoverType.SELF, this.getDeltaMovement());
              this.setDeltaMovement(this.getDeltaMovement().scale(0.91F));
-@@ -2440,7 +_,7 @@
+@@ -2440,7 +_,8 @@
          BlockPos posBelow = this.getBlockPosBelowThatAffectsMyMovement();
          float blockFriction = this.onGround()
              ? computeModifiedFriction(
 -                this.level().getBlockState(posBelow).getBlock().getFriction(), (float)this.getAttributeValue(Attributes.FRICTION_MODIFIER)
++                // Neo: use level-sensitive friction getter
 +                this.level().getBlockState(posBelow).getFriction(this.level(), posBelow, this), (float)this.getAttributeValue(Attributes.FRICTION_MODIFIER)
              )
              : 1.0F;
@@ -1898,11 +1912,12 @@
                  this.hurt(this.damageSources().flyIntoWall(), dmg);
              }
          }
-@@ -2682,7 +_,7 @@
+@@ -2682,7 +_,8 @@
              double xd = Mth.clamp(delta.x, -0.15F, 0.15F);
              double zd = Mth.clamp(delta.z, -0.15F, 0.15F);
              double yd = Math.max(delta.y, -0.15F);
 -            if (yd < 0.0 && !this.getInBlockState().is(Blocks.SCAFFOLDING) && this.isSuppressingSlidingDownLadder() && this instanceof Player) {
++            // Neo: add support for modded scaffolding
 +            if (yd < 0.0D && !this.getInBlockState().isScaffolding(this) && this.isSuppressingSlidingDownLadder() && this instanceof Player) {
                  yd = 0.0;
              }
@@ -2502,7 +2517,7 @@
                      }
  
                      this.stopUsingItem();
-@@ -3585,7 +_,12 @@
+@@ -3585,7 +_,14 @@
          ItemStack itemInUsedHand = this.getItemInHand(this.getUsedItemHand());
          if (!this.useItem.isEmpty() && ItemStack.isSameItem(itemInUsedHand, this.useItem)) {
              this.useItem = itemInUsedHand;
@@ -2510,16 +2525,21 @@
 +            if (!net.neoforged.neoforge.event.EventHooks.onUseItemStop(this, useItem, this.getUseItemRemainingTicks())) {
 +            ItemStack copy = this instanceof Player ? useItem.copy() : null;
              this.useItem.releaseUsing(this.level(), this, this.getUseItemRemainingTicks());
-+            if (copy != null && useItem.isEmpty()) net.neoforged.neoforge.event.EventHooks.onPlayerDestroyItem((Player)this, copy, getUsedItemHand());
++            if (copy != null && useItem.isEmpty()) {
++                net.neoforged.neoforge.event.EventHooks.onPlayerDestroyItem((Player) this, copy, this.getUsedItemHand());
++            }
 +            }
              if (this.useItem.useOnRelease()) {
                  this.updatingUsingItem();
              }
-@@ -3595,6 +_,7 @@
+@@ -3595,6 +_,10 @@
      }
  
      public void stopUsingItem() {
-+        if (this.isUsingItem() && !this.useItem.isEmpty()) this.useItem.onStopUsing(this, useItemRemaining);
++        // Neo: invoke callback when the entity stops using the item
++        if (this.isUsingItem() && !this.useItem.isEmpty()) {
++            this.useItem.onStopUsing(this, this.useItemRemaining);
++        }
          if (!this.level().isClientSide()) {
              boolean wasUsingItem = this.isUsingItem();
              this.recentKineticEnemies = null;
@@ -2770,12 +2790,15 @@
      }
  
      public static @EntityEvent.Value byte entityEventForEquipmentBreak(EquipmentSlot equipmentSlot) {
-@@ -3904,6 +_,8 @@
+@@ -3904,6 +_,11 @@
      }
  
      public EquipmentSlot getEquipmentSlotForItem(ItemStack itemStack) {
 +        final EquipmentSlot slot = itemStack.getEquipmentSlot();
-+        if (slot != null) return slot; // FORGE: Allow modders to set a non-default equipment slot for a stack; e.g. a non-armor chestplate-slot item
++        if (slot != null) {
++            // Neo: Allow modders to set a non-default equipment slot for a stack; e.g. a non-armor chestplate-slot item
++            return slot;
++        }
          Equippable equippable = itemStack.get(DataComponents.EQUIPPABLE);
          return equippable != null && this.canUseSlot(equippable.slot()) ? equippable.slot() : EquipmentSlot.MAINHAND;
      }
@@ -2792,12 +2815,14 @@
      private static SlotAccess createEquipmentSlotAccess(LivingEntity entity, EquipmentSlot equipmentSlot) {
          return equipmentSlot != EquipmentSlot.HEAD && equipmentSlot != EquipmentSlot.MAINHAND && equipmentSlot != EquipmentSlot.OFFHAND
              ? SlotAccess.forEquipmentSlot(entity, equipmentSlot, stack -> stack.isEmpty() || entity.getEquipmentSlotForItem(stack) == equipmentSlot)
-@@ -4025,6 +_,8 @@
+@@ -4025,6 +_,10 @@
      }
  
      public static boolean canGlideUsing(ItemStack itemStack, EquipmentSlot slot) {
 +        // Neo: Check if the item has the gliding flight attribute
-+        if (itemStack.getAttributeModifiers().compute(net.neoforged.neoforge.common.NeoForgeMod.GLIDING_FLIGHT, 0, slot) > 0) return true;
++        if (itemStack.getAttributeModifiers().compute(net.neoforged.neoforge.common.NeoForgeMod.GLIDING_FLIGHT, 0, slot) > 0) {
++            return true;
++        }
          if (!itemStack.has(DataComponents.GLIDER)) {
              return false;
          }

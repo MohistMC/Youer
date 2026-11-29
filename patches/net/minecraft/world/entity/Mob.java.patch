@@ -50,14 +50,16 @@
      public GoalSelector targetSelector;
      private @Nullable LivingEntity target;
      private final Sensing sensing;
-@@ -145,13 +_,24 @@
+@@ -145,13 +_,26 @@
      private Leashable.@Nullable LeashData leashData;
      private BlockPos homePosition = BlockPos.ZERO;
      private int homeRadius = -1;
++    /// Neo: holds the spawn reason of this mob
 +    @Nullable
 +    private EntitySpawnReason spawnType;
++    /// Neo: indicates whether the spawn of this mob was canceled in [net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent]
 +    private boolean spawnCancelled = false;
-+    /** Neo: Prevent immediate spawning from conversions to capture conversion results for events */
++    /// Neo: Prevent immediate spawning from conversions to capture conversion results for events
 +    protected boolean preventConversionSpawns = false;
 +
 +    public boolean aware = true; // CraftBukkit
@@ -197,15 +199,17 @@
  
      @Override
      protected void playHurtSound(DamageSource source) {
-@@ -346,6 +_,12 @@
+@@ -346,6 +_,14 @@
          if (!this.level().isClientSide() && this.tickCount % 5 == 0) {
              this.updateControlFlags();
          }
 +
-+        // Neo: Animal armor tick patch
++        // Neo: tick armor on animals
 +        if (this.canUseSlot(EquipmentSlot.BODY)) {
 +            ItemStack stack = this.getBodyArmorItem();
-+            if (stack.has(DataComponents.EQUIPPABLE)) stack.onAnimalArmorTick(level(), this);
++            if (stack.has(DataComponents.EQUIPPABLE)) {
++                stack.onAnimalArmorTick(level(), this);
++            }
 +        }
      }
  
@@ -635,14 +639,11 @@
                      this.spawnAtLocation(level, itemStack);
                  }
              }
-@@ -1077,6 +_,11 @@
+@@ -1077,6 +_,8 @@
          }
      }
  
-+    /**
-+     * @deprecated Override-Only. External callers should call via {@link net.neoforged.neoforge.event.EventHooks#finalizeMobSpawn}.
-+     */
-+    @Deprecated
++    /// Neo: Override-Only. External callers should call via [net.neoforged.neoforge.event.EventHooks#finalizeMobSpawn].
 +    @org.jetbrains.annotations.ApiStatus.OverrideOnly
      public @Nullable SpawnGroupData finalizeSpawn(
          ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, @Nullable SpawnGroupData groupData
@@ -774,7 +775,7 @@
          }
  
          return result;
-@@ -1394,18 +_,29 @@
+@@ -1394,13 +_,25 @@
          }
  
          this.postPiercingAttack();
@@ -782,10 +783,16 @@
          return wasHurt;
      }
  
++    /// @deprecated Neo: use [#jumpInFluid] instead
++    @Deprecated
      @Override
-+    @Deprecated // FORGE: use jumpInFluid instead
      protected void jumpInLiquid(TagKey<Fluid> type) {
 +        this.jumpInLiquidInternal(() -> super.jumpInLiquid(type));
++    }
++
++    @Override
++    public void jumpInFluid(net.neoforged.neoforge.fluids.FluidType type) {
++        this.jumpInLiquidInternal(() -> super.jumpInFluid(type));
 +    }
 +
 +    private void jumpInLiquidInternal(Runnable onSuper) {
@@ -795,16 +802,6 @@
          } else {
              this.setDeltaMovement(this.getDeltaMovement().add(0.0, 0.3, 0.0));
          }
-     }
- 
-+    @Override
-+    public void jumpInFluid(net.neoforged.neoforge.fluids.FluidType type) {
-+        this.jumpInLiquidInternal(() -> super.jumpInFluid(type));
-+    }
-+
-     @VisibleForTesting
-     public void removeFreeWill() {
-         this.removeAllGoals(goal -> true);
 @@ -1459,7 +_,7 @@
                  Set<WrappedGoal> availableGoals = this.goalSelector.getAvailableGoals();
                  List<DebugGoalInfo.DebugGoal> goalInfo = new ArrayList<>(availableGoals.size());
@@ -814,7 +811,7 @@
                  );
                  return new DebugGoalInfo(goalInfo);
              }
-@@ -1481,4 +_,88 @@
+@@ -1481,4 +_,89 @@
      public void swing(InteractionHand hand, SwingAnimation animation) {
          this.swing(hand, animation, false);
      }
@@ -830,6 +827,7 @@
 +
 +    /// This method exists so that spawns can be canceled from the [`FinalizeSpawnEvent`][net.neoforged.neoforge.event.entity.living.FinalizeSpawnEvent]
 +    /// without needing to hook up an additional handler for the [`EntityJoinLevelEvent`][net.neoforged.neoforge.event.entity.EntityJoinLevelEvent].
++    ///
 +    /// @return if this mob will be blocked from spawning during [Level#addFreshEntity(Entity)]
 +    /// @apiNote Not public-facing API.
 +    @org.jetbrains.annotations.ApiStatus.Internal

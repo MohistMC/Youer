@@ -8,7 +8,7 @@
  import org.jspecify.annotations.Nullable;
  
  public class MushroomCow extends AbstractCow implements Shearable {
-@@ -70,13 +_,75 @@
+@@ -70,13 +_,76 @@
          super(type, level);
      }
  
@@ -79,6 +79,7 @@
          return level.getBlockState(pos.below()).is(Blocks.MYCELIUM) ? 10.0F : level.getPathfindingCostFromLightLevels(pos);
      }
  
++    // Neo: widen generic to support subclasses
      public static boolean checkMushroomSpawnRules(
 -        EntityType<MushroomCow> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random
 +        EntityType<? extends MushroomCow> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random
@@ -100,7 +101,7 @@
                  this.gameEvent(GameEvent.SHEAR, player);
                  itemStack.hurtAndBreak(1, player, hand.asEquipmentSlot());
              }
-@@ -186,15 +_,44 @@
+@@ -186,15 +_,46 @@
  
      @Override
      public void shear(ServerLevel level, SoundSource soundSource, ItemStack tool) {
@@ -128,6 +129,9 @@
 -            this.dropFromShearingLootTable(level, BuiltInLootTables.SHEAR_MOOSHROOM, tool, (l, drop) -> {
 -                for (int i = 0; i < drop.getCount(); i++) {
 -                    l.addFreshEntity(new ItemEntity(this.level(), this.getX(), this.getY(1.0), this.getZ(), drop.copyWithCount(1)));
+-                }
+-            });
+-        });
 +            // Purpur start - Fix cow rotation when shearing mooshroom
 +            cow.copyPosition(this);
 +            cow.yBodyRot = this.yBodyRot;
@@ -137,13 +141,14 @@
 +            // Purpur end - Fix cow rotation when shearing mooshroom
 +            // Paper start - custom shear drops
 +            drops.forEach(drop -> {
-+                // Neo: Change from addFreshEntity to spawnAtLocation to ensure captureDrops can capture this, we also need to unset the default pickup delay from the item
-+                ItemEntity item = spawnAtLocation(level, drop, this.getBbHeight());
-+                if (item != null) {
-+                    item.setNoPickUpDelay();
-                 }
-             });
--        });
++                    // Neo: Change from addFreshEntity to spawnAtLocation to ensure captureDrops can capture this, we also need to unset the default pickup delay from the item
++                    // Vanilla uses this.getY(1.0) for the y-level, which is this.getY() + this.getBbHeight() * 1.0, so we pass the BB height as the Y-offset.
++                    ItemEntity item = spawnAtLocation(level, drop.copyWithCount(1), this.getBbHeight());
++                    if (item != null) {
++                        // addFreshEntity does not incur a pickup delay, while spawnAtLocation sets the default pickup delay.
++                        item.setNoPickUpDelay();
++                    }
++                });
 +            // Paper end - custom shear drops
 +        }, org.bukkit.event.entity.EntityTransformEvent.TransformReason.SHEARED, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.SHEARED); // CraftBukkit
      }
