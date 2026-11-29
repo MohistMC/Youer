@@ -2223,7 +2223,7 @@ public final class CraftServer implements Server {
         return GameMode.getByValue(Optionull.mapOrDefault(
             this.console.getLevel(net.minecraft.world.level.Level.OVERWORLD),
             l -> l.serverLevelData.getGameType(),
-            this.console.getProperties().gameMode.get()
+            this.console.getDefaultGameType()
         ).getId());
     }
 

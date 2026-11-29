@@ -2,6 +2,7 @@ package org.bukkit.entity;
 
 import org.bukkit.inventory.EquipmentSlot;
 import io.papermc.paper.event.entity.FishHookStateChangeEvent;
+import org.checkerframework.checker.index.qual.Positive;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
@@ -174,6 +175,26 @@ public interface FishHook extends Projectile {
      * @param max maximum angle in degrees
      */
     public void setLureAngle(float min, float max);
+
+    /**
+     * Set maximum distance from fishhook to launching projectile source in blocks.
+     * When exceeded, the fishhook despawns.
+     * <p>
+     * Note, that the client has hardcoded limit of 64 blocks for rendering entities,
+     * so the fishhook along with fish line is not rendered for further distances.
+     * <p>
+     * The default is 32 blocks.
+     *
+     * @param maxDistance maximum distance between fishhook and its source in blocks
+     */
+    void setMaxFishHookDistance(@Positive float maxDistance);
+
+    /**
+     * Get maximum distance from fish hook to launching projectile source in blocks.
+     *
+     * @return maximum distance between fish hook and its source in blocks
+     */
+    float getMaxFishHookDistance();
 
     /**
      * Get whether the lure enchantment should be applied to reduce the wait

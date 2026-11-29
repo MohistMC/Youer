@@ -1,6 +1,22 @@
 --- a/net/minecraft/server/level/ServerEntity.java
 +++ b/net/minecraft/server/level/ServerEntity.java
-@@ -72,12 +_,14 @@
+@@ -3,6 +_,7 @@
+ import com.google.common.collect.Lists;
+ import com.mojang.datafixers.util.Pair;
+ import com.mojang.logging.LogUtils;
++import java.lang.ref.WeakReference;
+ import java.util.ArrayList;
+ import java.util.Collection;
+ import java.util.Collections;
+@@ -10,7 +_,6 @@
+ import java.util.Set;
+ import java.util.function.Consumer;
+ import java.util.function.Predicate;
+-import net.minecraft.core.component.DataComponents;
+ import net.minecraft.network.protocol.Packet;
+ import net.minecraft.network.protocol.game.ClientGamePacketListener;
+ import net.minecraft.network.protocol.game.ClientboundBundlePacket;
+@@ -72,12 +_,19 @@
      private Vec3 lastSentMovement;
      private int tickCount;
      private int teleportDelay;
@@ -10,6 +26,11 @@
      private boolean wasOnGround;
      private @Nullable List<SynchedEntityData.DataValue<?>> trackedDataValues;
 +    private final Set<net.minecraft.server.network.ServerPlayerConnection> trackedPlayers; // Paper
++    // Paper start - Rework map holder tracking
++    private final Set<ServerPlayer> mapFrameViewers = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
++    private @Nullable MapId viewedMapId;
++    private @Nullable WeakReference<MapItemSavedData> viewedMapData;
++    // Paper end - Rework map holder tracking
  
 -    public ServerEntity(ServerLevel level, Entity entity, UpdateInterval updateInterval, boolean trackDelta, ServerEntity.Synchronizer synchronizer) {
 +    public ServerEntity(ServerLevel level, Entity entity, UpdateInterval updateInterval, boolean trackDelta, ServerEntity.Synchronizer synchronizer, Set<net.minecraft.server.network.ServerPlayerConnection> trackedPlayers) {
@@ -37,24 +58,35 @@
          this.entity.updateDataBeforeSync();
          List<Entity> passengers = this.entity.getPassengers();
          if (!passengers.equals(this.lastPassengers)) {
-@@ -101,11 +_,14 @@
+@@ -101,19 +_,16 @@
              this.lastPassengers = passengers;
          }
  
 -        if (this.entity instanceof ItemFrame frame && this.tickCount % 10 == 0) {
 +        if (!this.trackedPlayers.isEmpty() && this.entity instanceof ItemFrame frame) { // CraftBukkit - moved tickCount below // Paper - Perf: Only tick item frames if players can see it
++            MapItemSavedData data = this.updateFrameMapViewers(); // Paper - Rework map holder tracking
              ItemStack itemStack = frame.getItem();
 -            if (itemStack.getItem() instanceof MapItem) {
+-                MapId id = itemStack.get(DataComponents.MAP_ID);
+-                MapItemSavedData data = MapItem.getSavedData(id, this.level);
+-                if (data != null) {
+-                    for (ServerPlayer player : this.level.players()) {
+-                        data.tickCarriedBy(player, itemStack, frame);
+-                        Packet<?> packet = data.getUpdatePacket(id, player);
+-                        if (packet != null) {
+-                            player.connection.send(packet);
+-                        }
+-                    }
 +            // Paper start - Make item frame map cursor update interval configurable
 +            int itemFrameCursorUpdateInterval = this.level.paperConfig().maps.itemFrameCursorUpdateInterval;
-+            if (itemFrameCursorUpdateInterval > 0 && this.tickCount % itemFrameCursorUpdateInterval == 0 && itemStack.getItem() instanceof MapItem) { // CraftBukkit - Moved this.tickCounter % 10 logic here so item frames do not enter the other blocks
-+            // Paper end - Make item frame map cursor update interval configurable
-                 MapId id = itemStack.get(DataComponents.MAP_ID);
--                MapItemSavedData data = MapItem.getSavedData(id, this.level);
-+                MapItemSavedData data = MapItem.getSavedData(itemStack, this.level);
-                 if (data != null) {
-                     for (ServerPlayer player : this.level.players()) {
-                         data.tickCarriedBy(player, itemStack, frame);
++            if (itemFrameCursorUpdateInterval > 0 && this.tickCount % itemFrameCursorUpdateInterval == 0 && data != null && this.viewedMapId != null) {
++                // Paper end - Make item frame map cursor update interval configurable
++                for (final ServerPlayer player : this.mapFrameViewers) {
++                    data.tickCarriedBy(player, itemStack, frame);
++                    this.addFrameMapViewer(player, this.viewedMapId, data);
+                 }
+             }
+ 
 @@ -203,10 +_,30 @@
              }
  
@@ -86,22 +118,77 @@
              this.entity.syncVelocity = false;
              this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundSetEntityMotionPacket(this.entity));
          }
-@@ -291,6 +_,7 @@
+@@ -289,8 +_,14 @@
+     }
+ 
      public void removePairing(ServerPlayer player) {
++        // Paper start - Rework map holder tracking
++        if (this.mapFrameViewers.remove(player)) {
++            this.removeFrameMapViewer(player, this.viewedMapData == null ? null : this.viewedMapData.get());
++        }
++        // Paper end - Rework map holder tracking
          this.entity.stopSeenByPlayer(player);
          player.connection.send(new ClientboundRemoveEntitiesPacket(this.entity.getId()));
 +        net.neoforged.neoforge.event.EventHooks.onStopEntityTracking(this.entity, player);
      }
  
      public void addPairing(ServerPlayer player) {
-@@ -298,22 +_,32 @@
+@@ -298,22 +_,78 @@
          this.sendPairingData(player, packets::add);
          player.connection.send(new ClientboundBundlePacket(packets));
          this.entity.startSeenByPlayer(player);
-+        net.neoforged.neoforge.event.EventHooks.onStartEntityTracking(this.entity, player);
-     }
- 
+-    }
+-
 -    public void sendPairingData(ServerPlayer player, Consumer<Packet<ClientGamePacketListener>> broadcast) {
++        net.neoforged.neoforge.event.EventHooks.onStartEntityTracking(this.entity, player);
++        // Paper start - Rework map holder tracking
++        if (this.entity instanceof ItemFrame) {
++            MapItemSavedData data = this.updateFrameMapViewers();
++            this.mapFrameViewers.add(player);
++            if (data != null && this.viewedMapId != null) {
++                this.addFrameMapViewer(player, this.viewedMapId, data);
++            }
++        }
++        // Paper end - Rework map holder tracking
++    }
++
++    // Paper start - Rework map holder tracking
++    private @Nullable MapItemSavedData updateFrameMapViewers() {
++        final ItemFrame frame = (ItemFrame) this.entity;
++        final ItemStack itemStack = frame.getItem();
++        final MapId mapId = frame.cachedMapId;
++        // Neo providers may change the data without changing the map id; resolve it without retaining a strong cache reference.
++        final MapItemSavedData data = mapId == null ? null : MapItem.getSavedData(itemStack, this.level);
++        final MapItemSavedData oldData = this.viewedMapData == null ? null : this.viewedMapData.get();
++        if (java.util.Objects.equals(mapId, this.viewedMapId) && data == oldData) {
++            return data;
++        }
++        this.viewedMapId = mapId;
++        this.viewedMapData = data == null ? null : new WeakReference<>(data);
++        for (final ServerPlayer player : this.mapFrameViewers) {
++            this.removeFrameMapViewer(player, oldData);
++            if (data != null && mapId != null) {
++                this.addFrameMapViewer(player, mapId, data);
++            }
++        }
++        return data;
++    }
++
++    private void addFrameMapViewer(final ServerPlayer player, final MapId mapId, final MapItemSavedData data) {
++        data.addFrameViewer(player, this.entity.getId());
++        final Packet<?> packet = data.getUpdatePacket(mapId, player);
++        if (packet != null) {
++            player.connection.send(packet);
++        }
++    }
++
++    private void removeFrameMapViewer(final ServerPlayer player, final @Nullable MapItemSavedData data) {
++        if (data != null) {
++            data.removeFrameViewer(player, this.entity.getId());
++        }
++    }
++    // Paper end - Rework map holder tracking
++
 +    public void sendPairingData(ServerPlayer player, Consumer<Packet<? super ClientGamePacketListener>> broadcast) {
          this.entity.updateDataBeforeSync();
          if (this.entity.isRemoved()) {

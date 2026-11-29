@@ -4,6 +4,8 @@ import ca.spottedleaf.dataconverter.minecraft.versions.*;
 import com.mojang.logging.LogUtils;
 import org.slf4j.Logger;
 import java.text.DecimalFormat;
+import java.text.DecimalFormatSymbols;
+import java.util.Locale;
 
 public final class MCTypeRegistry {
 
@@ -73,7 +75,7 @@ public final class MCTypeRegistry {
         }
         final long end = System.nanoTime();
 
-        final DecimalFormat oneDecimalFormat = new DecimalFormat("#,##0.0");
+        final DecimalFormat oneDecimalFormat = new DecimalFormat("#,##0.0", DecimalFormatSymbols.getInstance(Locale.ROOT));
 
         LOGGER.info("Finished initialising converters for DataConverter in " + oneDecimalFormat.format((double)(end - start) / 1.0E6) + "ms");
     }

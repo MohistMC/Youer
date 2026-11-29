@@ -65,13 +65,14 @@
      private static final int OVERLOADED_TICKS_THRESHOLD = 20;
      private static final long OVERLOADED_WARNING_INTERVAL_NANOS = 10L * TimeUtil.NANOSECONDS_PER_SECOND;
      private static final int OVERLOADED_TICKS_WARNING_INTERVAL = 100;
-@@ -214,10 +_,10 @@
+@@ -214,10 +_,11 @@
      public static final NameAndId ANONYMOUS_PLAYER_PROFILE = new NameAndId(Util.NIL_UUID, "Anonymous Player");
      public static final String SERVER_THREAD_NAME = "Server thread";
      public LevelStorageSource.LevelStorageAccess storageSource;
 -    protected final PlayerDataStorage playerDataStorage;
 +    public final PlayerDataStorage playerDataStorage;
      private final SavedDataStorage savedDataStorage;
++    public final io.papermc.paper.world.MapDataCache mapDataCache = new io.papermc.paper.world.MapDataCache(this); // Paper - Unload unused map data
      private final List<Runnable> tickables = Lists.newArrayList();
 -    private final GameRules gameRules;
 +    //private final GameRules gameRules; // CraftBukkit - per world
@@ -737,7 +738,7 @@
          boolean result = false;
  
          for (ServerLevel level : this.getAllLevels()) {
-@@ -589,10 +_,17 @@
+@@ -589,19 +_,26 @@
                  LOGGER.info("Saving chunks for level '{}'/{}", level, level.dimension().identifier());
              }
  
@@ -755,8 +756,9 @@
 +        // Paper end - split out global level data
          GameProfile singleplayerProfile = this.getSingleplayerProfile();
          this.storageSource.saveDataTag(this.worldData, singleplayerProfile == null ? null : singleplayerProfile.id());
++        this.mapDataCache.unloadUnused(); // Paper - Unload unused map data
          if (flush) {
-@@ -600,8 +_,7 @@
+             this.savedDataStorage.saveAndJoin();
          } else {
              this.savedDataStorage.scheduleSave();
          }

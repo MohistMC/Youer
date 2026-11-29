@@ -7,7 +7,22 @@
  import com.google.common.collect.Iterables;
  import com.mojang.datafixers.DataFixer;
  import com.mojang.logging.LogUtils;
-@@ -46,13 +_,27 @@
+@@ -12,7 +_,6 @@
+ import java.nio.file.Files;
+ import java.nio.file.Path;
+ import java.util.ArrayList;
+-import java.util.HashMap;
+ import java.util.List;
+ import java.util.Map;
+ import java.util.Optional;
+@@ -40,19 +_,33 @@
+ 
+ public class SavedDataStorage implements AutoCloseable {
+     private static final Logger LOGGER = LogUtils.getLogger();
+-    public final Map<SavedDataType<?>, Optional<SavedData>> cache = new HashMap<>();
++    public final Map<SavedDataType<?>, Optional<SavedData>> cache = new java.util.concurrent.ConcurrentHashMap<>(); // Paper - Unload unused map data
+     private final DataFixer fixerUpper;
+     private final HolderLookup.Provider registries;
      private final Path dataFolder;
      private CompletableFuture<?> pendingWriteFuture = CompletableFuture.completedFuture(null);
      private boolean closed;
@@ -122,7 +137,7 @@
          CompoundTag tag = new CompoundTag();
          tag.put("data", codec.encodeStart(ops, (T)data).getOrThrow());
          NbtUtils.addCurrentDataVersion(tag);
-@@ -208,7 +_,11 @@
+@@ -208,10 +_,18 @@
  
          try {
              FileUtil.createDirectoriesSafe(path.getParent());
@@ -135,3 +150,10 @@
          } catch (IOException e) {
              LOGGER.error("Could not save data to {}", path.getFileName(), e);
          }
++    }
++
++    public boolean hasPendingWrites() {
++        return !this.pendingWriteFuture.isDone();
+     }
+ 
+     public void saveAndJoin() {

@@ -36,6 +36,9 @@ public class CraftMapRenderer extends MapRenderer {
 
         for (String key : this.worldMap.decorations.keySet()) {
             // If this cursor is for a player check visibility with vanish system
+            if (io.papermc.paper.FeatureHooks.isMapMarkerHiddenFrom(this.worldMap, key, player.getName())) { // Paper - Rework map holder tracking
+                continue;
+            }
             Player other = Bukkit.getPlayerExact(key);
             if (other != null && !player.canSee(other)) {
                 continue;

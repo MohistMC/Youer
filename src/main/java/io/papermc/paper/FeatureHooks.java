@@ -99,6 +99,18 @@ public final class FeatureHooks {
         return ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isCollidingWithBorder(border, entity.getBoundingBox().inflate(ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON)) && border.isInsideCloseToBorder(entity, entity.getBoundingBox()); // Paper - rewrite collision system
     }
 
+    public static boolean isMapMarkerHiddenFrom(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data, final String decorationKey, final String viewerName) {
+        return data.isMarkerHiddenFrom(decorationKey, viewerName); // Paper - Rework map holder tracking
+    }
+
+    public static void markMapDirty(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data) {
+        net.minecraft.server.MinecraftServer.getServer().mapDataCache.markDirty(data); // Paper - Unload unused map data
+    }
+
+    public static void markMapUsed(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data) {
+        net.minecraft.server.MinecraftServer.getServer().mapDataCache.markUsed(data); // Paper - Unload unused map data
+    }
+
     public static void dumpAllChunkLoadInfo(net.minecraft.server.MinecraftServer server, boolean isLongTimeout) {
         ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler.dumpAllChunkLoadInfo(server, isLongTimeout); // Paper - rewrite chunk system
     }

@@ -70,11 +70,21 @@
                  });
              }
          }
-@@ -195,6 +_,7 @@
+@@ -192,9 +_,17 @@
+         AdvancementProgress progress = this.getOrStartProgress(advancement);
+         boolean wasDone = progress.isDone();
+         if (progress.revokeProgress(criterion)) {
++            if (!new io.papermc.paper.event.player.PlayerAdvancementCriterionRevokeEvent(this.player.getBukkitEntity(), advancement.toBukkit(), criterion).callEvent()) {
++                progress.grantProgress(criterion);
++                return false;
++            }
              this.registerListeners(advancement);
              this.progressChanged.add(advancement);
              result = true;
 +            net.neoforged.neoforge.event.EventHooks.onAdvancementProgressedEvent(this.player, advancement, progress, criterion, net.neoforged.neoforge.event.entity.player.AdvancementEvent.AdvancementProgressEvent.ProgressType.REVOKE);
++            if (wasDone && !progress.isDone()) {
++                new io.papermc.paper.event.player.PlayerAdvancementRevokeEvent(this.player.getBukkitEntity(), advancement.toBukkit()).callEvent();
++            }
          }
  
          if (wasDone && !progress.isDone()) {

@@ -1264,7 +1264,7 @@
  
              return true;
          } else {
-@@ -1300,6 +_,34 @@
+@@ -1300,6 +_,40 @@
          }
      }
  
@@ -1272,22 +1272,28 @@
 +    private boolean hasNewCollision(final ServerLevel level, final Entity entity, final AABB oldBox, final AABB newBox) {
 +        final List<AABB> collisionsBB = new java.util.ArrayList<>();
 +        final List<VoxelShape> collisionsVoxel = new java.util.ArrayList<>();
++        final AABB deflatedNewBox = newBox.deflate(1.0E-5F);
++        final int flags = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_BORDER
++            | (level.paperConfig().chunks.preventMovingIntoUnloadedChunks
++                ? ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_COLLIDE_WITH_UNLOADED_CHUNKS
++                : 0);
 +        ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getCollisions(
-+                level, entity, newBox, collisionsVoxel, collisionsBB,
-+                ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_COLLIDE_WITH_UNLOADED_CHUNKS | ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_BORDER,
++                level, entity, deflatedNewBox, collisionsVoxel, collisionsBB,
++                flags,
 +                null, null
 +        );
 +
++        final AABB deflatedOldBox = oldBox.deflate(1.0E-5F);
 +        for (int i = 0, len = collisionsBB.size(); i < len; ++i) {
 +            final AABB box = collisionsBB.get(i);
-+            if (!ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.voxelShapeIntersect(box, oldBox)) {
++            if (!ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.voxelShapeIntersect(box, deflatedOldBox)) {
 +                return true;
 +            }
 +        }
 +
 +        for (int i = 0, len = collisionsVoxel.size(); i < len; ++i) {
 +            final VoxelShape voxel = collisionsVoxel.get(i);
-+            if (!ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.voxelShapeIntersectNoEmpty(voxel, oldBox)) {
++            if (!ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.voxelShapeIntersectNoEmpty(voxel, deflatedOldBox)) {
 +                return true;
 +            }
 +        }

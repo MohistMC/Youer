@@ -12,6 +12,9 @@ import org.bukkit.craftbukkit.CraftServer;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.FishHook;
 import org.bukkit.inventory.EquipmentSlot;
+import org.checkerframework.checker.index.qual.Positive;
+
+import static io.papermc.paper.util.BoundChecker.requirePositive;
 
 public class CraftFishHook extends CraftProjectile implements FishHook {
 
@@ -113,6 +116,16 @@ public class CraftFishHook extends CraftProjectile implements FishHook {
         Preconditions.checkArgument(min <= max, "The minimum lure (%s) angle should be less than the maximum lure angle (%s)", min, max);
         this.getHandle().minLureAngle = min;
         this.getHandle().maxLureAngle = max;
+    }
+
+    @Override
+    public void setMaxFishHookDistance(final @Positive float maxDistance) {
+        this.getHandle().maxFishHookDistance = requirePositive(maxDistance, "maxDistance");
+    }
+
+    @Override
+    public float getMaxFishHookDistance() {
+        return this.getHandle().maxFishHookDistance;
     }
 
     @Override

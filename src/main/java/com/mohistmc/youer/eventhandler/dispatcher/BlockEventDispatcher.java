@@ -103,7 +103,8 @@ public class BlockEventDispatcher {
                     && serverLevel.getBlockState(pos).getBlock() instanceof SignBlock sign
                     && serverLevel.getBlockEntity(pos) instanceof SignBlockEntity signEntity
                     && !signEntity.isWaxed()
-                    && signEntity.getText(SignTextSlot.FRONT).hasEditableText(serverPlayer.isTextFilteringEnabled())) {
+                    && signEntity.getText(SignTextSlot.FRONT).hasEditableText(serverPlayer.isTextFilteringEnabled())
+                    && !signEntity.getText(SignTextSlot.FRONT).hasMessage(serverPlayer.isTextFilteringEnabled())) {
                     sign.openTextEdit(serverPlayer, signEntity, SignTextSlot.FRONT, io.papermc.paper.event.player.PlayerOpenSignEvent.Cause.PLACE);
                 }
                 // Paper end

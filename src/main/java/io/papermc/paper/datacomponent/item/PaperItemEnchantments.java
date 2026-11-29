@@ -17,8 +17,13 @@ public record PaperItemEnchantments(
     Map<Enchantment, Integer> enchantments // API values are stored externally as the concept of a lazy key transformer map does not make much sense
 ) implements ItemEnchantments, Handleable<net.minecraft.world.item.enchantment.ItemEnchantments> {
 
+    @Deprecated
     public PaperItemEnchantments(final net.minecraft.world.item.enchantment.ItemEnchantments itemEnchantments) {
         this(itemEnchantments, convert(itemEnchantments));
+    }
+
+    public static PaperItemEnchantments of(final net.minecraft.world.item.enchantment.ItemEnchantments itemEnchantments) {
+        return new PaperItemEnchantments(itemEnchantments, convert(itemEnchantments));
     }
 
     private static Map<Enchantment, Integer> convert(final net.minecraft.world.item.enchantment.ItemEnchantments itemEnchantments) {

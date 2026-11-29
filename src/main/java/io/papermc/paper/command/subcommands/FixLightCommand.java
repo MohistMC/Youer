@@ -1,5 +1,6 @@
 package io.papermc.paper.command.subcommands;
 
+import ca.spottedleaf.common.util.DecimalFormats;
 import ca.spottedleaf.moonrise.patches.starlight.light.StarLightLightingProvider;
 import io.papermc.paper.command.PaperSubcommand;
 import io.papermc.paper.util.MCUtil;
@@ -15,8 +16,6 @@ import org.checkerframework.checker.nullness.qual.NonNull;
 import org.checkerframework.checker.nullness.qual.Nullable;
 import org.checkerframework.framework.qual.DefaultQualifier;
 
-import java.text.DecimalFormat;
-
 import static net.kyori.adventure.text.Component.text;
 import static net.kyori.adventure.text.format.NamedTextColor.BLUE;
 import static net.kyori.adventure.text.format.NamedTextColor.DARK_AQUA;
@@ -24,10 +23,6 @@ import static net.kyori.adventure.text.format.NamedTextColor.RED;
 
 @DefaultQualifier(NonNull.class)
 public final class FixLightCommand implements PaperSubcommand {
-
-    private static final ThreadLocal<DecimalFormat> ONE_DECIMAL_PLACES = ThreadLocal.withInitial(() -> {
-        return new DecimalFormat("#,##0.0");
-    });
 
     @Override
     public boolean execute(final CommandSender sender, final String subCommand, final String[] args) {
@@ -97,14 +92,14 @@ public final class FixLightCommand implements PaperSubcommand {
                 ++relitChunks[0];
                 sender.getBukkitEntity().sendMessage(text().color(DARK_AQUA).append(
                     text("Relit chunk ", BLUE), text(chunkPos.toString()),
-                    text(", progress: ", BLUE), text(ONE_DECIMAL_PLACES.get().format(100.0 * (double) (relitChunks[0]) / (double) pending[0]) + "%")
+                    text(", progress: ", BLUE), text(DecimalFormats.ONE_DECIMAL_PLACES.get().format(100.0 * (double) (relitChunks[0]) / (double) pending[0]) + "%")
                 ));
             },
             (final int totalRelit) -> {
                 final long end = System.nanoTime();
                 sender.getBukkitEntity().sendMessage(text().color(DARK_AQUA).append(
                     text("Relit ", BLUE), text(totalRelit),
-                    text(" chunks. Took ", BLUE), text(ONE_DECIMAL_PLACES.get().format(1.0e-6 * (end - start)) + "ms")
+                    text(" chunks. Took ", BLUE), text(DecimalFormats.ONE_DECIMAL_PLACES.get().format(1.0e-6 * (end - start)) + "ms")
                 ));
                 if (done != null) {
                     done.run();
