@@ -28,9 +28,9 @@ public class KeepInventory {
             return true;
         }
         String world = bukkit_player.getWorld().getName();
-        boolean i = YouerConfig.keepinventory_global ? YouerConfig.keepinventory_inventory : YouerConfig.yml.getBoolean("keepinventory." + world + ".inventory");
-        player.getBukkitEntity().getWorld().setGameRule(GameRule.KEEP_INVENTORY, i);
-        return i;
+        // never write the computed value back into the world gamerule: on a cross-world respawn
+        // that write lands on the destination world and permanently changes its rule
+        return YouerConfig.keepinventory_global ? YouerConfig.keepinventory_inventory : YouerConfig.yml.getBoolean("keepinventory." + world + ".inventory");
     }
 
     public static boolean exp(net.minecraft.world.entity.player.Player player) {
