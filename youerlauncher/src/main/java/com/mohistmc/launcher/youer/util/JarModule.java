@@ -55,6 +55,7 @@ public final class JarModule {
     private static final Pattern LEADING_DOTS = Pattern.compile("^\\.");
     private static final Pattern TRAILING_DOTS = Pattern.compile("\\.$");
     private static final Pattern NUMBERLIKE_PARTS = Pattern.compile("(?<=^|\\.)([0-9]+)");
+    private static final Pattern MOD_ID = Pattern.compile("(?m)^\\s*modId\\s*=\\s*\"([^\"]+)\"");
     private static final Pattern KEYWORD_PARTS = Pattern.compile("(?<=^|\\.)("
         + String.join("|", "abstract", "continue", "for", "new", "switch", "assert", "default", "goto",
         "package", "synchronized", "boolean", "do", "if", "private", "this", "break", "double", "implements",
@@ -66,6 +67,7 @@ public final class JarModule {
 
     private static final String MANIFEST_PATH = "META-INF/MANIFEST.MF";
     private static final String MODULE_INFO_PATH = "module-info.class";
+    private static final String MODS_TOML = "META-INF/neoforge.mods.toml";
     private static final String VERSIONS_PREFIX = "META-INF/versions/";
     private static final String MODULE_INFO_SUFFIX = "/" + MODULE_INFO_PATH;
 
@@ -102,7 +104,7 @@ public final class JarModule {
             while (entries.hasMoreElements()) {
                 addPackages(packages, entries.nextElement().getName());
             }
-            return build(jar, descriptor, manifest, packages);
+            return build(jar, descriptor, manifest, packages, modId(zip));
         } catch (IOException e) {
             return null;
         }
@@ -141,13 +143,26 @@ public final class JarModule {
                 }
                 nested.closeEntry();
             }
-            return build(Path.of(fileName), descriptor, manifest, packages);
+            return build(Path.of(fileName), descriptor, manifest, packages, null);
         } catch (IOException e) {
             return null;
         }
     }
 
-    private static JarModule build(Path path, byte[] descriptor, Manifest manifest, Set<String> packages) {
+    private static String modId(ZipFile zip) {
+        ZipEntry entry = zip.getEntry(MODS_TOML);
+        if (entry == null) {
+            return null;
+        }
+        try (InputStream in = zip.getInputStream(entry)) {
+            Matcher matcher = MOD_ID.matcher(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
+            return matcher.find() ? matcher.group(1) : null;
+        } catch (IOException e) {
+            return null;
+        }
+    }
+
+    private static JarModule build(Path path, byte[] descriptor, Manifest manifest, Set<String> packages, String modId) {
         if (descriptor != null) {
             try (InputStream in = new ByteArrayInputStream(descriptor)) {
                 ModuleDescriptor module = ModuleDescriptor.read(in);
@@ -172,8 +187,9 @@ public final class JarModule {
             }
         }
         String automatic = manifest == null ? null : manifest.getMainAttributes().getValue("Automatic-Module-Name");
+        String name = automatic != null ? automatic : modId != null ? modId : computeName(path);
         Set<String> requires = Set.of("java.base");
-        return new JarModule(path, automatic != null ? automatic : computeName(path), true, packages, Map.of(), requires, Set.of());
+        return new JarModule(path, name, true, packages, Map.of(), requires, Set.of());
     }
 
     /**

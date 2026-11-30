@@ -52,4 +52,8 @@ public class JarLoader {
             throw new RuntimeException(e);
         }
     }
+
+    public static Instrumentation instrumentation() {
+        return inst;
+    }
 }
