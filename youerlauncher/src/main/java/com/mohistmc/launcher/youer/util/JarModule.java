@@ -336,6 +336,7 @@ public final class JarModule {
     /**
      * The packages the module offers to the module named by the reader, an automatic
      * module offers all of its packages while an explicit one only offers its exports.
+     * A null reader matches every export, including qualified ones.
      */
     public Set<String> suppliedTo(String reader) {
         if (automatic) {
@@ -344,7 +345,7 @@ public final class JarModule {
         Set<String> supplied = new LinkedHashSet<>();
         for (Map.Entry<String, Set<String>> export : exports.entrySet()) {
             Set<String> targets = export.getValue();
-            if (targets.isEmpty() || targets.contains(reader)) {
+            if (reader == null || targets.isEmpty() || targets.contains(reader)) {
                 supplied.add(export.getKey());
             }
         }
