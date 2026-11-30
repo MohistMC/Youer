@@ -139,7 +139,7 @@ public class BlockEventDispatcher {
                     // the placed block is read from the live position, a bed-like block keeps its state in a block entity there,
                     // the replaced one is built from the state recorded in the snapshot and must not touch the live block entity
                     placedBlocks.add(CraftBlock.at(serverLevel, snapshot.getPos()).getState());
-                    replacedStates.add(CraftBlockStates.getBlockState(serverLevel.getWorld(), snapshot.getPos(), snapshot.getState(), null));
+                    replacedStates.add(CraftBlockStates.getBlockState(serverLevel.registryAccess(), snapshot.getPos(), snapshot.getState(), snapshot.getTag()));
                 }
                 CraftBlock againstBlock = CraftBlock.at(event.getLevel(), event.getPos().relative(direction.getOpposite()));
                 org.bukkit.inventory.ItemStack bukkitStack;
