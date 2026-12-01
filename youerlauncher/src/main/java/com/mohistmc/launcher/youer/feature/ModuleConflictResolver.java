@@ -111,7 +111,7 @@ public final class ModuleConflictResolver {
         for (JarModule reader : pluginLayer.modules()) {
             collect(reader, pluginLayer, legacy, duplicates);
         }
-        dropBundledLibraries(pluginLayer, gameLayer);
+        hideBundledExports();
         detectExportConflicts(pluginLayer, gameLayer, legacy, inbound);
         if (duplicates.isEmpty() && EXPORT_DROPS.isEmpty() && MOD_LAYER_DROPS.isEmpty()) {
             return;
@@ -328,34 +328,12 @@ public final class ModuleConflictResolver {
 
     /**
      * FML folds a private nested library into the virtual descriptor of its parent mod,
-     * so the standalone module of that library only adds a second export of the same
-     * packages. Dropping it keeps the classes reachable through the parent.
+     * so the library's own module and the parent export the same packages twice. Only
+     * the parent's virtual exports are removed; the module still supplies the classes.
      */
-    private static void dropBundledLibraries(Layer pluginLayer, Layer gameLayer) {
-        Set<String> bundled = new HashSet<>();
-        for (Set<String> packages : BUNDLED_PACKAGES.values()) {
-            bundled.addAll(packages);
-        }
-        if (bundled.isEmpty()) {
-            return;
-        }
-        for (Layer layer : List.of(pluginLayer, gameLayer)) {
-            for (JarModule module : layer.modules()) {
-                if (module.source().getParent() != null) {
-                    continue;
-                }
-                for (String pkg : module.packages()) {
-                    if (!bundled.contains(pkg)) {
-                        continue;
-                    }
-                    MOD_LAYER_DROPS.add(module.name());
-                    if (Main.DEBUG) {
-                        System.out.println("[ModuleConflict] bundled module '" + module.name()
-                            + "' is not added to the mod layer, its parent mod already exports the classes");
-                    }
-                    break;
-                }
-            }
+    private static void hideBundledExports() {
+        for (Map.Entry<String, Set<String>> entry : BUNDLED_PACKAGES.entrySet()) {
+            EXPORT_DROPS.computeIfAbsent(entry.getKey(), key -> new LinkedHashSet<>()).addAll(entry.getValue());
         }
     }
 

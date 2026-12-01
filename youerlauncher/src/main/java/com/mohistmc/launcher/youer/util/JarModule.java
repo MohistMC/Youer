@@ -23,11 +23,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.lang.module.InvalidModuleDescriptorException;
 import java.lang.module.ModuleDescriptor;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.util.Enumeration;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.jar.Manifest;
@@ -68,6 +70,9 @@ public final class JarModule {
     private static final String MANIFEST_PATH = "META-INF/MANIFEST.MF";
     private static final String MODULE_INFO_PATH = "module-info.class";
     private static final String MODS_TOML = "META-INF/neoforge.mods.toml";
+    private static final String MODS_TOML_LEGACY = "META-INF/mods.toml";
+    private static final Pattern JARJAR_PATH = Pattern.compile("\"path\"\\s*:\\s*\"([^\"]+\\.jar)\"");
+    private static final int MOD_ID_DEPTH = 2;
     private static final String VERSIONS_PREFIX = "META-INF/versions/";
     private static final String MODULE_INFO_SUFFIX = "/" + MODULE_INFO_PATH;
 
@@ -150,16 +155,54 @@ public final class JarModule {
     }
 
     private static String modId(ZipFile zip) {
-        ZipEntry entry = zip.getEntry(MODS_TOML);
-        if (entry == null) {
+        return modId(zip, 0);
+    }
+
+    private static String modId(ZipFile zip, int depth) {
+        for (String descriptor : List.of(MODS_TOML, MODS_TOML_LEGACY)) {
+            ZipEntry entry = zip.getEntry(descriptor);
+            if (entry == null) {
+                continue;
+            }
+            try (InputStream in = zip.getInputStream(entry)) {
+                Matcher matcher = MOD_ID.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                if (matcher.find()) {
+                    return matcher.group(1);
+                }
+            } catch (IOException e) {
+                return null;
+            }
+        }
+        if (depth >= MOD_ID_DEPTH) {
             return null;
         }
-        try (InputStream in = zip.getInputStream(entry)) {
-            Matcher matcher = MOD_ID.matcher(new String(in.readAllBytes(), java.nio.charset.StandardCharsets.UTF_8));
-            return matcher.find() ? matcher.group(1) : null;
+        ZipEntry metadata = zip.getEntry("META-INF/jarjar/metadata.json");
+        if (metadata == null) {
+            return null;
+        }
+        try (InputStream in = zip.getInputStream(metadata)) {
+            Matcher paths = JARJAR_PATH.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+            while (paths.find()) {
+                ZipEntry nested = zip.getEntry(paths.group(1));
+                if (nested == null) {
+                    continue;
+                }
+                try (ZipInputStream stream = new ZipInputStream(zip.getInputStream(nested))) {
+                    ZipEntry entry;
+                    while ((entry = stream.getNextEntry()) != null) {
+                        if (MODS_TOML.equals(entry.getName()) || MODS_TOML_LEGACY.equals(entry.getName())) {
+                            Matcher matcher = MOD_ID.matcher(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+                            if (matcher.find()) {
+                                return matcher.group(1);
+                            }
+                        }
+                    }
+                }
+            }
         } catch (IOException e) {
             return null;
         }
+        return null;
     }
 
     private static JarModule build(Path path, byte[] descriptor, Manifest manifest, Set<String> packages, String modId) {
