@@ -1240,6 +1240,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
     @Override
     public void setAutoSave(boolean value) {
         this.world.noSave = !value;
+        this.world.youerNoSave = !value; // keep Youer's persistent no-save flag in sync
     }
 
     @Override
