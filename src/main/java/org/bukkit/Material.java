@@ -122,6 +122,7 @@ import org.bukkit.block.data.type.Wall;
 import org.bukkit.block.data.type.WallHangingSign;
 import org.bukkit.block.data.type.WallSign;
 import org.bukkit.block.data.type.WallSkull;
+import org.bukkit.craftbukkit.CraftEquipmentSlot;
 import org.bukkit.craftbukkit.util.CraftNamespacedKey;
 import org.bukkit.inventory.CreativeCategory;
 import org.bukkit.inventory.EquipmentSlot;
@@ -4819,7 +4820,7 @@ public enum Material implements Keyed, Translatable, net.kyori.adventure.transla
      */
     public short getMaxDurability() {
         if (isModItem || isModBlock) {
-            return (short) ItemAPI.toNMSItem(this).getMaxStackSize();
+            return (short) ItemAPI.toNMSItem(this).getMaxDamage();
         }
         return durability;
     }
@@ -5415,6 +5416,22 @@ public enum Material implements Keyed, Translatable, net.kyori.adventure.transla
     @NotNull
     public EquipmentSlot getEquipmentSlot() {
         Preconditions.checkArgument(isItem(), "The Material is not an item!");
+        if (isModItem || isModBlock) {
+            // the vanilla switch below only knows vanilla constants, so modded armour would always
+            // fall through to HAND. Ask the item itself instead: a mod can override the slot, and
+            // vanilla armour items implement Equipable.
+            net.minecraft.world.item.ItemStack nms = ItemAPI.toNMSItem(this);
+            net.minecraft.world.entity.EquipmentSlot slot = nms.getEquipmentSlot();
+            if (slot == null) {
+                net.minecraft.world.item.Equipable equipable = net.minecraft.world.item.Equipable.get(nms);
+                if (equipable != null) {
+                    slot = equipable.getEquipmentSlot();
+                }
+            }
+            if (slot != null) {
+                return CraftEquipmentSlot.getSlot(slot);
+            }
+        }
         switch (this) {
             // <editor-fold defaultstate="collapsed" desc="getEquipmentSlot">
             case CARVED_PUMPKIN:
@@ -5707,6 +5724,23 @@ public enum Material implements Keyed, Translatable, net.kyori.adventure.transla
 
     // Purpur start
     public boolean isArmor() {
+        if (isModItem || isModBlock) {
+            // the vanilla list below cannot know modded armour; ask the item for its slot instead
+            net.minecraft.world.item.ItemStack nms = ItemAPI.toNMSItem(this);
+            net.minecraft.world.entity.EquipmentSlot slot = nms.getEquipmentSlot();
+            if (slot == null) {
+                net.minecraft.world.item.Equipable equipable = net.minecraft.world.item.Equipable.get(nms);
+                if (equipable != null) {
+                    slot = equipable.getEquipmentSlot();
+                }
+            }
+            if (slot != null) {
+                net.minecraft.world.entity.EquipmentSlot.Type type = slot.getType();
+                return type == net.minecraft.world.entity.EquipmentSlot.Type.HUMANOID_ARMOR
+                        || type == net.minecraft.world.entity.EquipmentSlot.Type.ANIMAL_ARMOR;
+            }
+            return false;
+        }
         switch (this) {
             // <editor-fold defaultstate="collapsed" desc="isarmor">
             case LEATHER_BOOTS:
