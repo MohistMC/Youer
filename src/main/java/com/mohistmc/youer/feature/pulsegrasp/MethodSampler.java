@@ -34,6 +34,8 @@ public class MethodSampler {
     private static final ThreadMXBean TMB = ManagementFactory.getThreadMXBean();
     private static final int DEFAULT_MAX_DEPTH = 64;
     private static final long DEFAULT_INTERVAL_MS = 25;
+    /** 50ms is the whole 20 TPS budget, so a tick past it is a slow tick. */
+    private static final long SLOW_TICK_THRESHOLD_NANOS = 50_000_000L;
 
     // Hidden from the hot-method list so game / mod hot methods are not drowned out.
     private static final Set<String> FILTER_PREFIXES = Set.of(
@@ -69,6 +71,14 @@ public class MethodSampler {
     private final Map<String, Integer> stateCounts = new LinkedHashMap<>();
     /** Flat per-method aggregation, for quick scanning. */
     private final Map<String, MethodAgg> flatStats = new HashMap<>();
+    /** Same aggregation, but only for samples taken while a slow tick was already over budget. */
+    private final Map<String, MethodAgg> slowTickStats = new HashMap<>();
+    /** Samples that landed in a tick that was already over the slow-tick threshold. */
+    private volatile int slowTickSamples = 0;
+    /** Ticks the sampler saw running long enough to count as slow. */
+    private final Set<Long> slowTickNumbers = ConcurrentHashMap.newKeySet();
+    /** The tick profiler, read to tell whether the server thread is inside a slow tick. */
+    private volatile TickProfiler tickProfiler;
 
     private Thread samplerThread;
     private volatile boolean running;
@@ -78,12 +88,16 @@ public class MethodSampler {
     private volatile int totalSamples = 0;
     private volatile int runnableSamples = 0;
 
-    void start(long serverThreadId) {
+    void start(long serverThreadId, TickProfiler tickProfiler) {
         stop(); // never leave a previous sampler writing into the same maps
         this.targetThreadId = serverThreadId;
+        this.tickProfiler = tickProfiler;
         this.running = true;
         this.flatStats.clear();
         this.stateCounts.clear();
+        this.slowTickStats.clear();
+        this.slowTickNumbers.clear();
+        this.slowTickSamples = 0;
         this.totalSamples = 0;
         this.runnableSamples = 0;
         this.totalCpuNanos = 0;
@@ -158,6 +172,19 @@ public class MethodSampler {
         }
         if (stack.isEmpty()) return;
 
+        // a sample taken while the tick is already over budget belongs to a slow tick — keep those
+        // apart so the hotspots of a stalling tick can be read on their own
+        boolean slowTick = false;
+        TickProfiler profiler = this.tickProfiler;
+        if (profiler != null) {
+            long elapsed = profiler.runningTickElapsedNanos();
+            if (elapsed >= SLOW_TICK_THRESHOLD_NANOS) {
+                slowTick = true;
+                slowTickSamples++;
+                slowTickNumbers.add((long) profiler.runningTickNumber());
+            }
+        }
+
         for (int i = 0; i < stack.size(); i++) {
             String key = keyOf(stack.get(i));
             MethodAgg agg = flatStats.computeIfAbsent(key, k -> new MethodAgg());
@@ -166,6 +193,15 @@ public class MethodSampler {
             // keep only the path from this frame upward, so siblings don't share one full stack
             if (agg.sampleStack == null) {
                 agg.sampleStack = stack.subList(i, stack.size()).toArray(new StackTraceElement[0]);
+            }
+
+            if (slowTick) {
+                MethodAgg slowAgg = slowTickStats.computeIfAbsent(key, k -> new MethodAgg());
+                slowAgg.totalCount++;
+                if (i == 0) slowAgg.selfCount++;
+                if (slowAgg.sampleStack == null) {
+                    slowAgg.sampleStack = stack.subList(i, stack.size()).toArray(new StackTraceElement[0]);
+                }
             }
         }
     }
@@ -253,7 +289,43 @@ public class MethodSampler {
         }
         rootJson.add("topMethods", methods);
 
+        // hotspots of the ticks that were already over budget — the part that actually explains a stall
+        JsonObject slowTick = new JsonObject();
+        slowTick.addProperty("samples", slowTickSamples);
+        slowTick.addProperty("samplePercent", pct(slowTickSamples, runnableSamples));
+        slowTick.addProperty("distinctTicks", slowTickNumbers.size());
+        slowTick.add("topMethods", buildSlowTickMethods());
+        rootJson.add("slowTickHotspots", slowTick);
+
         return rootJson;
+    }
+
+    /** The hot methods of the samples taken while a slow tick was already over budget. */
+    private JsonArray buildSlowTickMethods() {
+        JsonArray methods = new JsonArray();
+        if (slowTickSamples <= 0) {
+            return methods;
+        }
+        List<Map.Entry<String, MethodAgg>> sorted = slowTickStats.entrySet().stream()
+                .sorted(Comparator.comparingInt(e -> -e.getValue().selfCount))
+                .limit(maxTopN)
+                .toList();
+        for (Map.Entry<String, MethodAgg> e : sorted) {
+            MethodAgg agg = e.getValue();
+            JsonObject obj = new JsonObject();
+            obj.addProperty("name", displayName(e.getKey()));
+            obj.addProperty("signature", e.getKey());
+            obj.addProperty("selfCount", agg.selfCount);
+            obj.addProperty("totalCount", agg.totalCount);
+            obj.addProperty("selfPercent", pct(agg.selfCount, slowTickSamples));
+            obj.addProperty("totalPercent", pct(agg.totalCount, slowTickSamples));
+            obj.addProperty("selfCpuMs", selfCpuMs(agg.selfCount, slowTickSamples));
+            if (agg.sampleStack != null) {
+                obj.addProperty("sampleStack", formatStack(agg.sampleStack));
+            }
+            methods.add(obj);
+        }
+        return methods;
     }
 
     private String selfCpuMs(int selfCount, int runnableSamples) {

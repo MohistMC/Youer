@@ -114,6 +114,21 @@ class ChunkStat {
     }
 }
 
+/** Entity population of one dimension, counted by type. */
+class EntityCountStat {
+    /** How many entities of this type were alive at the last sample. */
+    int latest;
+    /** Highest count seen for this type during the run. */
+    int peak;
+    /** Total across all sampled dimensions of this type. */
+    int total;
+
+    void accumulate(int count) {
+        this.latest = count;
+        this.peak = Math.max(this.peak, count);
+    }
+}
+
 /** One chunk's accumulated natural-spawn cost — a single cell of the heat map. */
 class NaturalSpawnTrace {
     final int chunkX;

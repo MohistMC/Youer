@@ -157,6 +157,7 @@ public class YouerConfig {
     public static boolean custom_disabled_sign_commands;
     public static boolean custom_disable_drop_equipment_persistence;
     public static boolean custom_disable_portal_collision_check;
+    public static boolean custom_boss_sound_global;
     public static boolean player_modlist_blacklist_enable;
     public static boolean player_modlist_blacklist_use_real_feedback;
     public static String player_modlist_blacklist_failurereasons;
@@ -401,6 +402,7 @@ public class YouerConfig {
         custom_disabled_sign_commands = getBoolean("custom.disabled_signblock_commands", true);
         custom_disable_drop_equipment_persistence = getBoolean("custom.disable_drop_equipment_persistence", false);
         custom_disable_portal_collision_check = getBoolean("custom.disable_portal_collision_check", false);
+        custom_boss_sound_global = getBoolean("custom.boss_sound_global", true);
         no_damage_particle = getBoolean("custom.no_damage_particle", false);
         keepSpawnLoaded = getBoolean("custom.keepSpawnLoaded", true);
         no_recipeBook = getBoolean("custom.no_recipeBook", false);

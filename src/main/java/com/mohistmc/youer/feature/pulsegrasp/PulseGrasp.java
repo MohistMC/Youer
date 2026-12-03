@@ -104,7 +104,7 @@ public class PulseGrasp {
         packetProfiler.start();
         systemProfiler.reset();
         systemProfiler.start();
-        methodSampler.start(serverThreadId());
+        methodSampler.start(serverThreadId(), tickProfiler);
         asyncProfiler.reset();
         asyncProfiler.start(Thread.currentThread().getName());
 
@@ -335,6 +335,11 @@ public class PulseGrasp {
         if (instance.grasping) instance.tickProfiler.markTick();
     }
 
+    /** Opens the tick window the method sampler uses to tell slow ticks from normal ones. */
+    public static void beginTick() {
+        if (instance.grasping) instance.tickProfiler.beginTick();
+    }
+
     /**
      * Record a tick with its measured duration (nanos) for precise MSPT stats.
      *
@@ -381,6 +386,27 @@ public class PulseGrasp {
     public static boolean shouldSampleChunkStats() {
         return instance.grasping
                 && instance.tickProfiler.getTickCount() % CHUNK_STAT_INTERVAL_TICKS == 0;
+    }
+
+    /**
+     * Record how many entities of each type are alive in the current dimension. The entity list is
+     * walked here rather than in the caller so the counting cost stays in one place.
+     */
+    public static void recordEntityCounts(Iterable<net.minecraft.world.entity.Entity> entities) {
+        if (!instance.grasping) {
+            return;
+        }
+        java.util.Map<String, Integer> counts = new java.util.HashMap<>();
+        int total = 0;
+        for (net.minecraft.world.entity.Entity entity : entities) {
+            if (entity == null || entity.isRemoved()) {
+                continue;
+            }
+            total++;
+            String type = entity.getType().builtInRegistryHolder().key().location().toString();
+            counts.merge(type, 1, Integer::sum);
+        }
+        instance.tickProfiler.recordEntityCounts(counts, total);
     }
 
     /**
@@ -714,6 +740,21 @@ public class PulseGrasp {
         double domShare = (domPhase != null && phaseTotal > 0) ? phaseAgg.get(domPhase) * 100.0 / phaseTotal : 0;
         double slowPct = samples > 0 ? slow * 100.0 / samples : 0;
 
+        // group the phases by kind (entities / blockEntities / chunkSource / ...) — a single phase
+        // rarely dominates, but a kind usually does, and that is the actionable unit
+        Map<String, Long> kindAgg = new LinkedHashMap<>();
+        for (Map.Entry<String, Long> e : phaseAgg.entrySet()) {
+            kindAgg.merge(phaseKind(e.getKey()), e.getValue(), Long::sum);
+        }
+        String domKind = dominant(kindAgg);
+        double domKindShare = (domKind != null && phaseTotal > 0) ? kindAgg.get(domKind) * 100.0 / phaseTotal : 0;
+
+        // how concentrated is the load inside the dominant kind? a low concentration means the cost
+        // is spread over many owners, so removing the top one changes nothing
+        double entityKindShare = (phaseTotal > 0) ? kindAgg.getOrDefault("entities", 0L) * 100.0 / phaseTotal : 0;
+        double blockEntityKindShare = (phaseTotal > 0) ? kindAgg.getOrDefault("blockEntities", 0L) * 100.0 / phaseTotal : 0;
+        double concentration = concentrationOf(entityAgg, blockEntityAgg, phaseTotal);
+
         String verdict;
         StringBuilder summary = new StringBuilder();
         if (samples == 0) {
@@ -724,15 +765,39 @@ public class PulseGrasp {
             summary.append("主因倾向 GC/内存：GC 累计暂停 ").append(gcMs).append("ms（占墙钟 ")
                     .append(String.format("%.2f", gcShare)).append("%），单秒最大暂停 ").append(gcMax)
                     .append("ms。请检查堆大小、对象分配速率与 GC 日志。");
-        } else if (slow > 0 && domPhase != null && domShare >= 35) {
+        } else if (slow > 0 && domKind != null && domKindShare >= 25 && concentration >= 15) {
+            // a kind dominates AND one owner holds a real share of it — removing that owner helps
             verdict = "TICK_PHASE";
-            summary.append("主因倾向 tick 计算热点：慢 tick 中占比最高的阶段是「").append(domPhase)
-                    .append("」（").append(String.format("%.1f", domShare)).append("%）");
+            summary.append("主因倾向 tick 计算热点：慢 tick 中「").append(domKind).append("」类阶段占 ")
+                    .append(String.format("%.1f", domKindShare)).append("%");
+            if (domPhase != null) {
+                summary.append("，其中占比最高的是「").append(domPhase).append("」(")
+                        .append(String.format("%.1f", domShare)).append("%)");
+            }
             String topEntity = dominant(entityAgg);
             if (topEntity != null) summary.append("，最重的实体类型「").append(topEntity).append("」");
             String topBe = dominant(blockEntityAgg);
             if (topBe != null) summary.append("，最重的方块实体「").append(topBe).append("」");
             summary.append("。");
+        } else if (slow > 0 && (entityKindShare >= 12 || blockEntityKindShare >= 12 || domKindShare >= 20)) {
+            // the load is spread over many owners: no single entity or block entity dominates, so
+            // deleting the top one only removes a fraction of the cost. Say so explicitly and point
+            // at the count instead — this is a diagnosis, not a dead end.
+            verdict = "DIFFUSE_LOAD";
+            summary.append("主因倾向负载分散：慢 tick 中「").append(domKind != null ? domKind : "实体")
+                    .append("」类阶段占 ").append(String.format("%.1f", domKindShare)).append("%")
+                    .append("（实体 ").append(String.format("%.1f", entityKindShare))
+                    .append("%、方块实体 ").append(String.format("%.1f", blockEntityKindShare))
+                    .append("%），但成本摊在大量个体上——最高单体仅占阶段总耗时的 ")
+                    .append(String.format("%.2f", concentration)).append("%。");
+            summary.append("这类负载删掉「最重的那个」几乎无效，应按总量削减：")
+                    .append("实体数量/密度、方块实体规模（注意 Create 传送带与物品仓数量），")
+                    .append("或减少同时加载的区块/视距。");
+            d.addProperty("diffuseEntityKindPercent", String.format("%.2f", entityKindShare));
+            d.addProperty("diffuseBlockEntityKindPercent", String.format("%.2f", blockEntityKindShare));
+            d.addProperty("diffuseTopOwnerPercent", String.format("%.4f", concentration));
+            d.addProperty("diffuseDominantKind", domKind != null ? domKind : "");
+            d.addProperty("diffuseDominantKindPercent", String.format("%.2f", domKindShare));
         } else if (slowPct >= 5) {
             verdict = "OVERALL_LOAD";
             summary.append("主因倾向整体负载过高：").append(String.format("%.1f", slowPct))
@@ -805,6 +870,33 @@ public class PulseGrasp {
             }
         }
         return best;
+    }
+
+    /** The kind of a "dimension:meridian" phase name, e.g. "minecraft:overworld:entities" -> "entities". */
+    private static String phaseKind(String phase) {
+        int idx = phase.lastIndexOf(':');
+        return idx >= 0 ? phase.substring(idx + 1) : phase;
+    }
+
+    /**
+     * Share of the entity + block-entity phase time held by the single heaviest owner, in percent.
+     * A low value means the cost is spread thin, so removing the top owner barely moves the needle.
+     */
+    private static double concentrationOf(Map<String, Long> entityAgg, Map<String, Long> blockEntityAgg, long phaseTotal) {
+        long ownerTotal = 0;
+        long topOwner = 0;
+        for (Map.Entry<String, Long> e : entityAgg.entrySet()) {
+            ownerTotal += e.getValue();
+            topOwner = Math.max(topOwner, e.getValue());
+        }
+        for (Map.Entry<String, Long> e : blockEntityAgg.entrySet()) {
+            ownerTotal += e.getValue();
+            topOwner = Math.max(topOwner, e.getValue());
+        }
+        if (ownerTotal <= 0 || phaseTotal <= 0) {
+            return 0;
+        }
+        return topOwner * 100.0 / phaseTotal;
     }
 
     private static long sumValues(Map<String, Long> agg) {

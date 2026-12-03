@@ -30,6 +30,9 @@ public class TickProfiler {
 
     private static final int TOP_CONSUMER_LIMIT = 10;
 
+    /** Owners ranked across entities and block entities together, so the worst single one is findable. */
+    private static final int TOP_OWNER_LIMIT = 25;
+
     /** Slowest ticks kept with a full per-tick breakdown. */
     private static final int WORST_TICK_LIMIT = 20;
     /** 50ms is the whole 20 TPS budget, so anything above it is a slow tick. */
@@ -97,6 +100,10 @@ public class TickProfiler {
 
     private final java.util.ArrayDeque<VitalSign> vitalSigns = new java.util.ArrayDeque<>();
     private final Map<String, ChunkStat> chunkStats = new LinkedHashMap<>();
+    /** Entity population per dimension, keyed by "dimension" then by entity type. */
+    private final Map<String, Map<String, EntityCountStat>> entityCounts = new LinkedHashMap<>();
+    /** Total entity count per dimension at the last sample. */
+    private final Map<String, Integer> entityTotals = new LinkedHashMap<>();
 
     private long tickNanosSum;
     private long tickNanosMin = Long.MAX_VALUE;
@@ -129,6 +136,16 @@ public class TickProfiler {
     private String currentDimension;
     private int tickCount;
 
+    /**
+     * The tick currently being executed and how long it has already been running, published for
+     * the sampler thread. A sample taken while this is above the slow-tick threshold belongs to a
+     * slow tick, which is what makes method hotspots attributable to one.
+     */
+    private volatile int currentTickNumber = -1;
+    private volatile long currentTickStartNs;
+    /** When the current tick started; 0 while no tick is running. */
+    private volatile long tickStartNs;
+
     /** Per-dimension key memo, so the prefix is not rebuilt for every block entity. */
     private String keyCacheDimension;
     private final Map<String, String> blockEntityKeyCache = new HashMap<>();
@@ -159,6 +176,8 @@ public class TickProfiler {
         blockEntityInstanceTraces.clear();
         vitalSigns.clear();
         chunkStats.clear();
+        entityCounts.clear();
+        entityTotals.clear();
         playerTrails.clear();
         ticketedChunks.clear();
         naturalSpawnChunks.clear();
@@ -197,6 +216,32 @@ public class TickProfiler {
 
     public int getTickCount() {
         return tickCount;
+    }
+
+    /**
+     * Marks the start of a tick. The sampler thread reads the elapsed time to tell whether the
+     * sample it takes belongs to a tick that is already over budget.
+     */
+    public void beginTick() {
+        this.currentTickNumber = this.tickCount + 1;
+        this.tickStartNs = System.nanoTime();
+    }
+
+    /**
+     * Elapsed nanoseconds of the running tick, or -1 when no tick is in flight. A sampler reads
+     * this to bucket its stack traces into slow and normal ticks.
+     */
+    public long runningTickElapsedNanos() {
+        long start = this.tickStartNs;
+        if (start == 0L) {
+            return -1L;
+        }
+        return System.nanoTime() - start;
+    }
+
+    /** The number of the tick currently running, or -1 when none is in flight. */
+    public int runningTickNumber() {
+        return this.currentTickNumber;
     }
 
     /** Record a tick with no externally measured duration. */
@@ -294,6 +339,8 @@ public class TickProfiler {
         tickNaturalSpawnCountNanosByDimension.clear();
 
         tickCount++;
+        // the tick is over — the next beginTick() opens a new one
+        this.tickStartNs = 0L;
     }
 
     private static long sumOf(Map<String, Long> map) {
@@ -415,6 +462,19 @@ public class TickProfiler {
     }
 
     /**
+     * Record how many entities of each type are alive in the current dimension. Walking the entity
+     * list is not free, so this is sampled on the same interval as the chunk statistics.
+     */
+    public void recordEntityCounts(Map<String, Integer> countsByType, int total) {
+        if (currentDimension == null) return;
+        Map<String, EntityCountStat> byType = entityCounts.computeIfAbsent(currentDimension, k -> new LinkedHashMap<>());
+        for (Map.Entry<String, Integer> entry : countsByType.entrySet()) {
+            byType.computeIfAbsent(entry.getKey(), k -> new EntityCountStat()).accumulate(entry.getValue());
+        }
+        entityTotals.put(currentDimension, total);
+    }
+
+    /**
      * One movement sample for a player, taken once per tick. Distance and the chunk-crossing trail
      * are only kept for the chunk the player is standing in, because that is what drives chunk
      * loading — sub-block movement would just bloat the report.
@@ -515,6 +575,8 @@ public class TickProfiler {
                     obj.addProperty("world", trace.world());
                 }));
 
+        root.add("topOwners", buildTopOwnersJson(totalDurationMs));
+
         JsonArray vitalArray = new JsonArray();
         for (VitalSign vs : vitalSigns) {
             JsonObject obj = new JsonObject();
@@ -526,6 +588,7 @@ public class TickProfiler {
         }
         root.add("vitalSigns", vitalArray);
         root.add("worldChunks", buildChunkJsonArray());
+        root.add("entityCounts", buildEntityCountJson());
         root.add("playerTrails", buildPlayerTrailsJson(totalDurationMs));
         root.add("chunkLoads", buildChunkLoadsJson());
         root.add("naturalSpawnHeatmap", buildNaturalSpawnHeatmapJson());
@@ -1069,6 +1132,45 @@ public class TickProfiler {
         return array;
     }
 
+    /** Entity population per dimension, broken down by type. */
+    private JsonObject buildEntityCountJson() {
+        JsonObject root = new JsonObject();
+        JsonArray dimensions = new JsonArray();
+        long grandTotal = 0;
+
+        for (Map.Entry<String, Map<String, EntityCountStat>> entry : entityCounts.entrySet()) {
+            Map<String, EntityCountStat> byType = entry.getValue();
+            if (byType.isEmpty()) {
+                continue;
+            }
+            JsonObject dim = new JsonObject();
+            dim.addProperty("dimension", entry.getKey());
+
+            int dimTotal = entityTotals.getOrDefault(entry.getKey(), 0);
+            dim.addProperty("totalEntities", dimTotal);
+            grandTotal += dimTotal;
+
+            List<Map.Entry<String, EntityCountStat>> sorted = new ArrayList<>(byType.entrySet());
+            sorted.sort((a, b) -> Integer.compare(b.getValue().latest, a.getValue().latest));
+
+            JsonArray types = new JsonArray();
+            for (Map.Entry<String, EntityCountStat> type : sorted) {
+                EntityCountStat stat = type.getValue();
+                JsonObject obj = new JsonObject();
+                obj.addProperty("type", type.getKey());
+                obj.addProperty("count", stat.latest);
+                obj.addProperty("peak", stat.peak);
+                types.add(obj);
+            }
+            dim.add("types", types);
+            dimensions.add(dim);
+        }
+
+        root.addProperty("totalEntities", grandTotal);
+        root.add("dimensions", dimensions);
+        return root;
+    }
+
     // ---- player movement ----
 
     /** Chunks within this radius of a player's trail are attributed to that player. */
@@ -1378,6 +1480,83 @@ public class TickProfiler {
             array.add(typeObj);
         }
         return array;
+    }
+
+    /**
+     * Every entity and block entity ranked together, heaviest first. The per-type tables hide the
+     * worst single owner when the load is spread over many types, which is exactly the case where
+     * "delete the expensive one" fails — so this is the list that answers it.
+     */
+    private JsonArray buildTopOwnersJson(long totalDurationMs) {
+        List<Owner> owners = new ArrayList<>();
+
+        for (Map.Entry<String, Map<UUID, EntityTrace>> entry : entityInstanceTraces.entrySet()) {
+            String type = ownerType(entry.getKey());
+            for (EntityTrace trace : entry.getValue().values()) {
+                owners.add(new Owner("entity", type, trace.uuid != null ? trace.uuid.toString() : "",
+                        trace.world(), trace.x(), trace.y(), trace.z(), trace.totalNanos(), trace.count()));
+            }
+        }
+        for (Map.Entry<String, Long2ObjectMap<BlockEntityTrace>> entry : blockEntityInstanceTraces.entrySet()) {
+            String type = ownerType(entry.getKey());
+            for (BlockEntityTrace trace : entry.getValue().values()) {
+                owners.add(new Owner("blockEntity", type, "", trace.world(),
+                        trace.x(), trace.y(), trace.z(), trace.totalNanos(), trace.count()));
+            }
+        }
+
+        owners.sort((a, b) -> Long.compare(b.totalNanos, a.totalNanos));
+
+        JsonArray array = new JsonArray();
+        for (int i = 0; i < owners.size() && i < TOP_OWNER_LIMIT; i++) {
+            Owner owner = owners.get(i);
+            JsonObject obj = new JsonObject();
+            obj.addProperty("kind", owner.kind);
+            obj.addProperty("type", owner.type);
+            if (!owner.uuid.isEmpty()) {
+                obj.addProperty("uuid", owner.uuid);
+            }
+            obj.addProperty("world", owner.world);
+            obj.addProperty("pos", owner.x + "," + owner.y + "," + owner.z);
+            obj.addProperty("totalMs", String.format("%.2f", owner.totalNanos / 1_000_000.0));
+            obj.addProperty("count", owner.count);
+            obj.addProperty("avgMs", String.format("%.4f", owner.totalNanos / 1_000_000.0 / Math.max(1, owner.count)));
+            obj.addProperty("percentage", totalDurationMs > 0
+                    ? String.format("%.3f", owner.totalNanos / 1_000_000.0 / totalDurationMs * 100) : "0.00");
+            array.add(obj);
+        }
+        return array;
+    }
+
+    /** Strips the dimension prefix from an owner key, e.g. "minecraft:overworld@@minecraft:chicken". */
+    private static String ownerType(String key) {
+        int idx = key.indexOf("@@");
+        return idx >= 0 ? key.substring(idx + 2) : key;
+    }
+
+    /** One entity or block entity, flattened for the global ranking. */
+    private static final class Owner {
+        final String kind;
+        final String type;
+        final String uuid;
+        final String world;
+        final int x;
+        final int y;
+        final int z;
+        final long totalNanos;
+        final int count;
+
+        Owner(String kind, String type, String uuid, String world, int x, int y, int z, long totalNanos, int count) {
+            this.kind = kind;
+            this.type = type;
+            this.uuid = uuid;
+            this.world = world;
+            this.x = x;
+            this.y = y;
+            this.z = z;
+            this.totalNanos = totalNanos;
+            this.count = count;
+        }
     }
 
     /** One slow tick, with everything that was running during it. */
