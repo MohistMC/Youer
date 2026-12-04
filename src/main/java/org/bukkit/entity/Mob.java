@@ -37,8 +37,8 @@ public interface Mob extends LivingEntity, Lootable, Leashable {
      * normal despawning behavior, including behavior unrelated to distance.
      * Other removal mechanisms may still remove the mob.
      * <p>
-     * This is distinct from {@link Entity#setPersistent(boolean)},
-     * which controls whether an entity is saved.
+     * This is distinct from {@link Entity#setPersistent(boolean)}, which
+     * controls whether an entity is saved.
      *
      * @param persistenceRequired whether normal despawning should be prevented
      */

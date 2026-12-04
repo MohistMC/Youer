@@ -884,12 +884,10 @@ public class CraftWorld extends CraftRegionAccessor implements World {
         this.world.clockManager().setRate(PaperWorldClock.bukkitToMinecraftHolder(clock), rate);
     }
 
-    // Paper start
     @Override
     public boolean isDayTime() {
-        return getHandle().isBrightOutside();
+        return this.getHandle().isBrightOutside();
     }
-    // Paper end
 
     @Override
     public long getGameTime() {

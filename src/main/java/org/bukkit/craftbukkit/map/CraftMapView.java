@@ -1,5 +1,6 @@
 package org.bukkit.craftbukkit.map;
 
+import io.papermc.paper.FeatureHooks;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -96,7 +97,7 @@ public final class CraftMapView implements MapView {
     }
 
     private void markDirty() {
-        io.papermc.paper.FeatureHooks.markMapDirty(this.worldMap);
+        FeatureHooks.markMapDirty(this.worldMap);
     }
 
     public boolean hasOnlyDefaultRenderer() {
@@ -115,7 +116,8 @@ public final class CraftMapView implements MapView {
             this.canvases.put(renderer, new WeakHashMap<>());
             renderer.initialize(this);
             if (this.worldMap.id != null) {
-                io.papermc.paper.FeatureHooks.markMapUsed(this.worldMap);
+                // Plugin renderers keep the map loaded, load it again in case it was just unloaded
+                FeatureHooks.markMapUsed(this.worldMap);
             }
         }
     }
@@ -133,7 +135,8 @@ public final class CraftMapView implements MapView {
             }
             this.canvases.remove(renderer);
             if (this.worldMap.id != null) {
-                io.papermc.paper.FeatureHooks.markMapUsed(this.worldMap);
+                // Changed renderers keep the map loaded, load it again in case it was just unloaded
+                FeatureHooks.markMapUsed(this.worldMap);
             }
             return true;
         } else {

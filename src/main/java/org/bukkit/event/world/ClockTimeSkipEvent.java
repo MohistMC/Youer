@@ -1,7 +1,6 @@
 package org.bukkit.event.world;
 
 import io.papermc.paper.world.WorldClock;
-import io.papermc.paper.world.WorldClocks;
 import org.bukkit.event.Cancellable;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
@@ -29,12 +28,6 @@ public class ClockTimeSkipEvent extends Event implements Cancellable {
         this.clock = clock;
         this.skipReason = skipReason;
         this.skipAmount = skipAmount;
-    }
-
-    @Deprecated
-    @ApiStatus.Internal
-    public ClockTimeSkipEvent(final SkipReason skipReason, final long skipAmount) {
-        this(WorldClocks.OVERWORLD, skipReason, skipAmount);
     }
 
     /**
