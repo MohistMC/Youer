@@ -70,8 +70,14 @@ public class WorldsGUI {
                 if (WorldConfig.isRandomUUID(w.getName())) {
                     infoLore.add(I18n.as("worldmanage.gui.lore6") + I18n.as("worldcommands.toggle.status.on"));
                 }
-                if (WorldConfig.isResource(w.getName())) {
-                    infoLore.add(I18n.as("worldmanage.gui.lore7") + I18n.as("worldcommands.toggle.status.on"));
+                if (WorldConfig.noOre(w.getName())) {
+                    infoLore.add(I18n.as("worldmanage.gui.lore8") + I18n.as("worldcommands.toggle.status.on"));
+                }
+                if (WorldConfig.noStructure(w.getName())) {
+                    infoLore.add(I18n.as("worldmanage.gui.lore9") + I18n.as("worldcommands.toggle.status.on"));
+                }
+                if (WorldConfig.noTick(w.getName())) {
+                    infoLore.add(I18n.as("worldmanage.gui.lore10") + I18n.as("worldcommands.toggle.status.on"));
                 }
             }
             Material material = flat ? Material.GREEN_CARPET : getMaterial(w);

@@ -464,13 +464,15 @@
              if (this.getGameRules().getBoolean(GameRules.RULE_WEATHER_CYCLE) && this.isRaining()) {
                  this.resetWeatherCycle();
              }
-@@ -356,36 +_,50 @@
+@@ -356,36 +_,51 @@
              this.tickTime();
          }
  
++        boolean youerNoTick = WorldConfig.noTick(this.getWorld().getName());
 +        PulseGrasp.feelPulse("tickPending");
          profilerfiller.popPush("tickPending");
-         if (!this.isDebug() && flag) {
+-        if (!this.isDebug() && flag) {
++        if (!this.isDebug() && flag && !youerNoTick) {
              long k = this.getGameTime();
 +            PulseGrasp.feelPulse("blockTicks");
              profilerfiller.push("blockTicks");
@@ -518,15 +520,19 @@
              profilerfiller.push("entities");
              if (this.dragonFight != null && flag) {
                  profilerfiller.push("dragonFight");
-@@ -393,6 +_,7 @@
+@@ -393,7 +_,11 @@
                  profilerfiller.pop();
              }
  
 +            // org.spigotmc.ActivationRange.activateEntities(this); // Spigot
              this.entityTickList.forEach(p_308566_ -> {
++                if (youerNoTick && !youerIsPlayerRide(p_308566_)) {
++                    return;
++                }
                  if (!p_308566_.isRemoved()) {
                      if (this.shouldDiscardEntity(p_308566_)) {
-@@ -412,19 +_,38 @@
+                         p_308566_.discard();
+@@ -412,19 +_,40 @@
                              }
  
                              profilerfiller.push("tick");
@@ -551,9 +557,12 @@
                  }
              });
              profilerfiller.pop();
+-            this.tickBlockEntities();
 +            PulseGrasp.pulseComplete();
 +            PulseGrasp.feelPulse("blockEntities");
-             this.tickBlockEntities();
++            if (!youerNoTick) {
++                this.tickBlockEntities();
++            }
 +            PulseGrasp.pulseComplete();
 +            spigotConfig.currentPrimedTnt = 0; // Spigot // Mohist move form Level#tickBlockEntities
          }
@@ -587,7 +596,14 @@
      }
  
      public void tickCustomSpawners(boolean p_8800_, boolean p_8801_) {
-@@ -471,19 +_,20 @@
+@@ -465,25 +_,27 @@
+     }
+ 
+     public void tickChunk(LevelChunk p_8715_, int p_8716_) {
++        boolean youerNoTick = WorldConfig.noTick(this.getWorld().getName());
+         ChunkPos chunkpos = p_8715_.getPos();
+         boolean flag = this.isRaining();
+         int i = chunkpos.getMinBlockX();
          int j = chunkpos.getMinBlockZ();
          ProfilerFiller profilerfiller = this.getProfiler();
          profilerfiller.push("thunder");
@@ -611,7 +627,7 @@
                          this.addFreshEntity(skeletonhorse);
                      }
                  }
-@@ -492,18 +_,27 @@
+@@ -492,21 +_,30 @@
                  if (lightningbolt != null) {
                      lightningbolt.moveTo(Vec3.atBottomCenterOf(blockpos));
                      lightningbolt.setVisualOnly(flag1);
@@ -630,7 +646,7 @@
          profilerfiller.popPush("iceandsnow");
  
 -        for (int i1 = 0; i1 < p_8716_; i1++) {
-+        if (!this.paperConfig().environment.disableIceAndSnow) { // Paper - Option to disable ice and snow
++        if (!this.paperConfig().environment.disableIceAndSnow && !youerNoTick) { // Paper - Option to disable ice and snow
 +            for (int i1 = 0; i1 < p_8716_; i1++) {
              if (this.random.nextInt(48) == 0) {
                  this.tickPrecipitation(this.getBlockRandomPos(i, 0, j, 15));
@@ -639,7 +655,11 @@
 +        } // Paper - Option to disable ice and snow
  
          profilerfiller.popPush("tickBlocks");
-         if (p_8716_ > 0) {
+-        if (p_8716_ > 0) {
++        if (p_8716_ > 0 && !youerNoTick) {
+             LevelChunkSection[] alevelchunksection = p_8715_.getSections();
+ 
+             for (int j1 = 0; j1 < alevelchunksection.length; j1++) {
 @@ -542,8 +_,11 @@
          BlockPos blockpos = this.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, p_295060_);
          BlockPos blockpos1 = blockpos.below();
@@ -792,7 +812,7 @@
          this.getProfiler().pop();
  
          for (Entity entity : p_8648_.getPassengers()) {
-@@ -776,8 +_,8 @@
+@@ -776,22 +_,42 @@
              profilerfiller.push(() -> BuiltInRegistries.ENTITY_TYPE.getKey(p_8664_.getType()).toString());
              profilerfiller.incrementCounter("tickPassenger");
              p_8664_.rideTick();
@@ -802,8 +822,21 @@
              for (Entity entity : p_8664_.getPassengers()) {
                  this.tickPassenger(p_8664_, entity);
              }
-@@ -786,12 +_,20 @@
+         }
+     }
  
++    private static boolean youerIsPlayerRide(Entity p_149946_) {
++        if (p_149946_ instanceof Player) {
++            return true;
++        }
++        for (Entity entity : p_149946_.getPassengers()) {
++            if (youerIsPlayerRide(entity)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
      @Override
      public boolean mayInteract(Player p_8696_, BlockPos p_8697_) {
 +        if (PlayerMayInteractBlockEvent.getHandlerList().getRegisteredListeners().length > 0) {

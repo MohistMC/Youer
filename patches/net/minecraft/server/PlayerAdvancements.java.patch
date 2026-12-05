@@ -87,7 +87,7 @@
 -        this.load(p_265166_);
 +        // Youer start - Async advancement loading: parse the file off the main thread, apply at the sync point (placeNewPlayer)
 +        if (com.mohistmc.youer.YouerConfig.async_advancement_loading) {
-+            this.pendingLoad = CompletableFuture.supplyAsync(this::parseFile, ASYNC_EXECUTOR);
++            this.pendingLoad = CompletableFuture.supplyAsync(() -> this.load(this.playerSavePath), ASYNC_EXECUTOR);
 +        } else {
 +            // Sync fallback: keep the vanilla behaviour when the option is disabled
 +            this.pendingLoad = CompletableFuture.completedFuture(null);
@@ -114,33 +114,46 @@
          this.load(p_135982_);
      }
  
-@@ -110,13 +_,20 @@
+@@ -110,42 +_,154 @@
          }
      }
  
 +    // Youer start - Async advancement loading
-+    // Synchronous load, kept for reload and for FakePlayerAdvancements which overrides it to do nothing.
++    // Keep the vanilla parse call in load so name-based @Redirect on Streams.parse still matches.
      protected void load(ServerAdvancementManager p_136007_) {
-+        this.applyLoadedData(p_136007_, this.parseFile());
-+    }
-+
-+    // Runs on a worker thread: pure file + codec parsing, no shared state, no events.
-+    // Returns null (and logs) when the file is missing or cannot be parsed, like the old sync load did.
-+    private PlayerAdvancements.Data parseFile() {
          if (Files.isRegularFile(this.playerSavePath)) {
              try (JsonReader jsonreader = new JsonReader(Files.newBufferedReader(this.playerSavePath, StandardCharsets.UTF_8))) {
                  jsonreader.setLenient(false);
                  JsonElement jsonelement = Streams.parse(jsonreader);
 -                PlayerAdvancements.Data playeradvancements$data = this.codec.parse(JsonOps.INSTANCE, jsonelement).getOrThrow(JsonParseException::new);
 -                this.applyFrom(p_136007_, playeradvancements$data);
-+                return this.codec.parse(JsonOps.INSTANCE, jsonelement).getOrThrow(JsonParseException::new);
++                this.applyLoadedData(p_136007_, this.codec.parse(JsonOps.INSTANCE, jsonelement).getOrThrow(JsonParseException::new));
              } catch (JsonIOException | IOException ioexception) {
                  LOGGER.error("Couldn't access player advancements in {}", this.playerSavePath, ioexception);
              } catch (JsonParseException jsonparseexception) {
-@@ -124,28 +_,122 @@
+                 LOGGER.error("Couldn't parse player advancements in {}", this.playerSavePath, jsonparseexception);
              }
-         }
- 
+-        }
+-
++        } else {
++            this.applyLoadedData(p_136007_, null);
++        }
++    }
++
++    // Async parse entry. Named load so name-based mixin selectors redirect this parse as well.
++    private PlayerAdvancements.Data load(Path p_136011_) {
++        if (Files.isRegularFile(p_136011_)) {
++            try (JsonReader jsonreader = new JsonReader(Files.newBufferedReader(p_136011_, StandardCharsets.UTF_8))) {
++                jsonreader.setLenient(false);
++                JsonElement jsonelement = Streams.parse(jsonreader);
++                return this.codec.parse(JsonOps.INSTANCE, jsonelement).getOrThrow(JsonParseException::new);
++            } catch (JsonIOException | IOException ioexception) {
++                LOGGER.error("Couldn't access player advancements in {}", p_136011_, ioexception);
++            } catch (JsonParseException jsonparseexception) {
++                LOGGER.error("Couldn't parse player advancements in {}", p_136011_, jsonparseexception);
++            }
++        }
++
 +        return null;
 +    }
 +

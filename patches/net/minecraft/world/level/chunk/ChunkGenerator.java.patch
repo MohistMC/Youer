@@ -1,10 +1,11 @@
 --- a/net/minecraft/world/level/chunk/ChunkGenerator.java
 +++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
-@@ -1,6 +_,6 @@
+@@ -1,6 +_,7 @@
  package net.minecraft.world.level.chunk;
  
 -import com.google.common.base.Suppliers;
 +import com.mohistmc.youer.feature.ban.bans.BanStructure;
++import com.mohistmc.youer.feature.world.WorldConfig;
  import com.mojang.datafixers.util.Pair;
  import com.mojang.serialization.Codec;
  import com.mojang.serialization.MapCodec;
@@ -118,6 +119,34 @@
                  blockpos$mutableblockpos.set(SectionPos.sectionToBlockCoord(chunkpos.x, 8), 32, SectionPos.sectionToBlockCoord(chunkpos.z, 8));
                  double d1 = blockpos$mutableblockpos.distSqr(p_223185_);
                  boolean flag = pair == null || d1 < d0;
+@@ -314,6 +_,9 @@
+     }
+ 
+     public void applyBiomeDecoration(WorldGenLevel p_223087_, ChunkAccess p_223088_, StructureManager p_223089_) {
++        String youerWorldName = p_223087_.getMinecraftWorld().getWorld().getName();
++        boolean youerNoOre = WorldConfig.noOre(youerWorldName);
++        boolean youerNoStructure = WorldConfig.noStructure(youerWorldName);
+         ChunkPos chunkpos = p_223088_.getPos();
+         if (!SharedConstants.debugVoidTerrain(chunkpos)) {
+             SectionPos sectionpos = SectionPos.of(chunkpos, p_223087_.getMinSection());
+@@ -340,7 +_,7 @@
+ 
+                 for (int k = 0; k < i1; k++) {
+                     int l = 0;
+-                    if (p_223089_.shouldGenerateStructures()) {
++                    if (p_223089_.shouldGenerateStructures() && !youerNoStructure) {
+                         for (Structure structure : map.getOrDefault(k, Collections.emptyList())) {
+                             worldgenrandom.setFeatureSeed(i, l, k);
+                             Supplier<String> supplier = () -> registry.getResourceKey(structure).map(Object::toString).orElseGet(structure::toString);
+@@ -361,7 +_,7 @@
+                         }
+                     }
+ 
+-                    if (k < j) {
++                    if (k < j && !(youerNoOre && k == GenerationStep.Decoration.UNDERGROUND_ORES.ordinal())) {
+                         IntSet intset = new IntArraySet();
+ 
+                         for (Holder<Biome> holder : set) {
 @@ -384,7 +_,14 @@
                              int l1 = aint[k1];
                              PlacedFeature placedfeature = featuresorter$stepfeaturedata.features().get(l1);

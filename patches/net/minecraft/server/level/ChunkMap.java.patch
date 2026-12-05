@@ -220,14 +220,45 @@
      }
  
      private boolean skipPlayer(ServerPlayer p_140330_) {
-@@ -987,6 +_,7 @@
+@@ -986,10 +_,25 @@
+         p_140374_.setLastSectionPos(sectionpos);
      }
  
++    private Int2ObjectMap<ChunkMap.TrackedEntity> snapshotEntityMap() {
++        return new Int2ObjectOpenHashMap<>(this.entityMap);
++    }
++
++    private boolean isCurrentlyTracked(ChunkMap.TrackedEntity trackedEntity) {
++        return !trackedEntity.entity.isRemoved()
++            && this.entityMap.get(trackedEntity.entity.getId()) == trackedEntity;
++    }
++
      public void move(ServerPlayer p_140185_) {
+-        for (ChunkMap.TrackedEntity chunkmap$trackedentity : this.entityMap.values()) {
 +        PulseGrasp.recordPlayerMove(p_140185_); // Youer - per-tick movement sample for the trail report
-         for (ChunkMap.TrackedEntity chunkmap$trackedentity : this.entityMap.values()) {
++
++        for (ChunkMap.TrackedEntity chunkmap$trackedentity : this.snapshotEntityMap().values()) {
++            if (!this.isCurrentlyTracked(chunkmap$trackedentity)) {
++                continue;
++            }
++
              if (chunkmap$trackedentity.entity == p_140185_) {
-                 chunkmap$trackedentity.updatePlayers(this.level.players());
+-                chunkmap$trackedentity.updatePlayers(this.level.players());
++                chunkmap$trackedentity.updatePlayers(Lists.newArrayList(this.level.players()));
+             } else {
+                 chunkmap$trackedentity.updatePlayer(p_140185_);
+             }
+@@ -1000,8 +_,10 @@
+         boolean flag = this.playerMap.ignored(p_140185_);
+         boolean flag1 = this.skipPlayer(p_140185_);
+         boolean flag2 = sectionpos.asLong() != sectionpos1.asLong();
++
+         if (flag2 || flag != flag1) {
+             this.updatePlayerPos(p_140185_);
++
+             if (!flag) {
+                 this.distanceManager.removePlayer(sectionpos, p_140185_);
+             }
 @@ -1018,6 +_,7 @@
                  this.playerMap.unIgnorePlayer(p_140185_);
              }
@@ -246,24 +277,98 @@
              EntityType<?> entitytype = p_140200_.getType();
              int i = entitytype.clientTrackingRange() * 16;
              if (i != 0) {
-@@ -1079,6 +_,7 @@
+@@ -1079,16 +_,22 @@
                  } else {
                      ChunkMap.TrackedEntity chunkmap$trackedentity = new ChunkMap.TrackedEntity(p_140200_, i, j, entitytype.trackDeltas());
                      this.entityMap.put(p_140200_.getId(), chunkmap$trackedentity);
 +                    p_140200_.moonrise$setTrackedEntity(chunkmap$trackedentity);
                      chunkmap$trackedentity.updatePlayers(this.level.players());
-                     if (p_140200_ instanceof ServerPlayer serverplayer) {
+-                    if (p_140200_ instanceof ServerPlayer serverplayer) {
++                    if (p_140200_ instanceof ServerPlayer serverplayer && this.isCurrentlyTracked(chunkmap$trackedentity)) {
                          this.updatePlayerStatus(serverplayer, true);
-@@ -1137,7 +_,8 @@
+ 
+-                        for (ChunkMap.TrackedEntity chunkmap$trackedentity1 : this.entityMap.values()) {
++                        Int2ObjectMap<ChunkMap.TrackedEntity> entityMaps = new Int2ObjectOpenHashMap<>(this.entityMap);
++                        for (ChunkMap.TrackedEntity chunkmap$trackedentity1 : entityMaps.values()) {
++                            if (!this.isCurrentlyTracked(chunkmap$trackedentity1)) {
++                                continue;
++                            }
+                             if (chunkmap$trackedentity1.entity != serverplayer) {
+                                 chunkmap$trackedentity1.updatePlayer(serverplayer);
+                             }
+                         }
+                     }
++
+                 }
+             }
+         }
+@@ -1098,13 +_,17 @@
+         if (p_140332_ instanceof ServerPlayer serverplayer) {
+             this.updatePlayerStatus(serverplayer, false);
+ 
+-            for (ChunkMap.TrackedEntity chunkmap$trackedentity : this.entityMap.values()) {
+-                chunkmap$trackedentity.removePlayer(serverplayer);
++            Int2ObjectMap<ChunkMap.TrackedEntity> entityMaps = new Int2ObjectOpenHashMap<>(this.entityMap);
++            for (ChunkMap.TrackedEntity chunkmap$trackedentity : entityMaps.values()) {
++                if (this.isCurrentlyTracked(chunkmap$trackedentity)) {
++                    chunkmap$trackedentity.removePlayer(serverplayer);
++                }
+             }
+         }
+ 
+-        ChunkMap.TrackedEntity chunkmap$trackedentity1 = this.entityMap.remove(p_140332_.getId());
+-        if (chunkmap$trackedentity1 != null) {
++        ChunkMap.TrackedEntity chunkmap$trackedentity1 = this.entityMap.get(p_140332_.getId());
++        if (chunkmap$trackedentity1 != null && chunkmap$trackedentity1.entity == p_140332_) {
++            this.entityMap.remove(p_140332_.getId());
+             chunkmap$trackedentity1.broadcastRemoved();
+         }
+     }
+@@ -1116,13 +_,19 @@
+ 
+         List<ServerPlayer> list = Lists.newArrayList();
+         List<ServerPlayer> list1 = this.level.players();
+-
+-        for (ChunkMap.TrackedEntity chunkmap$trackedentity : this.entityMap.values()) {
++        Int2ObjectMap<ChunkMap.TrackedEntity> entityMapSnapshot = new Int2ObjectOpenHashMap<>(this.entityMap);
++        for (ChunkMap.TrackedEntity chunkmap$trackedentity : entityMapSnapshot.values()) {
++            if (!this.isCurrentlyTracked(chunkmap$trackedentity)) {
++                continue;
++            }
+             SectionPos sectionpos = chunkmap$trackedentity.lastSectionPos;
+             SectionPos sectionpos1 = SectionPos.of(chunkmap$trackedentity.entity);
+             boolean flag = !Objects.equals(sectionpos, sectionpos1);
+             if (flag) {
+                 chunkmap$trackedentity.updatePlayers(list1);
++                if (!this.isCurrentlyTracked(chunkmap$trackedentity)) {
++                    continue;
++                }
+                 Entity entity = chunkmap$trackedentity.entity;
+                 if (entity instanceof ServerPlayer) {
+                     list.add((ServerPlayer)entity);
+@@ -1131,14 +_,20 @@
+                 chunkmap$trackedentity.lastSectionPos = sectionpos1;
+             }
+ 
++            if (!this.isCurrentlyTracked(chunkmap$trackedentity)) {
++                continue;
++            }
+             if (flag || this.distanceManager.inEntityTickingRange(sectionpos1.chunk().toLong())) {
+                 chunkmap$trackedentity.serverEntity.sendChanges();
+             }
          }
  
          if (!list.isEmpty()) {
 -            for (ChunkMap.TrackedEntity chunkmap$trackedentity1 : this.entityMap.values()) {
+-                chunkmap$trackedentity1.updatePlayers(list);
 +            Int2ObjectMap<ChunkMap.TrackedEntity> entityMaps =  new Int2ObjectOpenHashMap<>(this.entityMap);
 +            for (ChunkMap.TrackedEntity chunkmap$trackedentity1 : entityMaps.values()) {
-                 chunkmap$trackedentity1.updatePlayers(list);
++                if (this.isCurrentlyTracked(chunkmap$trackedentity1)) {
++                    chunkmap$trackedentity1.updatePlayers(list);
++                }
              }
          }
+     }
 @@ -1199,7 +_,21 @@
          });
      }
