@@ -122,7 +122,7 @@
          public PlayerDataStorage createPlayerStorage() {
              this.checkLock();
              return new PlayerDataStorage(this, LevelStorageSource.this.fixerUpper);
-@@ -496,27 +_,81 @@
+@@ -496,27 +_,101 @@
              CompoundTag compoundtag = p_78292_.createTag(p_78291_, p_78293_);
              CompoundTag compoundtag1 = new CompoundTag();
              compoundtag1.put("Data", compoundtag);
@@ -165,7 +165,27 @@
 -            }
 -        }
 +            // Youer - writes are async; the main thread only waits for them on shutdown (see close())
-+            this.submitLevelDataWrite(p_307262_, this.levelDirectory.path());
++            Path directory = this.levelDirectory.path();
++            try {
++                // The main thread no longer awaits each write during auto-save, so drop
++                // completed futures here to keep the pending list bounded until shutdown.
++                this.pendingLevelDataWrites.removeIf(CompletableFuture::isDone);
++                Files.createDirectories(directory);
++                Path path1 = Files.createTempFile(directory, "level", ".dat");
++                Path path2 = directory.resolve("level.dat_old");
++                Path path3 = directory.resolve("level.dat");
++                CompletableFuture<Void> future = CompletableFuture.runAsync(() -> {
++                    try {
++                        NbtIo.writeCompressed(p_307262_, path1);
++                        Util.safeReplaceFile(path3, path1, path2);
++                    } catch (IOException e) {
++                        throw new UncheckedIOException(e);
++                    }
++                }, Util.backgroundExecutor());
++                this.pendingLevelDataWrites.add(future);
++            } catch (Exception exception) {
++                LevelStorageSource.LOGGER.error("Failed to save level {}", directory, exception);
++            }
 +        }
 +
 +        // NBT encoding + GZIP + disk write + atomic rename all run on the background

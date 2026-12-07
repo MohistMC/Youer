@@ -114,7 +114,7 @@
          this.load(p_135982_);
      }
  
-@@ -110,42 +_,154 @@
+@@ -110,42 +_,162 @@
          }
      }
  
@@ -194,6 +194,11 @@
      public void save() {
 -        JsonElement jsonelement = this.codec.encodeStart(JsonOps.INSTANCE, this.asData()).getOrThrow();
 -
+-        try {
+-            FileUtil.createDirectoriesSafe(this.playerSavePath.getParent());
+-
+-            try (Writer writer = Files.newBufferedWriter(this.playerSavePath, StandardCharsets.UTF_8)) {
+-                GSON.toJson(jsonelement, GSON.newJsonWriter(writer));
 +        if (org.spigotmc.SpigotConfig.disableAdvancementSaving) return; // Spigot
 +        this.ensureLoaded(); // Youer - never overwrite the file with data that hasn't been loaded yet
 +        if (com.mohistmc.youer.YouerConfig.async_advancement_saving) {
@@ -216,9 +221,13 @@
 +                });
 +            // Youer end
 +        } else {
-+            // Sync fallback: keep the vanilla behaviour when the option is disabled
++            // Sync fallback: keep the vanilla behaviour and its logging call site inside save()
 +            JsonElement jsonelement = this.codec.encodeStart(JsonOps.INSTANCE, this.asData()).getOrThrow();
-+            this.writeJson(jsonelement);
++            try {
++                this.writeJson(jsonelement);
++            } catch (JsonIOException | IOException ioexception) {
++                LOGGER.error("Couldn't save player advancements to {}", this.playerSavePath, ioexception);
+             }
 +        }
 +    }
 +
@@ -233,22 +242,25 @@
 +        }
 +    }
 +
-+    // Runs on a worker thread: codec encode + Gson serialization + atomic file replace. Errors are
-+    // propagated to the future chain (logged there), except IO failures which are logged here.
++    // Runs on a worker thread: codec encode + Gson serialization + atomic file replace.
++    // Failures are logged here and by the handle() above.
 +    private void writeSnapshot(PlayerAdvancements.Data snapshot) {
 +        JsonElement jsonelement = this.codec.encodeStart(JsonOps.INSTANCE, snapshot).getOrThrow();
-+        this.writeJson(jsonelement);
-+    }
-+
-+    private void writeJson(JsonElement jsonelement) {
-+        Path tmp = this.playerSavePath.resolveSibling(this.playerSavePath.getFileName() + ".tmp");
-         try {
-             FileUtil.createDirectoriesSafe(this.playerSavePath.getParent());
++        try {
++            this.writeJson(jsonelement);
+         } catch (JsonIOException | IOException ioexception) {
+             LOGGER.error("Couldn't save player advancements to {}", this.playerSavePath, ioexception);
+         }
+     }
  
--            try (Writer writer = Files.newBufferedWriter(this.playerSavePath, StandardCharsets.UTF_8)) {
++    private void writeJson(JsonElement jsonelement) throws IOException {
++        Path tmp = this.playerSavePath.resolveSibling(this.playerSavePath.getFileName() + ".tmp");
++        try {
++            FileUtil.createDirectoriesSafe(this.playerSavePath.getParent());
++
 +            try (Writer writer = Files.newBufferedWriter(tmp, StandardCharsets.UTF_8)) {
-                 GSON.toJson(jsonelement, GSON.newJsonWriter(writer));
-             }
++                GSON.toJson(jsonelement, GSON.newJsonWriter(writer));
++            }
 +
 +            // Replace atomically: with async saves the server can crash between the encode and the
 +            // write, so a torn target file must never be left behind.
@@ -257,16 +269,16 @@
 +            } catch (AtomicMoveNotSupportedException atomicmovenotsupportedexception) {
 +                Files.move(tmp, this.playerSavePath, StandardCopyOption.REPLACE_EXISTING);
 +            }
-         } catch (JsonIOException | IOException ioexception) {
-             LOGGER.error("Couldn't save player advancements to {}", this.playerSavePath, ioexception);
++        } catch (RuntimeException | IOException ex) {
 +            try {
 +                Files.deleteIfExists(tmp);
 +            } catch (IOException ignored) {
 +            }
-         }
-     }
++            throw ex;
++        }
++    }
 +    // Youer end
- 
++
      private void applyFrom(ServerAdvancementManager p_301166_, PlayerAdvancements.Data p_301198_) {
          p_301198_.forEach((p_300732_, p_300733_) -> {
              AdvancementHolder advancementholder = p_301166_.get(p_300732_);
