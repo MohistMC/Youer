@@ -2875,6 +2875,11 @@ public class CraftPlayer extends CraftHumanEntity implements Player {
 
     @Override
     public double getHealth() {
+        // Youer start - read the entity data when health is not scaled, a mod may write it directly
+        if (!this.isHealthScaled()) {
+            return this.getHandle().getEntityData().get(net.minecraft.world.entity.LivingEntity.DATA_HEALTH_ID);
+        }
+        // Youer end
         return this.health;
     }
 
