@@ -1,17 +1,14 @@
 --- a/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
 +++ b/net/minecraft/world/level/saveddata/maps/MapItemSavedData.java
-@@ -11,9 +_,8 @@
- import java.util.Iterator;
- import java.util.List;
+@@ -14,6 +_,7 @@
  import java.util.Map;
--import java.util.Objects;
+ import java.util.Objects;
  import java.util.Optional;
--import java.util.function.Predicate;
 +import java.util.UUID;
+ import java.util.function.Predicate;
  import net.minecraft.core.BlockPos;
  import net.minecraft.core.Holder;
- import net.minecraft.core.component.DataComponents;
-@@ -24,6 +_,7 @@
+@@ -25,6 +_,7 @@
  import net.minecraft.network.protocol.game.ClientboundMapItemDataPacket;
  import net.minecraft.resources.Identifier;
  import net.minecraft.resources.ResourceKey;
@@ -19,7 +16,7 @@
  import net.minecraft.tags.ItemTags;
  import net.minecraft.util.Mth;
  import net.minecraft.util.datafix.DataFixTypes;
-@@ -37,6 +_,10 @@
+@@ -38,6 +_,10 @@
  import net.minecraft.world.level.LevelAccessor;
  import net.minecraft.world.level.saveddata.SavedData;
  import net.minecraft.world.level.saveddata.SavedDataType;
@@ -30,7 +27,7 @@
  import org.jspecify.annotations.Nullable;
  
  public class MapItemSavedData extends SavedData {
-@@ -47,7 +_,7 @@
+@@ -48,7 +_,7 @@
      private static final String FRAME_PREFIX = "frame-";
      public static final Codec<MapItemSavedData> CODEC = RecordCodecBuilder.create(
          i -> i.group(
@@ -39,16 +36,34 @@
                  Codec.INT.fieldOf("xCenter").forGetter(m -> m.centerX),
                  Codec.INT.fieldOf("zCenter").forGetter(m -> m.centerZ),
                  Codec.BYTE.optionalFieldOf("scale", (byte)0).forGetter(m -> m.scale),
-@@ -68,12 +_,21 @@
+@@ -61,26 +_,56 @@
+             )
+             .apply(i, MapItemSavedData::new)
+     );
+-    public int centerX;
+-    public int centerZ;
+-    public ResourceKey<Level> dimension;
+-    public boolean trackingPosition;
+-    public boolean unlimitedTracking;
++    public final int centerX;
++    public final int centerZ;
++    public final ResourceKey<Level> dimension;
++    private final boolean trackingPosition;
++    private final boolean unlimitedTracking;
      public byte scale;
      public byte[] colors = new byte[16384];
      public boolean locked;
+-    public final List<MapItemSavedData.HoldingPlayer> carriedBy = new ArrayList<>();
+-    public final Map<Player, MapItemSavedData.HoldingPlayer> carriedByPlayers = new HashMap<>();
+-    private final Map<String, MapBanner> bannerMarkers = new HashMap<>();
+-    public final Map<String, MapDecoration> decorations = new LinkedHashMap<>();
+-    private final Map<String, MapFrame> frameMarkers = new HashMap<>();
 +    private final org.bukkit.craftbukkit.map.RenderData vanillaRender = new org.bukkit.craftbukkit.map.RenderData(); // Paper - Use Vanilla map renderer when possible
-     public final List<MapItemSavedData.HoldingPlayer> carriedBy = Lists.newArrayList();
-     public final Map<Player, MapItemSavedData.HoldingPlayer> carriedByPlayers = Maps.newHashMap();
-     private final Map<String, MapBanner> bannerMarkers = Maps.newHashMap();
-     public final Map<String, MapDecoration> decorations = Maps.newLinkedHashMap();
-     private final Map<String, MapFrame> frameMarkers = Maps.newHashMap();
++    public final List<MapItemSavedData.HoldingPlayer> carriedBy = Lists.newArrayList();
++    public final Map<Player, MapItemSavedData.HoldingPlayer> carriedByPlayers = Maps.newHashMap();
++    private final Map<String, MapBanner> bannerMarkers = Maps.newHashMap();
++    public final Map<String, MapDecoration> decorations = Maps.newLinkedHashMap();
++    private final Map<String, MapFrame> frameMarkers = Maps.newHashMap();
      private int trackedDecorationCount;
 +    private final java.util.Set<String> hiddenPlayerMarkers = new java.util.HashSet<>(); // Paper - Rework map holder tracking
 +    public boolean isExplorerMap; // Purpur - Explorer Map API
@@ -61,10 +76,8 @@
  
      public static SavedDataType<MapItemSavedData> type(MapId id) {
          return new SavedDataType<>(Identifier.withDefaultNamespace(id.key()), () -> {
-@@ -91,7 +_,28 @@
-         this.trackingPosition = trackingPosition;
-         this.unlimitedTracking = unlimitedTracking;
-         this.locked = locked;
+             throw new IllegalStateException("Should never create an empty map saved data");
+         }, CODEC, DataFixTypes.SAVED_DATA_MAP_DATA);
 -    }
 +        // CraftBukkit start
 +        this.mapView = new org.bukkit.craftbukkit.map.CraftMapView(this);
@@ -90,8 +103,8 @@
 +    // Paper end - store target world by uuid in addition to dimension
  
      private MapItemSavedData(
-         ResourceKey<Level> dimension,
-@@ -119,6 +_,8 @@
+         int centerX, int centerZ, byte scale, boolean trackingPosition, boolean unlimitedTracking, boolean locked, ResourceKey<Level> dimension
+@@ -120,6 +_,8 @@
              this.frameMarkers.put(frame.getId(), frame);
              this.addDecoration(MapDecorationTypes.FRAME, null, getFrameKey(frame.entityId()), frame.pos().getX(), frame.pos().getZ(), frame.rotation(), null);
          }
@@ -100,7 +113,7 @@
      }
  
      public static MapItemSavedData createFresh(
-@@ -143,6 +_,17 @@
+@@ -144,6 +_,17 @@
          result.bannerMarkers.putAll(this.bannerMarkers);
          result.decorations.putAll(this.decorations);
          result.trackedDecorationCount = this.trackedDecorationCount;
@@ -118,92 +131,7 @@
          System.arraycopy(this.colors, 0, result.colors, 0, this.colors.length);
          return result;
      }
-@@ -151,45 +_,46 @@
-         return createFresh(this.centerX, this.centerZ, (byte)Mth.clamp(this.scale + 1, 0, 4), this.trackingPosition, this.unlimitedTracking, this.dimension);
-     }
- 
--    private static Predicate<ItemStack> mapMatcher(ItemStack mapStack) {
--        MapId mapId = mapStack.get(DataComponents.MAP_ID);
--        return stack -> stack == mapStack ? true : stack.is(mapStack.getItem()) && Objects.equals(mapId, stack.get(DataComponents.MAP_ID));
--    }
--
-     public void tickCarriedBy(Player tickingPlayer, ItemStack itemStack, @Nullable ItemFrame placedInFrame) {
--        if (!this.carriedByPlayers.containsKey(tickingPlayer)) {
--            MapItemSavedData.HoldingPlayer holdingPlayer = new MapItemSavedData.HoldingPlayer(tickingPlayer);
--            this.carriedByPlayers.put(tickingPlayer, holdingPlayer);
--            this.carriedBy.add(holdingPlayer);
--        }
--
--        Predicate<ItemStack> mapMatcher = mapMatcher(itemStack);
--        if (!tickingPlayer.getInventory().contains(mapMatcher)) {
--            this.removeDecoration(tickingPlayer.getPlainTextName());
--        }
--
--        for (int i = 0; i < this.carriedBy.size(); i++) {
--            MapItemSavedData.HoldingPlayer otherHoldingPlayer = this.carriedBy.get(i);
--            Player otherPlayer = otherHoldingPlayer.player;
--            String otherPlayerName = otherPlayer.getPlainTextName();
--            if (!otherPlayer.isRemoved() && (placedInFrame != null || otherPlayer.getInventory().contains(mapMatcher))) {
--                if (placedInFrame == null && otherPlayer.level().dimension() == this.dimension && this.trackingPosition) {
--                    this.addDecoration(
--                        MapDecorationTypes.PLAYER, otherPlayer.level(), otherPlayerName, otherPlayer.getX(), otherPlayer.getZ(), otherPlayer.getYRot(), null
--                    );
--                }
--            } else {
--                this.carriedByPlayers.remove(otherPlayer);
--                this.carriedBy.remove(otherHoldingPlayer);
--                this.removeDecoration(otherPlayerName);
--            }
--
--            if (!otherPlayer.equals(tickingPlayer) && hasMapInvisibilityItemEquipped(otherPlayer)) {
--                this.removeDecoration(otherPlayerName);
--            }
--        }
--
--        if (placedInFrame != null && this.trackingPosition) {
-+        if (placedInFrame != null) {
-+            this.getOrCreateHolder(tickingPlayer);
-+            this.tickFrame(placedInFrame, itemStack);
-+            return;
-+        }
-+        this.tickCarriedBy(tickingPlayer, itemStack);
-+    }
-+
-+    // Paper start - Rework map holder tracking
-+    public void tickCarriedBy(final Player tickingPlayer, final ItemStack itemStack) {
-+        final MapItemSavedData.HoldingPlayer holdingPlayer = this.getOrCreateHolder(tickingPlayer);
-+        if (!holdingPlayer.inInventory) {
-+            holdingPlayer.inInventory = true;
-+            tickingPlayer.inventoryMaps.add(this);
-+        }
-+        holdingPlayer.inventoryTicked = true;
-+
-+        final String name = tickingPlayer.getPlainTextName();
-+        if (tickingPlayer.level().dimension() == this.dimension && this.trackingPosition) {
-+            this.addDecoration(
-+                MapDecorationTypes.PLAYER, tickingPlayer.level(), name, tickingPlayer.getX(), tickingPlayer.getZ(), tickingPlayer.getYRot(), null
-+            );
-+        } else {
-+            this.removeDecoration(name);
-+        }
-+
-+        final boolean hiddenChanged = hasMapInvisibilityItemEquipped(tickingPlayer)
-+            ? this.hiddenPlayerMarkers.add(name)
-+            : this.hiddenPlayerMarkers.remove(name);
-+        if (hiddenChanged) {
-+            this.setDecorationsDirty();
-+        }
-+
-+        this.addStaticDecorations(tickingPlayer.level(), itemStack);
-+    }
-+
-+    public void tickFrame(final ItemFrame placedInFrame, final ItemStack itemStack) {
-+        final Level level = placedInFrame.level();
-+        if (this.trackingPosition) {
-             BlockPos pos = placedInFrame.getPos();
-             MapFrame existingFrame = this.frameMarkers.get(MapFrame.frameId(pos));
-             if (existingFrame != null && placedInFrame.getId() != existingFrame.entityId() && this.frameMarkers.containsKey(existingFrame.getId())) {
-@@ -197,30 +_,104 @@
+@@ -198,30 +_,104 @@
              }
  
              MapFrame mapFrame = new MapFrame(pos, placedInFrame.getDirection().get2DDataValue() * 90, placedInFrame.getId());
@@ -318,7 +246,7 @@
  
      private static boolean hasMapInvisibilityItemEquipped(Player player) {
          for (EquipmentSlot equipmentSlot : EquipmentSlot.values()) {
-@@ -345,27 +_,27 @@
+@@ -346,27 +_,27 @@
          return holdingPlayer == null ? null : holdingPlayer.nextUpdatePacket(id);
      }
  
@@ -357,7 +285,7 @@
      }
  
      public boolean toggleBanner(LevelAccessor level, BlockPos pos) {
-@@ -387,7 +_,7 @@
+@@ -388,7 +_,7 @@
                  return true;
              }
  
@@ -366,26 +294,21 @@
                  this.bannerMarkers.put(banner.getId(), banner);
                  this.addDecoration(banner.getDecoration(), level, banner.getId(), xPos, zPos, 180.0, banner.name().orElse(null));
                  this.setDirty();
-@@ -474,12 +_,17 @@
-         private boolean dirtyDecorations = true;
-         private int tick;
-         public int step;
+@@ -480,7 +_,12 @@
+             this.player = player;
+         }
+ 
+-        private MapItemSavedData.MapPatch createPatch() {
 +        // Paper start - Rework map holder tracking
 +        private boolean inInventory;
 +        private boolean inventoryTicked;
 +        private final it.unimi.dsi.fastutil.ints.IntSet viewedFrames = new it.unimi.dsi.fastutil.ints.IntOpenHashSet();
 +        // Paper end - Rework map holder tracking
- 
-         private HoldingPlayer(Player player) {
-             this.player = player;
-         }
- 
--        private MapItemSavedData.MapPatch createPatch() {
 +        private MapItemSavedData.MapPatch createPatch(byte[] buffer) { // CraftBukkit
              int startX = this.minDirtyX;
              int startY = this.minDirtyY;
              int width = this.maxDirtyX + 1 - this.minDirtyX;
-@@ -488,7 +_,7 @@
+@@ -489,7 +_,7 @@
  
              for (int x = 0; x < width; x++) {
                  for (int y = 0; y < height; y++) {
@@ -394,7 +317,7 @@
                  }
              }
  
-@@ -497,17 +_,38 @@
+@@ -498,17 +_,38 @@
  
          private @Nullable Packet<?> nextUpdatePacket(MapId id) {
              MapItemSavedData.MapPatch patch;
@@ -436,7 +359,7 @@
              } else {
                  decorations = null;
              }
-@@ -535,6 +_,25 @@
+@@ -536,6 +_,25 @@
          private void markDecorationsDirty() {
              this.dirtyDecorations = true;
          }
@@ -462,75 +385,3 @@
      }
  
      private record MapDecorationLocation(Holder<MapDecorationType> type, byte x, byte y, byte rot) {
-@@ -579,4 +_,71 @@
-             }
-         }
-     }
-+
-+    // Paper start - store target world by uuid in addition to dimension
-+    record UUIDAndError(java.util.UUID uuid, String faultyDimension) {
-+
-+    }
-+    record UUIDBackedDimension(@Nullable ResourceKey<Level> resourceKey, @Nullable UUIDAndError uuid) {
-+        public UUIDBackedDimension(final ResourceKey<Level> resourceKey) {
-+            this(resourceKey, null);
-+        }
-+        public UUIDBackedDimension {
-+            com.google.common.base.Preconditions.checkArgument(resourceKey != null || uuid != null, "Created uuid backed dimension with null level and uuid. This is a bug");
-+        }
-+
-+        public ResourceKey<Level> resolveOrThrow() {
-+            if (resourceKey != null) return resourceKey;
-+
-+            final org.bukkit.World worldByUUID = org.bukkit.Bukkit.getWorld(uuid.uuid());
-+            if (worldByUUID != null) return ((org.bukkit.craftbukkit.CraftWorld) worldByUUID).getHandle().dimension();
-+
-+            throw new IllegalArgumentException("Invalid dimension " + uuid.faultyDimension() + " and unknown world uuid " + uuid.uuid);
-+        }
-+    }
-+
-+    private UUIDBackedDimension packUUIDBackedDimension() {
-+        final net.minecraft.server.level.ServerLevel mappedLevel = net.minecraft.server.MinecraftServer.getServer().getLevel(this.dimension);
-+        return new UUIDBackedDimension(this.dimension, mappedLevel == null ? null : new UUIDAndError(mappedLevel.uuid, ""));
-+    }
-+
-+    private static com.mojang.serialization.MapCodec<UUIDBackedDimension> createUUIDBackedDimensionKeyCodec() {
-+        return new com.mojang.serialization.MapCodec<>() {
-+            @Override
-+            public <T> java.util.stream.Stream<T> keys(final com.mojang.serialization.DynamicOps<T> ops) {
-+                return java.util.stream.Stream.of("dimension", "UUIDLeast", "UUIDMost").map(ops::createString);
-+            }
-+
-+            @Override
-+            public <T> com.mojang.serialization.DataResult<UUIDBackedDimension> decode(final com.mojang.serialization.DynamicOps<T> ops,
-+                                                                                       final com.mojang.serialization.MapLike<T> input) {
-+                final com.mojang.serialization.DataResult<UUIDBackedDimension> foundDimension = Level.RESOURCE_KEY_CODEC.decode(ops, input.get("dimension"))
-+                        .map(Pair::getFirst)
-+                        .map(UUIDBackedDimension::new); // Do not pack uuid when reading as the level itself might reference an unloaded world. UUID lookup would be faulty + should be re-generated when written.
-+                if (foundDimension.isSuccess()) return foundDimension;
-+
-+                // Fallback attempt at parsing the uuid
-+                final com.mojang.serialization.DataResult<UUIDBackedDimension> fromUUID = Codec.LONG.decode(ops, input.get("UUIDMost")).map(Pair::getFirst).apply2(
-+                        java.util.UUID::new,
-+                        Codec.LONG.decode(ops, input.get("UUIDLeast")).map(Pair::getFirst)
-+                ).map(uuid -> new UUIDBackedDimension(null, new UUIDAndError(uuid, String.valueOf(input.get("dimension")))));
-+                if (fromUUID.isSuccess()) return fromUUID;
-+
-+                return foundDimension; // Return the found dimension instead, it's error is more "accurate" over the bukkit added uuids.
-+            }
-+
-+            @Override
-+            public <T> com.mojang.serialization.RecordBuilder<T> encode(final UUIDBackedDimension input,
-+                                                                        final com.mojang.serialization.DynamicOps<T> ops,
-+                                                                        final com.mojang.serialization.RecordBuilder<T> prefix) {
-+                prefix.add("dimension", input.resourceKey(), Level.RESOURCE_KEY_CODEC);
-+                if (input.uuid != null) {
-+                    prefix.add("UUIDMost", input.uuid.uuid().getMostSignificantBits(), Codec.LONG);
-+                    prefix.add("UUIDLeast", input.uuid.uuid().getLeastSignificantBits(), Codec.LONG);
-+                }
-+                return prefix;
-+            }
-+        };
-+    }
-+    // Paper end - store target world by uuid in addition to dimension
- }

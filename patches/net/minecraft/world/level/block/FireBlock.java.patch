@@ -1,17 +1,34 @@
 --- a/net/minecraft/world/level/block/FireBlock.java
 +++ b/net/minecraft/world/level/block/FireBlock.java
-@@ -26,6 +_,11 @@
- import net.minecraft.world.phys.shapes.Shapes;
- import net.minecraft.world.phys.shapes.VoxelShape;
+@@ -40,15 +_,19 @@
+         .filter(e -> e.getKey() != Direction.DOWN)
+         .collect(Util.toMap());
+     private final Function<BlockState, VoxelShape> shapes;
+-    private static final int IGNITE_INSTANT = 60;
+-    private static final int IGNITE_EASY = 30;
+-    private static final int IGNITE_MEDIUM = 15;
+-    private static final int IGNITE_HARD = 5;
+-    private static final int BURN_INSTANT = 100;
+-    private static final int BURN_EASY = 60;
+-    private static final int BURN_MEDIUM = 20;
+-    private static final int BURN_HARD = 5;
+-    public final Object2IntMap<Block> igniteOdds = new Object2IntOpenHashMap<>();
++    public static final int IGNITE_INSTANT = 60;
++    public static final int IGNITE_EASY = 30;
++    public static final int IGNITE_MEDIUM = 15;
++    public static final int IGNITE_HARD = 5;
++    public static final int BURN_INSTANT = 100;
++    public static final int BURN_EASY = 60;
++    public static final int BURN_MEDIUM = 20;
++    public static final int BURN_HARD = 5;
++    /// @deprecated Neo: Use the [flammable][net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps#FLAMMABLE] data map instead, as this field will be ignored in the future
++    @Deprecated
++    private final Object2IntMap<Block> igniteOdds = new Object2IntOpenHashMap<>();
++    /// @deprecated Neo: Use the [flammable][net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps#FLAMMABLE] data map instead, as this field will be ignored in the future
++    @Deprecated
+     private final Object2IntMap<Block> burnOdds = new Object2IntOpenHashMap<>();
  
-+// CraftBukkit start
-+import org.bukkit.craftbukkit.event.CraftEventFactory;
-+import org.bukkit.event.block.BlockBurnEvent;
-+// CraftBukkit end
-+
- public class FireBlock extends BaseFireBlock {
-     public static final int MAX_AGE = 15;
-     public static final IntegerProperty AGE = BlockStateProperties.AGE_15;
+     public FireBlock(BlockBehaviour.Properties properties) {
 @@ -92,7 +_,25 @@
          BlockState neighbourState,
          RandomSource random
@@ -57,16 +74,7 @@
                  }
              }
  
-@@ -132,17 +_,17 @@
- 
-     @Override
-     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
--        level.scheduleTick(pos, this, getFireTickDelay(level.getRandom()));
-+        level.scheduleTick(pos, this, getFireTickDelay(level)); // Paper - Add fire-tick-delay option
-         if (level.canSpreadFireAround(pos)) {
-             if (!state.canSurvive(level, pos)) {
--                level.removeBlock(pos, false);
-+                this.fireExtinguished(level, pos); // CraftBukkit - invalid place location
+@@ -139,7 +_,7 @@
              }
  
              BlockState belowState = level.getBlockState(pos.below());
@@ -74,30 +82,18 @@
 +            boolean infiniBurn = belowState.isFireSource(level, pos.below(), Direction.UP);
              int age = state.getValue(AGE);
              if (!infiniBurn && level.isRaining() && this.isNearRain(level, pos) && random.nextFloat() < 0.2F + age * 0.03F) {
--                level.removeBlock(pos, false);
-+                fireExtinguished(level, pos); // CraftBukkit - extinguished by rain
-             } else {
-                 int newAge = Math.min(15, age + random.nextInt(3) / 2);
-                 if (age != newAge) {
-@@ -154,26 +_,29 @@
-                     if (!this.isValidFireLocation(level, pos)) {
-                         BlockPos below = pos.below();
-                         if (!level.getBlockState(below).isFaceSturdy(level, below, Direction.UP) || age > 3) {
--                            level.removeBlock(pos, false);
-+                            fireExtinguished(level, pos); // CraftBukkit
-                         }
- 
+                 level.removeBlock(pos, false);
+@@ -160,7 +_,8 @@
                          return;
                      }
  
 -                    if (age == 15 && random.nextInt(4) == 0 && !this.canBurn(level.getBlockState(pos.below()))) {
--                        level.removeBlock(pos, false);
 +                    // Neo: use level-sensitive burn check
 +                    if (age == 15 && random.nextInt(4) == 0 && !this.canCatchFire(level, pos.below(), Direction.UP)) {
-+                        fireExtinguished(level, pos); // CraftBukkit
+                         level.removeBlock(pos, false);
                          return;
                      }
-                 }
+@@ -168,12 +_,13 @@
  
                  boolean increasedBurnout = level.environmentAttributes().getValue(EnvironmentAttributes.INCREASED_FIRE_BURNOUT, pos);
                  int extra = increasedBurnout ? -50 : 0;
@@ -107,14 +103,13 @@
 -                this.checkBurnOut(level, pos.above(), 250 + extra, random, age);
 -                this.checkBurnOut(level, pos.north(), 300 + extra, random, age);
 -                this.checkBurnOut(level, pos.south(), 300 + extra, random, age);
-+                // CraftBukkit start - add source blockposition to burn calls
-+                this.checkBurnOut(level, pos.east(), 300 + extra, random, age, Direction.WEST, pos);
-+                this.checkBurnOut(level, pos.west(), 300 + extra, random, age, Direction.EAST, pos);
-+                this.checkBurnOut(level, pos.below(), 250 + extra, random, age, Direction.UP, pos);
-+                this.checkBurnOut(level, pos.above(), 250 + extra, random, age, Direction.DOWN, pos);
-+                this.checkBurnOut(level, pos.north(), 300 + extra, random, age, Direction.SOUTH, pos);
-+                this.checkBurnOut(level, pos.south(), 300 + extra, random, age, Direction.NORTH, pos);
-+                // CraftBukkit end
++                // Neo: add side context
++                this.checkBurnOut(level, pos.east(), 300 + extra, random, age, Direction.WEST);
++                this.checkBurnOut(level, pos.west(), 300 + extra, random, age, Direction.EAST);
++                this.checkBurnOut(level, pos.below(), 250 + extra, random, age, Direction.UP);
++                this.checkBurnOut(level, pos.above(), 250 + extra, random, age, Direction.DOWN);
++                this.checkBurnOut(level, pos.north(), 300 + extra, random, age, Direction.SOUTH);
++                this.checkBurnOut(level, pos.south(), 300 + extra, random, age, Direction.NORTH);
                  BlockPos.MutableBlockPos testPos = new BlockPos.MutableBlockPos();
  
                  for (int xx = -1; xx <= 1; xx++) {
@@ -135,79 +130,46 @@
                                      }
                                  }
                              }
-@@ -214,32 +_,67 @@
+@@ -214,29 +_,31 @@
              || level.isRainingAt(testPos.south());
      }
  
 +    /// @deprecated Neo: use [net.neoforged.neoforge.common.extensions.IBlockExtension#getFlammability] instead
 +    @Deprecated
      public int getBurnOdds(BlockState state) {
-         return state.hasProperty(BlockStateProperties.WATERLOGGED) && state.getValue(BlockStateProperties.WATERLOGGED)
-             ? 0
-             : this.burnOdds.getInt(state.getBlock());
+         return state.getValueOrElse(BlockStateProperties.WATERLOGGED, false) ? 0 : this.burnOdds.getInt(state.getBlock());
      }
  
 +    /// @deprecated Neo: use [net.neoforged.neoforge.common.extensions.IBlockExtension#getFireSpreadSpeed] instead
 +    @Deprecated
      public int getIgniteOdds(BlockState state) {
-         return state.hasProperty(BlockStateProperties.WATERLOGGED) && state.getValue(BlockStateProperties.WATERLOGGED)
-             ? 0
-             : this.igniteOdds.getInt(state.getBlock());
+         return state.getValueOrElse(BlockStateProperties.WATERLOGGED, false) ? 0 : this.igniteOdds.getInt(state.getBlock());
      }
  
 -    private void checkBurnOut(Level level, BlockPos pos, int chance, RandomSource random, int age) {
 -        int odds = this.getBurnOdds(level.getBlockState(pos));
-+    private void checkBurnOut(Level level, BlockPos pos, int chance, RandomSource random, int age, Direction face, BlockPos sourceposition) { // CraftBukkit add sourceposition
++    private void checkBurnOut(Level level, BlockPos pos, int chance, RandomSource random, int age, Direction face) {
 +        int odds = level.getBlockState(pos).getFlammability(level, pos, face);
          if (random.nextInt(chance) < odds) {
              BlockState oldState = level.getBlockState(pos);
-+            // CraftBukkit start
-+            org.bukkit.block.Block theBlock = level.getWorld().getBlockAt(pos.getX(), pos.getY(), pos.getZ());
-+            org.bukkit.block.Block sourceBlock = level.getWorld().getBlockAt(sourceposition.getX(), sourceposition.getY(), sourceposition.getZ());
-+
-+            BlockBurnEvent event = new BlockBurnEvent(theBlock, sourceBlock);
-+            level.getCraftServer().getPluginManager().callEvent(event);
-+
-+            if (event.isCancelled()) {
-+                return;
-+            }
-+
-+            if (oldState.getBlock() instanceof TntBlock && !CraftEventFactory.callTNTPrimeEvent(level, pos, org.bukkit.event.block.TNTPrimeEvent.PrimeCause.FIRE, null, sourceposition)) {
-+                return;
-+            }
-+            // CraftBukkit end
-+            // Youer start - Neo replaces the vanilla TntBlock.prime tail call with this hook; priming TNT here would spawn two PrimedTnt
-+            if (!(oldState.getBlock() instanceof TntBlock)) {
-+                oldState.onCaughtFire(level, pos, face, null, net.minecraft.world.item.ItemStack.EMPTY);
-+            }
-+            // Youer end
++            // Neo: let the block react to burnout
++            oldState.onCaughtFire(level, pos, face, null, net.minecraft.world.item.ItemStack.EMPTY);
 +
              if (random.nextInt(age + 10) < 5 && !level.isRainingAt(pos)) {
                  int newAge = Math.min(age + random.nextInt(5) / 4, 15);
                  level.setBlockAndUpdate(pos, this.getStateWithAge(level, pos, newAge));
-+                if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockSpreadEvent(level, sourceposition, pos, this.getStateWithAge(level, pos, newAge), UPDATE_ALL)) {
-+                    return;
-+                }
              } else {
--                level.removeBlock(pos, false);
-+                if (!oldState.is(Blocks.TNT)) level.removeBlock(pos, false); // Paper - TNTPrimeEvent; We might be cancelling it below, move the setAir down
+                 level.removeBlock(pos, false);
              }
- 
-             Block block = oldState.getBlock();
-             if (block instanceof TntBlock) {
+-
+-            Block block = oldState.getBlock();
+-            if (block instanceof TntBlock) {
 -                TntBlock.prime(level, pos);
-+                // Paper start - TNTPrimeEvent
-+                org.bukkit.block.Block tntBlock = org.bukkit.craftbukkit.block.CraftBlock.at(level, pos);
-+                if (!new com.destroystokyo.paper.event.block.TNTPrimeEvent(tntBlock, com.destroystokyo.paper.event.block.TNTPrimeEvent.PrimeReason.FIRE, null).callEvent()) {
-+                    return;
-+                }
-+                level.removeBlock(pos, false);
-+                // Paper end - TNTPrimeEvent
-+                oldState.onCaughtFire(level, pos, face, null, net.minecraft.world.item.ItemStack.EMPTY); // Youer - prime only once the Paper event can no longer cancel it
-             }
+-            }
          }
      }
-@@ -251,7 +_,8 @@
+ 
+@@ -247,7 +_,8 @@
  
      private boolean isValidFireLocation(BlockGetter level, BlockPos pos) {
          for (Direction direction : Direction.values()) {
@@ -217,7 +179,7 @@
                  return true;
              }
          }
-@@ -268,25 +_,27 @@
+@@ -264,12 +_,14 @@
  
          for (Direction direction : Direction.values()) {
              BlockState blockState = level.getBlockState(pos.relative(direction));
@@ -233,25 +195,7 @@
      @Override
      protected boolean canBurn(BlockState state) {
          return this.getIgniteOdds(state) > 0;
-     }
- 
-     @Override
--    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
--        super.onPlace(state, level, pos, oldState, movedByPiston);
--        level.scheduleTick(pos, this, getFireTickDelay(level.getRandom()));
-+    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston, final net.minecraft.world.item.context.UseOnContext context) {
-+        super.onPlace(state, level, pos, oldState, movedByPiston, context);
-+        level.scheduleTick(pos, this, getFireTickDelay(level)); // Paper - Add fire-tick-delay option
-     }
- 
--    private static int getFireTickDelay(RandomSource random) {
--        return 30 + random.nextInt(10);
-+    private static int getFireTickDelay(Level level) { // Paper - Add fire-tick-delay option
-+        return level.paperConfig().environment.fireTickDelay + level.getRandom().nextInt(10); // Paper - Add fire-tick-delay option
-     }
- 
-     @Override
-@@ -294,7 +_,20 @@
+@@ -290,6 +_,18 @@
          builder.add(AGE, NORTH, EAST, SOUTH, WEST, UP);
      }
  
@@ -268,7 +212,5 @@
 +    /// @deprecated Neo: Use the [flammable][net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps#FLAMMABLE] data map instead, as this field will be ignored in the future
 +    @Deprecated
      private void setFlammable(Block block, int igniteOdds, int burnOdds) {
-+        if (block == Blocks.AIR) throw new IllegalArgumentException("Tried to set air on fire... This is bad.");
          this.igniteOdds.put(block, igniteOdds);
          this.burnOdds.put(block, burnOdds);
-     }

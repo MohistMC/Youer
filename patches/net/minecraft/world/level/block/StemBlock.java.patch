@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/StemBlock.java
 +++ b/net/minecraft/world/level/block/StemBlock.java
-@@ -63,13 +_,18 @@
+@@ -63,9 +_,15 @@
  
      @Override
      protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
@@ -11,18 +11,14 @@
          if (level.getRawBrightness(pos, 0) >= 9) {
 -            float growthSpeed = CropBlock.getGrowthSpeed(this, level, pos);
 -            if (random.nextInt((int)(25.0F / growthSpeed) + 1) == 0) {
-+            float f = CropBlock.getGrowthSpeed(state, level, pos);
-+            if (net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextFloat() < ((this == Blocks.PUMPKIN_STEM ? level.spigotConfig.pumpkinModifier : level.spigotConfig.melonModifier) / (100.0F * (Math.floor((25.0F / f) + 1)))))) {
++            // Neo: add full blockstate context
++            float growthSpeed = CropBlock.getGrowthSpeed(state, level, pos);
++            if (net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextInt((int)(25.0F / growthSpeed) + 1) == 0)) {
 +                BlockState prevState = state;
                  int age = state.getValue(AGE);
                  if (age < 7) {
                      state = state.setValue(AGE, age + 1);
--                    level.setBlock(pos, state, 2);
-+                    org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockGrowEvent(level, pos, state, Block.UPDATE_CLIENTS); // CraftBukkit
-                 } else {
-                     Direction direction = Direction.Plane.HORIZONTAL.getRandomDirection(random);
-                     BlockPos relative = pos.relative(direction);
-@@ -79,11 +_,16 @@
+@@ -79,11 +_,17 @@
                          Optional<Block> fruit = blocks.getOptional(this.fruit);
                          Optional<Block> stem = blocks.getOptional(this.attachedStem);
                          if (fruit.isPresent() && stem.isPresent()) {
@@ -32,6 +28,7 @@
 +                                return;
 +                            }
 +                            // CraftBukkit end
++                net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, pos, prevState);
                              level.setBlockAndUpdate(pos, stem.get().defaultBlockState().setValue(HorizontalDirectionalBlock.FACING, direction));
                          }
                      }

@@ -10,7 +10,17 @@
  import org.jspecify.annotations.Nullable;
  
  public class Goat extends Animal {
-@@ -88,6 +_,54 @@
+@@ -80,14 +_,62 @@
+     public static final double GOAT_SCREAMING_CHANCE = 0.02;
+     public static final double UNIHORN_CHANCE = 0.1F;
+     private static final EntityDataAccessor<Boolean> DATA_IS_SCREAMING_GOAT = SynchedEntityData.defineId(Goat.class, EntityDataSerializers.BOOLEAN);
+-    public static final EntityDataAccessor<Boolean> DATA_HAS_LEFT_HORN = SynchedEntityData.defineId(Goat.class, EntityDataSerializers.BOOLEAN);
+-    public static final EntityDataAccessor<Boolean> DATA_HAS_RIGHT_HORN = SynchedEntityData.defineId(Goat.class, EntityDataSerializers.BOOLEAN);
++    private static final EntityDataAccessor<Boolean> DATA_HAS_LEFT_HORN = SynchedEntityData.defineId(Goat.class, EntityDataSerializers.BOOLEAN);
++    private static final EntityDataAccessor<Boolean> DATA_HAS_RIGHT_HORN = SynchedEntityData.defineId(Goat.class, EntityDataSerializers.BOOLEAN);
+     private static final boolean DEFAULT_IS_SCREAMING = false;
+     private static final boolean DEFAULT_HAS_LEFT_HORN = true;
+     private static final boolean DEFAULT_HAS_RIGHT_HORN = true;
      private boolean isLoweringHead;
      private int lowerHeadTick;
  
@@ -79,6 +89,27 @@
      public ItemStack createHorn() {
          RandomSource random = RandomSource.createThreadLocalInstance(this.getUUID().hashCode());
          TagKey<Instrument> key = this.isScreamingGoat() ? InstrumentTags.SCREAMING_GOAT_HORNS : InstrumentTags.REGULAR_GOAT_HORNS;
+@@ -126,17 +_,17 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return this.isScreamingGoat() ? SoundEvents.GOAT_SCREAMING_AMBIENT : SoundEvents.GOAT_AMBIENT;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return this.isScreamingGoat() ? SoundEvents.GOAT_SCREAMING_HURT : SoundEvents.GOAT_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return this.isScreamingGoat() ? SoundEvents.GOAT_SCREAMING_DEATH : SoundEvents.GOAT_DEATH;
+     }
+ 
 @@ -175,6 +_,7 @@
      protected void customServerAiStep(ServerLevel level) {
          ProfilerFiller profiler = Profiler.get();
@@ -91,6 +122,8 @@
      public InteractionResult mobInteract(Player player, InteractionHand hand) {
          ItemStack heldItem = player.getItemInHand(hand);
          if (heldItem.is(Items.BUCKET) && !this.isBaby()) {
+-            player.playSound(this.getMilkingSound());
+-            ItemStack bucketOrMilkBucket = ItemUtils.createFilledResult(heldItem, player, Items.MILK_BUCKET.getDefaultInstance());
 +            // CraftBukkit start - Got milk?
 +            PlayerBucketFillEvent event = CraftEventFactory.callPlayerBucketFillEvent((ServerLevel) player.level(), player, this.blockPosition(), this.blockPosition(), null, heldItem, Items.MILK_BUCKET, hand);
 +
@@ -98,8 +131,7 @@
 +                return InteractionResult.PASS;
 +            }
 +            // CraftBukkit end
-             player.playSound(this.getMilkingSound(), 1.0F, 1.0F);
--            ItemStack bucketOrMilkBucket = ItemUtils.createFilledResult(heldItem, player, Items.MILK_BUCKET.getDefaultInstance());
++            player.playSound(this.getMilkingSound(), 1.0F, 1.0F);
 +            ItemStack bucketOrMilkBucket = ItemUtils.createFilledResult(heldItem, player, CraftItemStack.asNMSCopy(event.getItemStack())); // CraftBukkit
              player.setItemInHand(hand, bucketOrMilkBucket);
              return InteractionResult.SUCCESS;

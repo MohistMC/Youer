@@ -9,14 +9,12 @@
      }
  
      @Override
-@@ -135,8 +_,9 @@
-     protected void feed(Player player, InteractionHand hand, ItemStack itemStack, float healingFactor, float defaultHeal) {
-         FoodProperties foodProperties = itemStack.get(DataComponents.FOOD);
+@@ -137,6 +_,8 @@
          this.usePlayerItem(player, hand, itemStack);
--        this.heal(foodProperties != null ? healingFactor * foodProperties.nutrition() : defaultHeal);
-+        this.heal(foodProperties != null ? healingFactor * foodProperties.nutrition() : defaultHeal, org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason.EATING); // CraftBukkit
+         this.healNaturally(foodProperties != null ? healingFactor * foodProperties.nutrition() : defaultHeal);
          this.playEatingSound();
-+        this.gameEvent(net.minecraft.world.level.gameevent.GameEvent.EAT); // Neo: add EAT game event
++        // Neo: dispatch EAT game event
++        this.gameEvent(net.minecraft.world.level.gameevent.GameEvent.EAT);
      }
  
      public boolean isInSittingPose() {
@@ -34,35 +32,35 @@
          byte current = this.entityData.get(DATA_FLAGS_ID);
          if (value) {
              this.entityData.set(DATA_FLAGS_ID, (byte)(current | 1));
-@@ -221,13 +_,21 @@
+@@ -221,13 +_,18 @@
  
      @Override
      public void die(DamageSource source) {
-+        // FORGE: Super moved to top so that death message would be cancelled properly
++        // Neo: Super moved to top so that death message would be canceled properly
 +        net.minecraft.network.chat.Component deathMessage = this.getCombatTracker().getDeathMessage();
 +        super.die(source);
 +
-+        if (this.dead)
++        if (!this.dead) {
++            return;
++        }
          if (this.level() instanceof ServerLevel serverLevel
              && serverLevel.getGameRules().get(GameRules.SHOW_DEATH_MESSAGES)
              && this.getOwner() instanceof ServerPlayer serverPlayer) {
 -            serverPlayer.sendSystemMessage(this.getCombatTracker().getDeathMessage());
-+            // Paper start - Add TameableDeathMessageEvent
-+            io.papermc.paper.event.entity.TameableDeathMessageEvent event = new io.papermc.paper.event.entity.TameableDeathMessageEvent((org.bukkit.entity.Tameable) getBukkitEntity(), io.papermc.paper.adventure.PaperAdventure.asAdventure(deathMessage));
-+            if (event.callEvent()) {
-+                serverPlayer.sendSystemMessage(io.papermc.paper.adventure.PaperAdventure.asVanilla(event.deathMessage()));
-+            }
-+            // Paper end - Add TameableDeathMessageEvent
++            serverPlayer.sendSystemMessage(deathMessage);
          }
 -
 -        super.die(source);
      }
  
      public boolean isOrderedToSit() {
-@@ -266,11 +_,18 @@
-     private boolean maybeTeleportTo(int x, int y, int z) {
-         if (!this.canTeleportTo(new BlockPos(x, y, z))) {
+@@ -268,9 +_,17 @@
              return false;
+         }
+ 
+-        this.snapTo(x + 0.5, y, z + 0.5, this.getYRot(), this.getXRot());
+-        this.navigation.stop();
+-        return true;
 +        } else {
 +            // CraftBukkit start
 +            org.bukkit.event.entity.EntityTeleportEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callEntityTeleportEvent(this, x + 0.5, y, z + 0.5);
@@ -74,11 +72,6 @@
 +            // CraftBukkit end
 +            this.navigation.stop();
 +            return true;
-         }
--
--        this.snapTo(x + 0.5, y, z + 0.5, this.getYRot(), this.getXRot());
--        this.navigation.stop();
--        return true;
      }
  
      private boolean canTeleportTo(BlockPos pos) {

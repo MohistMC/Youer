@@ -1,42 +1,22 @@
 --- a/net/minecraft/world/entity/item/ItemEntity.java
 +++ b/net/minecraft/world/entity/item/ItemEntity.java
-@@ -1,5 +_,6 @@
- package net.minecraft.world.entity.item;
- 
-+import com.mohistmc.youer.feature.ban.bans.BanItem;
- import java.util.Objects;
- import java.util.UUID;
- import net.minecraft.core.BlockPos;
-@@ -37,6 +_,13 @@
- import net.minecraft.world.phys.Vec3;
- import org.jspecify.annotations.Nullable;
- 
-+// CraftBukkit start
-+import org.bukkit.craftbukkit.event.CraftEventFactory;
-+import org.bukkit.event.entity.EntityPickupItemEvent;
-+import org.bukkit.event.entity.EntityRemoveEvent;
-+import org.bukkit.event.player.PlayerPickupItemEvent;
-+// CraftBukkit end
-+
- public class ItemEntity extends Entity implements TraceableEntity {
-     private static final EntityDataAccessor<ItemStack> DATA_ITEM = SynchedEntityData.defineId(ItemEntity.class, EntityDataSerializers.ITEM_STACK);
-     private static final float FLOAT_HEIGHT = 0.1F;
-@@ -53,6 +_,18 @@
-     public @Nullable EntityReference<Entity> thrower;
-     public @Nullable UUID target;
+@@ -47,12 +_,14 @@
+     public static final int DEFAULT_HEALTH = 5;
+     private static final short DEFAULT_AGE = 0;
+     private static final short DEFAULT_PICKUP_DELAY = 0;
+-    public int age = 0;
+-    public int pickupDelay = 0;
+-    public int health = 5;
+-    public @Nullable EntityReference<Entity> thrower;
+-    public @Nullable UUID target;
++    private int age = 0;
++    private int pickupDelay = 0;
++    private int health = 5;
++    private @Nullable EntityReference<Entity> thrower;
++    private @Nullable UUID target;
      public final float bobOffs = this.random.nextFloat() * (float) Math.PI * 2.0F;
 +    /// Neo: The maximum age of this EntityItem. The item is expired once this is reached.
 +    public int lifespan = ItemEntity.LIFETIME;
-+
-+    public boolean canMobPickup = true; // Paper - Item#canEntityPickup
-+    private int despawnRate = -1; // Paper - Alternative item-despawn-rate
-+    public net.kyori.adventure.util.TriState frictionState = net.kyori.adventure.util.TriState.NOT_SET; // Paper - Friction API
-+    // Purpur start - Item entity immunities
-+    public boolean immuneToCactus = false;
-+    public boolean immuneToExplosion = false;
-+    public boolean immuneToFire = false;
-+    public boolean immuneToLightning = false;
-+    // Purpur end - Item entity immunities
  
      public ItemEntity(EntityType<? extends ItemEntity> type, Level level) {
          super(type, level);
@@ -58,126 +38,67 @@
      }
  
      @Override
-@@ -102,14 +_,54 @@
-     }
+@@ -108,6 +_,10 @@
  
-     @Override
--    protected double getDefaultGravity() {
-+    public double getDefaultGravity() {
-         return 0.04;
-     }
- 
-+    // Paper start - EAR 2
-+    @Override
-+    public void inactiveTick() {
-+        super.inactiveTick();
-+        if (this.pickupDelay > 0 && this.pickupDelay != 32767) {
-+            this.pickupDelay--;
-+        }
-+        if (this.age != -32768) {
-+            this.age++;
-+        }
-+
-+        if (!this.level().isClientSide() && this.age >= this.despawnRate) {// Paper - Alternative item-despawn-rate
-+            // CraftBukkit start - fire ItemDespawnEvent
-+            if (org.bukkit.craftbukkit.event.CraftEventFactory.callItemDespawnEvent(this).isCancelled()) {
-+                this.age = 0;
-+                return;
-+            }
-+            // CraftBukkit end
-+            this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
-+        }
-+    }
-+    // Paper end - EAR 2
-+
-+    // DivineMC start - Lag compensation
-+    private void lagCompensation() {
-+        if ((this).level().isClientSide()) return;
-+
-+        if (pickupDelay == 0) return;
-+
-+        if (pickupDelay - ((ServerLevel) this.level()).tpsCalculator.applicableMissedTicks() <= 0) {
-+            pickupDelay = 0;
-+            return;
-+        }
-+
-+        pickupDelay = pickupDelay - ((ServerLevel) this.level()).tpsCalculator.applicableMissedTicks();
-+    }
-+    // DivineMC end - Lag compensation
-+
      @Override
      public void tick() {
-+        lagCompensation(); // DivineMC - Lag compensation
-+        if (getItem().onEntityItemUpdate(this)) return;
++        // Neo: let the item handle entity ticking
++        if (this.getItem().onEntityItemUpdate(this)) {
++            return;
++        }
          if (this.getItem().isEmpty()) {
--            this.discard();
-+            this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+             this.discard();
          } else {
-             super.tick();
-             if (this.pickupDelay > 0 && this.pickupDelay != 32767) {
-@@ -120,6 +_,10 @@
+@@ -120,6 +_,11 @@
              this.yo = this.getY();
              this.zo = this.getZ();
              Vec3 oldMovement = this.getDeltaMovement();
-+            net.neoforged.neoforge.fluids.FluidType fluidType = this.getMaxHeightFluidType();
-+            if (!fluidType.isAir() && !fluidType.isVanilla() && this.getFluidTypeHeight(fluidType) > FLOAT_HEIGHT) {
-+                fluidType.setItemMovement(this);
++            // Neo: let the fluid control item movement
++            var fluid = this.getMaxHeightFluid();
++            if (!fluid.defaultFluidState().isEmpty() && this.getFluidHeight(fluid) > FLOAT_HEIGHT) {
++                fluid.setItemMovement(this);
 +            } else
              if (this.isInWater() && this.getFluidHeight(FluidTags.WATER) > 0.1F) {
                  this.setUnderwaterMovement();
              } else if (this.isInLava() && this.getFluidHeight(FluidTags.LAVA) > 0.1F) {
-@@ -144,8 +_,12 @@
-                 this.applyEffectsFromBlocks();
+@@ -145,7 +_,9 @@
                  float airDrag = this.getAirDrag();
                  float groundFriction = airDrag;
--                if (this.onGround()) {
+                 if (this.onGround()) {
 -                    groundFriction *= this.level().getBlockState(this.getBlockPosBelowThatAffectsMyMovement()).getBlock().getFriction();
-+                if (this.frictionState == net.kyori.adventure.util.TriState.FALSE) { // Paper - Friction API
-+                    groundFriction = 1F;
-+                } else if (this.onGround()) {
-+                // Paper end - Friction API
 +                    BlockPos groundPos = getBlockPosBelowThatAffectsMyMovement();
++                    // Neo: use level-sensitive friction getter
 +                    groundFriction *= this.level().getBlockState(groundPos).getFriction(level(), groundPos, this);
                  }
  
                  this.setDeltaMovement(this.getDeltaMovement().multiply(groundFriction, airDrag, groundFriction));
-@@ -177,8 +_,23 @@
+@@ -177,7 +_,16 @@
                  }
              }
  
 -            if (!this.level().isClientSide() && this.age >= 6000) {
--                this.discard();
 +            ItemStack item = this.getItem();
 +            // Neo: use item-controlled lifespan
 +            if (!this.level().isClientSide() && this.age >= this.lifespan) {
 +                // Neo: clamping to MAX_VALUE -1 as age is a Short and going above that would produce an infinite lifespan implicitly (accidentally)
-+                this.lifespan = Mth.clamp(this.lifespan + net.neoforged.neoforge.event.EventHooks.onItemExpire(this), 0, Short.MAX_VALUE - 1);
++                this.lifespan = Math.clamp(this.lifespan + net.neoforged.neoforge.event.EventHooks.onItemExpire(this), 0, Short.MAX_VALUE - 1);
 +                if (this.age >= this.lifespan) {
-+                    // CraftBukkit start - fire ItemDespawnEvent
-+                    if (CraftEventFactory.callItemDespawnEvent(this).isCancelled()) {
-+                        this.age = 0;
-+                    } else {
-+                        this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
-+                    }
-+                    // CraftBukkit end
++                    this.discard();
 +                }
 +            }
 +            if (item.isEmpty() && !this.isRemoved()) {
-+                this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+                 this.discard();
              }
          }
-     }
-@@ -203,9 +_,20 @@
- 
+@@ -204,7 +_,18 @@
      private void mergeWithNeighbours() {
          if (this.isMergable()) {
-+            // Spigot start
-+            double radius = this.level().spigotConfig.itemMerge;
              for (ItemEntity entity : this.level()
 -                .getEntitiesOfClass(ItemEntity.class, this.getBoundingBox().inflate(0.5, 0.0, 0.5), other -> other != this && other.isMergable())) {
++            // Spigot start
++            double radius = this.level().spigotConfig.itemMerge;
 +                .getEntitiesOfClass(ItemEntity.class, this.getBoundingBox().inflate(radius, this.level().paperConfig().entities.behavior.onlyMergeItemsHorizontally ? 0 : radius - 0.5D, radius), other -> other != this && other.isMergable())) { // Spigot // Paper - configuration to only merge items horizontally
 +                // Spigot end
-                 if (entity.isMergable()) {
 +                    // Paper start - Fix items merging through walls
 +                    if (this.level().paperConfig().fixes.fixItemsMergingThroughWalls) {
 +                        if (this.level().clipDirect(this.position(), entity.position(),
@@ -186,130 +107,33 @@
 +                        }
 +                    }
 +                    // Paper end - Fix items merging through walls
+                 if (entity.isMergable()) {
                      this.tryToMerge(entity);
                      if (this.isRemoved()) {
-                         break;
-@@ -217,14 +_,14 @@
- 
-     private boolean isMergable() {
-         ItemStack item = this.getItem();
--        return this.isAlive() && this.pickupDelay != 32767 && this.age != -32768 && this.age < 6000 && item.getCount() < item.getMaxStackSize();
-+        return this.isAlive() && this.pickupDelay != 32767 && this.age != -32768 && this.age < this.despawnRate && item.getCount() < item.getMaxStackSize(); // Paper - Alternative item-despawn-rate
-     }
- 
-     private void tryToMerge(ItemEntity other) {
-         ItemStack thisItemStack = this.getItem();
-         ItemStack otherItemStack = other.getItem();
-         if (Objects.equals(this.target, other.target) && areMergable(thisItemStack, otherItemStack)) {
--            if (otherItemStack.getCount() < thisItemStack.getCount()) {
-+            if (true || otherItemStack.getCount() < thisItemStack.getCount()) { // Spigot
-                 merge(this, thisItemStack, other, otherItemStack);
-             } else {
-                 merge(other, otherItemStack, this, thisItemStack);
-@@ -251,11 +_,16 @@
-     }
- 
-     private static void merge(ItemEntity toItem, ItemStack toStack, ItemEntity fromItem, ItemStack fromStack) {
+@@ -255,7 +_,12 @@
+         toItem.pickupDelay = Math.max(toItem.pickupDelay, fromItem.pickupDelay);
+         toItem.age = Math.min(toItem.age, fromItem.age);
+         if (fromStack.isEmpty()) {
+-            fromItem.discard();
 +        // CraftBukkit start
 +        if (!CraftEventFactory.callItemMergeEvent(fromItem, toItem)) {
 +            return;
 +        }
 +        // CraftBukkit end
-         merge(toItem, toStack, fromStack);
-         toItem.pickupDelay = Math.max(toItem.pickupDelay, fromItem.pickupDelay);
-         toItem.age = Math.min(toItem.age, fromItem.age);
-         if (fromStack.isEmpty()) {
--            fromItem.discard();
 +            fromItem.discard(EntityRemoveEvent.Cause.MERGE); // CraftBukkit - add Bukkit remove cause);
          }
      }
  
-@@ -276,27 +_,37 @@
- 
-     @Override
-     public final boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
--        if (this.isInvulnerableToBase(source)) {
--            return false;
--        }
--
--        if (!level.getGameRules().get(GameRules.MOB_GRIEFING) && source.getEntity() instanceof Mob) {
--            return false;
--        }
--
--        if (!this.getItem().canBeHurtBy(source)) {
--            return false;
--        }
--
--        this.markHurt();
--        this.health = (int)(this.health - damage);
--        this.gameEvent(GameEvent.ENTITY_DAMAGE, source.getEntity());
--        if (this.health <= 0) {
+@@ -292,8 +_,20 @@
+         this.health = (int)(this.health - damage);
+         this.gameEvent(GameEvent.ENTITY_DAMAGE, source.getEntity());
+         if (this.health <= 0) {
 -            this.getItem().onDestroyed(this);
 -            this.discard();
--        }
--
--        return true;
-+        // Purpur start - Item entity immunities
-+        if (
-+                (immuneToCactus && source.is(net.minecraft.world.damagesource.DamageTypes.CACTUS)) ||
-+                        (immuneToFire && (source.is(net.minecraft.tags.DamageTypeTags.IS_FIRE) || source.is(net.minecraft.world.damagesource.DamageTypes.ON_FIRE) || source.is(net.minecraft.world.damagesource.DamageTypes.IN_FIRE))) ||
-+                        (immuneToLightning && source.is(net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT)) ||
-+                        (immuneToExplosion && source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION))
-+        ) {
-+            return false;
-+        } else if (this.isInvulnerableToBase(source)) {
-+            // Purpur end - Item entity immunities
-+            return false;
-+        } else if (!level.getGameRules().get(GameRules.MOB_GRIEFING) && source.getEntity() instanceof Mob) {
-+            return false;
-+        } else if (!this.getItem().canBeHurtBy(source)) {
-+            return false;
-+        } else {
-+            // CraftBukkit start
-+            if (CraftEventFactory.handleNonLivingEntityDamageEvent(this, source, damage)) {
-+                return false;
-+            }
-+            // CraftBukkit end
-+            this.markHurt();
-+            this.health = (int)((float) this.health - damage);
-+            this.gameEvent(GameEvent.ENTITY_DAMAGE, source.getEntity());
-+            if (this.health <= 0) {
-+                this.getItem().onDestroyed(this, source);
-+                this.discard(EntityRemoveEvent.Cause.DEATH); // CraftBukkit - add Bukkit remove cause
-+            }
-+
-+            return true;
-+        }
-     }
- 
-     @Override
-@@ -309,11 +_,17 @@
-         output.putShort("Health", (short)this.health);
-         output.putShort("Age", (short)this.age);
-         output.putShort("PickupDelay", (short)this.pickupDelay);
-+        output.putInt("Lifespan", this.lifespan);
-         EntityReference.store(this.thrower, output, "Thrower");
-         output.storeNullable("Owner", UUIDUtil.CODEC, this.target);
-         if (!this.getItem().isEmpty()) {
-             output.store("Item", ItemStack.CODEC, this.getItem());
-         }
-+        // Paper start - Friction API
-+        if (this.frictionState != net.kyori.adventure.util.TriState.NOT_SET) {
-+            output.putString("Paper.FrictionState", this.frictionState.toString());
-+        }
-+        // Paper end - Friction API
-     }
- 
-     @Override
-@@ -321,11 +_,22 @@
-         this.health = input.getShortOr("Health", (short)5);
-         this.age = input.getShortOr("Age", (short)0);
-         this.pickupDelay = input.getShortOr("PickupDelay", (short)0);
++            // Neo: add damage source context to item destruction callback
++            this.getItem().onDestroyed(this, source);
 +        // Neo: read item-controlled lifespan, if present
 +        this.lifespan = input.getIntOr("Lifespan", ItemEntity.LIFETIME);
-         this.target = input.read("Owner", UUIDUtil.CODEC).orElse(null);
-         this.thrower = EntityReference.read(input, "Thrower");
-         this.setItem(input.read("Item", ItemStack.CODEC).orElse(ItemStack.EMPTY));
 +        // Paper start - Friction API
 +        input.getString("Paper.FrictionState").ifPresent(frictionState -> {
 +            try {
@@ -319,83 +143,33 @@
 +            }
 +        });
 +        // Paper end - Friction API
-         if (this.getItem().isEmpty()) {
--            this.discard();
 +            this.discard(null); // CraftBukkit - add Bukkit remove cause
          }
-     }
  
-@@ -333,12 +_,92 @@
-     public void playerTouch(Player player) {
-         if (!this.level().isClientSide()) {
+         return true;
+@@ -309,6 +_,8 @@
+         output.putShort("Health", (short)this.health);
+         output.putShort("Age", (short)this.age);
+         output.putShort("PickupDelay", (short)this.pickupDelay);
++        // Neo: store item-controlled lifespan
++        output.putInt("Lifespan", this.lifespan);
+         EntityReference.store(this.thrower, output, "Thrower");
+         output.storeNullable("Owner", UUIDUtil.CODEC, this.target);
+         if (!this.getItem().isEmpty()) {
+@@ -321,6 +_,8 @@
+         this.health = input.getShortOr("Health", (short)5);
+         this.age = input.getShortOr("Age", (short)0);
+         this.pickupDelay = input.getShortOr("PickupDelay", (short)0);
++        // Neo: read item-controlled lifespan, if present
++        this.lifespan = input.getIntOr("Lifespan", ItemEntity.LIFETIME);
+         this.target = input.read("Owner", UUIDUtil.CODEC).orElse(null);
+         this.thrower = EntityReference.read(input, "Thrower");
+         this.setItem(input.read("Item", ItemStack.CODEC).orElse(ItemStack.EMPTY));
+@@ -335,7 +_,22 @@
              ItemStack itemStack = this.getItem();
-+            if (BanItem.checkMoShou(player, itemStack)) return;
              Item item = itemStack.getItem();
              int orgCount = itemStack.getCount();
 -            if (this.pickupDelay == 0 && (this.target == null || this.target.equals(player.getUUID())) && player.getInventory().add(itemStack)) {
-+
-+            // CraftBukkit start - fire PlayerPickupItemEvent
-+            int canHold = player.getInventory().canHold(itemStack);
-+            int remaining = orgCount - canHold;
-+            boolean flyAtPlayer = false; // Paper
-+
-+            // Paper start - PlayerAttemptPickupItemEvent
-+            if (this.pickupDelay <= 0) {
-+                org.bukkit.event.player.PlayerAttemptPickupItemEvent attemptEvent = new org.bukkit.event.player.PlayerAttemptPickupItemEvent((org.bukkit.entity.Player) player.getBukkitEntity(), (org.bukkit.entity.Item) this.getBukkitEntity(), remaining);
-+                this.level().getCraftServer().getPluginManager().callEvent(attemptEvent);
-+
-+                flyAtPlayer = attemptEvent.getFlyAtPlayer();
-+                if (attemptEvent.isCancelled()) {
-+                    if (flyAtPlayer) {
-+                        player.take(this, orgCount);
-+                    }
-+
-+                    return;
-+                }
-+            }
-+
-+            if (this.pickupDelay <= 0 && canHold > 0) {
-+                itemStack.setCount(canHold);
-+                // Call legacy event
-+                PlayerPickupItemEvent playerEvent = new PlayerPickupItemEvent((org.bukkit.entity.Player) player.getBukkitEntity(), (org.bukkit.entity.Item) this.getBukkitEntity(), remaining);
-+                playerEvent.setCancelled(!playerEvent.getPlayer().getCanPickupItems());
-+                this.level().getCraftServer().getPluginManager().callEvent(playerEvent);
-+                flyAtPlayer = playerEvent.getFlyAtPlayer(); // Paper
-+                if (playerEvent.isCancelled()) {
-+                    itemStack.setCount(orgCount); // SPIGOT-5294 - restore count
-+                    // Paper start
-+                    if (flyAtPlayer) {
-+                        player.take(this, orgCount);
-+                    }
-+                    // Paper end
-+                    return;
-+                }
-+
-+                // Call newer event afterwards
-+                EntityPickupItemEvent entityEvent = new EntityPickupItemEvent((org.bukkit.entity.Player) player.getBukkitEntity(), (org.bukkit.entity.Item) this.getBukkitEntity(), remaining);
-+                entityEvent.setCancelled(!entityEvent.getEntity().getCanPickupItems());
-+                this.level().getCraftServer().getPluginManager().callEvent(entityEvent);
-+                if (entityEvent.isCancelled()) {
-+                    itemStack.setCount(orgCount); // SPIGOT-5294 - restore count
-+                    return;
-+                }
-+
-+                // Update the ItemStack if it was changed in the event
-+                ItemStack current = this.getItem();
-+                if (!itemStack.equals(current)) {
-+                    itemStack = current;
-+                } else {
-+                    itemStack.setCount(canHold + remaining); // = i
-+                }
-+
-+                // Possibly < 0; fix here so we do not have to modify code below
-+                this.pickupDelay = 0;
-+            } else if (this.pickupDelay == 0) {
-+                // ensure that the code below isn't triggered if canHold says we can't pick the items up
-+                this.pickupDelay = -1;
-+            }
-+            // CraftBukkit end
-+            // Paper end - PlayerAttemptPickupItemEvent
 +
 +            // Neo: Fire item pickup pre/post and adjust handling logic to adhere to the event result.
 +            var result = net.neoforged.neoforge.event.EventHooks.fireItemPickupPre(this, player).canPickup();
@@ -412,28 +186,10 @@
 +                // Update `orgCount` to reflect the actual pickup amount. Vanilla is wrong here and always reports the whole stack.
 +                orgCount = originalCopy.getCount() - itemStack.getCount();
 +
-+                if (flyAtPlayer) // Paper - PlayerPickupItemEvent
                  player.take(this, orgCount);
                  if (itemStack.isEmpty()) {
--                    this.discard();
-+                    this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.PICKUP); // CraftBukkit - add Bukkit remove cause
-                     itemStack.setCount(orgCount);
-                 }
- 
-@@ -375,12 +_,26 @@
- 
-     public void setItem(ItemStack itemStack) {
-         this.getEntityData().set(DATA_ITEM, itemStack);
-+        this.despawnRate = this.level().paperConfig().entities.spawning.altItemDespawnRate.enabled ? this.level().paperConfig().entities.spawning.altItemDespawnRate.items.getOrDefault(itemStack.getItem(), this.level().spigotConfig.itemDespawnRate) : this.level().spigotConfig.itemDespawnRate; // Paper - Alternative item-despawn-rate
-+        // Purpur start - Item entity immunities
-+        if (level().purpurConfig.itemImmuneToCactus.contains(itemStack.getItem())) immuneToCactus = true;
-+        if (level().purpurConfig.itemImmuneToExplosion.contains(itemStack.getItem())) immuneToExplosion = true;
-+        if (level().purpurConfig.itemImmuneToFire.contains(itemStack.getItem())) immuneToFire = true;
-+        if (level().purpurConfig.itemImmuneToLightning.contains(itemStack.getItem())) immuneToLightning = true;
-+        // level end - Item entity immunities
-     }
- 
-     public void setTarget(@Nullable UUID target) {
+                     this.discard();
+@@ -381,6 +_,13 @@
          this.target = target;
      }
  

@@ -8,7 +8,14 @@
  import net.minecraft.world.Difficulty;
  import net.minecraft.world.DifficultyInstance;
  import net.minecraft.world.InteractionHand;
-@@ -59,6 +_,7 @@
+@@ -52,12 +_,14 @@
+ import net.minecraft.world.entity.variant.VariantUtils;
+ import net.minecraft.world.item.ItemStack;
+ import net.minecraft.world.item.Items;
++import net.minecraft.world.item.equipment.Equippable;
+ import net.minecraft.world.level.Level;
+ import net.minecraft.world.level.ServerLevelAccessor;
+ import net.minecraft.world.level.block.state.BlockState;
  import net.minecraft.world.level.storage.ValueInput;
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.Vec3;
@@ -16,7 +23,7 @@
  import org.jspecify.annotations.Nullable;
  
  public class Pig extends Animal implements ItemSteerable {
-@@ -72,13 +_,77 @@
+@@ -71,13 +_,77 @@
          .withAttachments(EntityAttachments.builder().attach(EntityAttachment.PASSENGER, 0.0F, 0.5F, 0.0F));
      public final ItemBasedSteering steering = new ItemBasedSteering(this.entityData, DATA_BOOST_TIME);
  
@@ -94,7 +101,63 @@
          this.goalSelector.addGoal(1, new PanicGoal(this, 1.25));
          this.goalSelector.addGoal(3, new BreedGoal(this, 1.0));
          this.goalSelector.addGoal(4, new TemptGoal(this, 1.2, i -> i.is(Items.CARROT_ON_A_STICK), false));
-@@ -166,6 +_,19 @@
+@@ -126,7 +_,6 @@
+             .ifPresent(
+                 soundVariant -> output.store("sound_variant", ResourceKey.codec(Registries.PIG_SOUND_VARIANT), (ResourceKey<PigSoundVariant>)soundVariant)
+             );
+-        this.steering.save(output);
+     }
+ 
+     @Override
+@@ -136,37 +_,49 @@
+         input.read("sound_variant", ResourceKey.codec(Registries.PIG_SOUND_VARIANT))
+             .flatMap(soundVariant -> this.registryAccess().lookupOrThrow(Registries.PIG_SOUND_VARIANT).get((ResourceKey<PigSoundVariant>)soundVariant))
+             .ifPresent(this::setSoundVariant);
+-        this.steering.load(input);
+-    }
+-
+-    @Override
+-    public @Nullable SoundEvent getAmbientSound() {
+-        return this.getSoundSet().ambientSound().map(Holder::value).orElse(null);
+-    }
+-
+-    @Override
+-    public @Nullable SoundEvent getHurtSound(DamageSource source) {
+-        return this.getSoundSet().hurtSound().map(Holder::value).orElse(null);
+-    }
+-
+-    @Override
+-    public @Nullable SoundEvent getDeathSound() {
+-        return this.getSoundSet().deathSound().map(Holder::value).orElse(null);
++    }
++
++    @Override
++    public SoundEvent getAmbientSound() {
++        return this.getSoundSet().ambientSound().value();
++    }
++
++    @Override
++    public SoundEvent getHurtSound(DamageSource source) {
++        return this.getSoundSet().hurtSound().value();
++    }
++
++    @Override
++    public SoundEvent getDeathSound() {
++        return this.getSoundSet().deathSound().value();
+     }
+ 
+     @Override
+     protected void playEatingSound() {
+-        this.getSoundSet().eatSound().ifPresent(this::makeSound);
++        this.makeSound(this.getSoundSet().eatSound().value());
+     }
+ 
+     @Override
+     protected void playStepSound(BlockPos pos, BlockState blockState) {
+-        this.getSoundSet().stepSound().ifPresent(s -> this.playSound((Holder<SoundEvent>)s, 0.15F, 1.0F));
++        this.playSound(this.getSoundSet().stepSound().value(), 0.15F, 1.0F);
+     }
+ 
      @Override
      public InteractionResult mobInteract(Player player, InteractionHand hand) {
          boolean hasFood = this.isFood(player.getItemInHand(hand));
@@ -114,7 +177,15 @@
          if (!hasFood && this.isSaddled() && !this.isVehicle() && !player.isSecondaryUseActive()) {
              if (!this.level().isClientSide()) {
                  player.startRiding(this);
-@@ -200,11 +_,19 @@
+@@ -195,17 +_,25 @@
+     }
+ 
+     @Override
+-    public Holder<SoundEvent> getSaddleEquipSound() {
+-        return SoundEvents.PIG_SADDLE;
++    protected Holder<SoundEvent> getEquipSound(EquipmentSlot slot, ItemStack stack, Equippable equippable) {
++        return slot == EquipmentSlot.SADDLE ? SoundEvents.PIG_SADDLE : super.getEquipSound(slot, stack, equippable);
+     }
  
      @Override
      public void thunderHit(ServerLevel level, LightningBolt lightningBolt) {

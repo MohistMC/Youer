@@ -1,25 +1,41 @@
 --- a/net/minecraft/world/entity/EntityFluidInteraction.java
 +++ b/net/minecraft/world/entity/EntityFluidInteraction.java
-@@ -26,17 +_,32 @@
+@@ -1,13 +_,15 @@
+ package net.minecraft.world.entity;
+ 
++import it.unimi.dsi.fastutil.objects.Reference2ObjectArrayMap;
++import it.unimi.dsi.fastutil.objects.Reference2ObjectMap;
++import it.unimi.dsi.fastutil.objects.Reference2ObjectMaps;
++import it.unimi.dsi.fastutil.objects.Reference2ObjectMap.Entry;
+ import java.util.ArrayList;
+ import java.util.List;
+-import java.util.OptionalDouble;
+-import java.util.function.Consumer;
++import java.util.Set;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Holder;
+ import net.minecraft.core.SectionPos;
+-import net.minecraft.resources.ResourceKey;
+ import net.minecraft.tags.TagKey;
+ import net.minecraft.util.Mth;
+ import net.minecraft.world.entity.player.Player;
+@@ -24,9 +_,32 @@
  
  public class EntityFluidInteraction {
      private final List<EntityFluidInteraction.Tracker> fluidTrackers = new ArrayList<>();
--    private final Reference2ObjectMap<TagKey<Fluid>, EntityFluidInteraction.CurrentAccumulator> currentAccumulators = new Reference2ObjectArrayMap<>();
 +    private final Reference2ObjectMap<net.neoforged.neoforge.fluids.FluidType, EntityFluidInteraction.CurrentAccumulator> currentAccumulators = new Reference2ObjectArrayMap<>();
 +    /// Neo: Keep track of depth in predicate call
 +    private int predicateDepth = 0;
- 
-     public EntityFluidInteraction(Set<TagKey<Fluid>> fluidsWithCurrent) {
-         for (TagKey<Fluid> fluid : fluidsWithCurrent) {
--            this.currentAccumulators.put(fluid, new EntityFluidInteraction.CurrentAccumulator());
++
++    public EntityFluidInteraction(Set<TagKey<Fluid>> fluidsWithCurrent) {
++        for (TagKey<Fluid> fluid : fluidsWithCurrent) {
 +            // Neo: Handle tracked fluids more generically
 +            //this.currentAccumulators.put(fluid, new EntityFluidInteraction.CurrentAccumulator());
-         }
-     }
++        }
++    }
  
      public boolean update(Entity entity, boolean ignoreCurrent) {
 -        this.fluidTrackers.removeIf(EntityFluidInteraction.Tracker::reset);
--        this.currentAccumulators.values().forEach(EntityFluidInteraction.CurrentAccumulator::reset);
 +        return this.update(entity, _ -> !ignoreCurrent);
 +    }
 +
@@ -37,20 +53,25 @@
          AABB box = entity.getFluidInteractionBox();
          if (box == null) {
              return false;
-@@ -75,8 +_,11 @@
+@@ -65,12 +_,14 @@
                              if (fluidType != lastFluidType) {
                                  lastFluidType = fluidType;
                                  tracker = this.getOrCreateTrackerFor(fluidType);
 -                                if (!ignoreCurrent) {
+-                                    current = tracker.getOrCreateCurrentAccumulator();
 +                                // Neo: check fluid-specific sensitivity to fluid pushing
 +                                if (typePushPredicate.test(lastFluidType.value().getFluidType())) {
-                                     current = this.getCurrentAccumulatorFor(fluidType);
++                                    current = this.getCurrentAccumulatorFor(fluidType);
 +                                } else {
 +                                    current = null;
                                  }
                              }
  
-@@ -89,6 +_,7 @@
+-                            tracker.pos = mutablePos.immutable();
+                             if (x == eyeBlockX && z == eyeBlockZ && eyeY >= fluidBottom) {
+                                 double fluidTopForCamera = fluidBottom + fluidState.getHeightForCamera(level, mutablePos);
+                                 if (eyeY <= fluidTopForCamera) {
+@@ -80,6 +_,7 @@
  
                              tracker.height = Math.max(fluidTop - entityY, tracker.height);
                              if (current != null) {
@@ -58,7 +79,7 @@
                                  Vec3 flow = fluidState.getFlow(level, mutablePos);
                                  current.height = Math.max(tracker.height, current.height);
                                  if (current.height < 0.4) {
-@@ -96,6 +_,11 @@
+@@ -87,6 +_,11 @@
                                  }
  
                                  current.accumulate(flow);
@@ -70,22 +91,48 @@
                              }
                          }
                      }
-@@ -148,23 +_,41 @@
+@@ -139,41 +_,41 @@
          return tracker;
      }
  
-+    /// @deprecated Neo: use [#getCurrentAccumulatorFor(net.neoforged.neoforge.fluids.FluidType)] instead
-+    @Deprecated
-     private EntityFluidInteraction.@Nullable CurrentAccumulator getCurrentAccumulatorFor(Holder<Fluid> fluid) {
--        for (Entry<TagKey<Fluid>, EntityFluidInteraction.CurrentAccumulator> entry : Reference2ObjectMaps.fastIterable(this.currentAccumulators)) {
--            if (fluid.is(entry.getKey())) {
--                return entry.getValue();
+-    public void applyCurrentsTo(Entity entity) {
+-        if (!this.fluidTrackers.isEmpty()) {
+-            Vec3 impulse = Vec3.ZERO;
+-
+-            for (EntityFluidInteraction.Tracker fluidTracker : this.fluidTrackers) {
+-                EntityFluidInteraction.CurrentAccumulator current = fluidTracker.getCurrentAccumulator();
+-                if (current != null) {
+-                    double flowScale = fluidTracker.fluidType.value().getFlowScale(entity.level());
+-                    Vec3 impulseForFluid = current.getImpulse(entity, flowScale);
+-                    impulse = impulse.add(impulseForFluid);
+-                }
+-            }
+-
+-            Vec3 oldMovement = entity.getDeltaMovement();
+-            double min = 0.003;
+-            if (Mth.lengthSquared(oldMovement.x + impulse.x, oldMovement.z + impulse.z) < 9.0E-6
+-                && impulse.length() > 1.0E-5F
+-                && impulse.length() < 0.0045000000000000005) {
+-                impulse = impulse.normalize().scale(0.0045000000000000005);
+-            }
+-
+-            entity.addDeltaMovement(impulse);
+-        }
+-    }
+-
+-    public @Nullable BlockPos getFluidPos(TagKey<Fluid> fluid) {
+-        for (EntityFluidInteraction.Tracker tracker : this.fluidTrackers) {
+-            if (tracker.fluidType.is(fluid)) {
+-                return tracker.pos;
 -            }
 -        }
 -
 -        return null;
 -    }
 -
++    /// @deprecated Neo: use [#getCurrentAccumulatorFor(net.neoforged.neoforge.fluids.FluidType)] instead
++    @Deprecated
++    private EntityFluidInteraction.@Nullable CurrentAccumulator getCurrentAccumulatorFor(Holder<Fluid> fluid) {
 +        return this.getCurrentAccumulatorFor(fluid.value().getFluidType());
 +    }
 +
@@ -95,19 +142,18 @@
 +
 +    /// @deprecated Neo: use [#applyCurrentTo(net.neoforged.neoforge.fluids.FluidType, Entity, double)] instead
 +    @Deprecated
-     public void applyCurrentTo(TagKey<Fluid> fluid, Entity entity, double scale) {
++    public void applyCurrentTo(TagKey<Fluid> fluid, Entity entity, double scale) {
 +        this.applyCurrentTo(getFluidTypeByTag(fluid), entity, scale);
 +    }
 +
 +    public void applyCurrentTo(net.neoforged.neoforge.fluids.FluidType fluid, Entity entity, double scale) {
-         EntityFluidInteraction.CurrentAccumulator current = this.currentAccumulators.get(fluid);
--        if (current != null) {
++        EntityFluidInteraction.CurrentAccumulator current = this.currentAccumulators.get(fluid);
 +        // Neo: check whether the entity can be pushed by the given fluid
 +        if (current != null && entity.isPushedByFluid(fluid)) {
-             current.applyTo(entity, scale);
-         }
-     }
- 
++            current.applyTo(entity, scale);
++        }
++    }
++
 +    /// Neo: apply current for all applicable fluids to the given entity
 +    public void applyCurrentTo(Entity entity) {
 +        for (var entry : this.currentAccumulators.entrySet()) {
@@ -122,7 +168,7 @@
      public double getFluidHeight(TagKey<Fluid> fluid) {
          double height = 0.0;
  
-@@ -177,10 +_,96 @@
+@@ -186,37 +_,96 @@
          return height;
      }
  
@@ -183,9 +229,18 @@
 +    /// @deprecated Neo: use [#isInFluid(net.neoforged.neoforge.fluids.FluidType)] instead
 +    @Deprecated
      public boolean isInFluid(TagKey<Fluid> fluid) {
-         return this.getFluidHeight(fluid) > 0.0;
-     }
- 
+-        for (EntityFluidInteraction.Tracker tracker : this.fluidTrackers) {
+-            if (tracker.fluidType.is(fluid) && tracker.height > 0.0) {
+-                return true;
+-            }
+-        }
+-
+-        return false;
+-    }
+-
++        return this.getFluidHeight(fluid) > 0.0;
++    }
++
 +    public boolean isInFluid(net.neoforged.neoforge.fluids.FluidType fluid) {
 +        return this.getFluidHeight(fluid) > 0.0;
 +    }
@@ -215,16 +270,100 @@
 +    }
 +
 +    /// @deprecated Neo: use [#isEyeInFluid(net.neoforged.neoforge.fluids.FluidType)] instead
-+    @Deprecated
+     @Deprecated
+-    public boolean isInFluid(ResourceKey<Fluid> fluid) {
+-        for (EntityFluidInteraction.Tracker tracker : this.fluidTrackers) {
+-            if (tracker.fluidType.is(fluid) && tracker.height > 0.0) {
+-                return true;
+-            }
+-        }
+-
+-        return false;
+-    }
+-
+-    public boolean isInFluid() {
+-        for (EntityFluidInteraction.Tracker tracker : this.fluidTrackers) {
+-            if (tracker.height > 0.0) {
+-                return true;
+-            }
+-        }
+-
+-        return false;
+-    }
+-
      public boolean isEyeInFluid(TagKey<Fluid> fluid) {
          for (EntityFluidInteraction.Tracker tracker : this.fluidTrackers) {
              if (tracker.eyesInside && tracker.fluidType.is(fluid)) {
-@@ -191,10 +_,62 @@
+@@ -227,77 +_,62 @@
          return false;
      }
  
+-    public boolean isEyeInFluid(ResourceKey<Fluid> fluid) {
 +    public boolean isEyeInFluid(net.neoforged.neoforge.fluids.FluidType fluid) {
-+        for (EntityFluidInteraction.Tracker tracker : this.fluidTrackers) {
+         for (EntityFluidInteraction.Tracker tracker : this.fluidTrackers) {
+-            if (tracker.eyesInside && tracker.fluidType.is(fluid)) {
+-                return true;
+-            }
+-        }
+-
+-        return false;
+-    }
+-
+-    public void forEnteredFluids(Consumer<Holder<Fluid>> onEnterFluid) {
+-        for (EntityFluidInteraction.Tracker fluidTracker : this.fluidTrackers) {
+-            if (!fluidTracker.wasInFluid && fluidTracker.height > 0.0) {
+-                onEnterFluid.accept(fluidTracker.fluidType);
+-            }
+-        }
+-    }
+-
+-    public List<Holder<Fluid>> getFluidsToJumpIn(double fluidJumpThreshold) {
+-        List<Holder<Fluid>> fluidsToJumpIn = new ArrayList<>();
+-
+-        for (EntityFluidInteraction.Tracker fluidTracker : this.fluidTrackers) {
+-            if (fluidTracker.height > fluidJumpThreshold) {
+-                fluidsToJumpIn.add(fluidTracker.fluidType);
+-            }
+-        }
+-
+-        return fluidsToJumpIn;
+-    }
+-
+-    public OptionalDouble getDrag() {
+-        double maxDrag = Double.POSITIVE_INFINITY;
+-
+-        for (EntityFluidInteraction.Tracker fluidTracker : this.fluidTrackers) {
+-            if (fluidTracker.height > 0.0) {
+-                float drag = fluidTracker.fluidType.value().getDrag();
+-                if (drag < maxDrag) {
+-                    maxDrag = drag;
+-                }
+-            }
+-        }
+-
+-        return maxDrag == Double.POSITIVE_INFINITY ? OptionalDouble.empty() : OptionalDouble.of(maxDrag);
+-    }
+-
+-    public float getFallDistanceMultiplier() {
+-        float fallDistanceMultiplier = 1.0F;
+-
+-        for (EntityFluidInteraction.Tracker fluidTracker : this.fluidTrackers) {
+-            float fluidFallDistanceMultiplier = fluidTracker.fluidType.value().getFallDistanceMultiplier();
+-            if (fluidTracker.touchedWhileMoving && fluidFallDistanceMultiplier == 0.0F) {
+-                return 0.0F;
+-            }
+-
+-            if (fluidTracker.height > 0.0) {
+-                fallDistanceMultiplier = Math.min(fallDistanceMultiplier, fluidFallDistanceMultiplier);
+-            }
+-        }
+-
+-        return fallDistanceMultiplier;
+-    }
+-
+-    public void visitedFluidDuringMovement(Fluid type) {
+-        EntityFluidInteraction.Tracker fluidTracker = this.getOrCreateTrackerFor(type.builtInRegistryHolder());
+-        fluidTracker.touchedWhileMoving = true;
 +            if (tracker.eyesInside && tracker.fluidType.value().getFluidType() == fluid) {
 +                return true;
 +            }
@@ -264,8 +403,8 @@
 +        } else {
 +            throw new IllegalArgumentException("Cannot look up tracker by tag for non-vanilla fluid: " + fluidTag);
 +        }
-+    }
-+
+     }
+ 
      private static class CurrentAccumulator {
          private double height;
          private Vec3 accumulatedCurrent = Vec3.ZERO;
@@ -282,3 +421,71 @@
  
          public void reset() {
              this.height = 0.0;
+@@ -310,7 +_,7 @@
+             this.currentCount++;
+         }
+ 
+-        public Vec3 getImpulse(Entity entity, double scale) {
++        public void applyTo(Entity entity, double scale) {
+             if (this.currentCount != 0 && !(this.accumulatedCurrent.lengthSqr() < 1.0E-5F)) {
+                 Vec3 impulse;
+                 if (!(entity instanceof Player)) {
+@@ -319,21 +_,22 @@
+                     impulse = this.accumulatedCurrent.scale(1.0 / this.currentCount);
+                 }
+ 
+-                return impulse.scale(scale);
+-            } else {
+-                return Vec3.ZERO;
++                Vec3 oldMovement = entity.getDeltaMovement();
++                impulse = impulse.scale(scale);
++                double min = 0.003;
++                if (Math.abs(oldMovement.x) < 0.003 && Math.abs(oldMovement.z) < 0.003 && impulse.length() < 0.0045000000000000005) {
++                    impulse = impulse.normalize().scale(0.0045000000000000005);
++                }
++
++                entity.addDeltaMovement(impulse);
+             }
+         }
+     }
+ 
+     private static class Tracker {
+         private final Holder<Fluid> fluidType;
+-        private boolean wasInFluid;
+-        private @Nullable BlockPos pos;
+         private double height;
+         private boolean eyesInside;
+-        private boolean touchedWhileMoving;
+-        private EntityFluidInteraction.@Nullable CurrentAccumulator currentAccumulator;
+ 
+         public Tracker(Holder<Fluid> fluidType) {
+             this.fluidType = fluidType;
+@@ -344,28 +_,9 @@
+                 return true;
+             }
+ 
+-            this.wasInFluid = true;
+-            this.pos = null;
+             this.height = 0.0;
+             this.eyesInside = false;
+-            this.touchedWhileMoving = false;
+-            if (this.currentAccumulator != null) {
+-                this.currentAccumulator.reset();
+-            }
+-
+             return false;
+-        }
+-
+-        public EntityFluidInteraction.CurrentAccumulator getOrCreateCurrentAccumulator() {
+-            if (this.currentAccumulator == null) {
+-                this.currentAccumulator = new EntityFluidInteraction.CurrentAccumulator();
+-            }
+-
+-            return this.currentAccumulator;
+-        }
+-
+-        public EntityFluidInteraction.@Nullable CurrentAccumulator getCurrentAccumulator() {
+-            return this.currentAccumulator;
+         }
+     }
+ }

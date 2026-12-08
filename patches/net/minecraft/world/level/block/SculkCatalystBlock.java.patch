@@ -1,12 +1,40 @@
 --- a/net/minecraft/world/level/block/SculkCatalystBlock.java
 +++ b/net/minecraft/world/level/block/SculkCatalystBlock.java
-@@ -53,8 +_,14 @@
+@@ -3,7 +_,9 @@
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.util.RandomSource;
++import net.minecraft.util.valueproviders.ConstantInt;
+ import net.minecraft.util.valueproviders.IntProvider;
++import net.minecraft.world.item.ItemStack;
+ import net.minecraft.world.level.Level;
+ import net.minecraft.world.level.block.entity.BlockEntity;
+ import net.minecraft.world.level.block.entity.BlockEntityTicker;
+@@ -17,11 +_,12 @@
+ import net.minecraft.world.level.block.state.properties.BooleanProperty;
+ import org.jspecify.annotations.Nullable;
+ 
+-public class SculkCatalystBlock extends DropExperienceEntityBlock {
++public class SculkCatalystBlock extends BaseEntityBlock {
+     public static final BooleanProperty PULSE = BlockStateProperties.BLOOM;
++    private final IntProvider xpRange = ConstantInt.of(5);
+ 
+-    public SculkCatalystBlock(IntProvider xpRange, BlockBehaviour.Properties properties) {
+-        super(xpRange, properties);
++    public SculkCatalystBlock(BlockBehaviour.Properties properties) {
++        super(properties);
+         this.registerDefaultState(this.stateDefinition.any().setValue(PULSE, false));
+     }
+ 
+@@ -45,5 +_,19 @@
      @Override
-     protected void spawnAfterBreak(BlockState state, ServerLevel level, BlockPos pos, ItemStack tool, boolean dropExperience) {
-         super.spawnAfterBreak(state, level, pos, tool, dropExperience);
--        if (dropExperience) {
--            this.tryDropExperience(level, pos, tool, this.xpRange);
--        }
+     public <T extends BlockEntity> @Nullable BlockEntityTicker<T> getTicker(Level level, BlockState blockState, BlockEntityType<T> type) {
+         return level.isClientSide() ? null : createTickerHelper(type, BlockEntityTypes.SCULK_CATALYST, SculkCatalystBlockEntity::serverTick);
++    }
++
++    @Override
++    protected void spawnAfterBreak(BlockState state, ServerLevel level, BlockPos pos, ItemStack tool, boolean dropExperience) {
++        super.spawnAfterBreak(state, level, pos, tool, dropExperience);
 +
 +    }
 +

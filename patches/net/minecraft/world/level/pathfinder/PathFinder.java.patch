@@ -1,6 +1,15 @@
 --- a/net/minecraft/world/level/pathfinder/PathFinder.java
 +++ b/net/minecraft/world/level/pathfinder/PathFinder.java
-@@ -50,18 +_,22 @@
+@@ -22,7 +_,7 @@
+     private static final float FUDGING = 1.5F;
+     private final Node[] neighbors = new Node[32];
+     private int maxVisitedNodes;
+-    public final NodeEvaluator nodeEvaluator;
++    private final NodeEvaluator nodeEvaluator;
+     private final BinaryHeap openSet = new BinaryHeap();
+     private BooleanSupplier captureDebug = () -> false;
+ 
+@@ -49,18 +_,22 @@
              return null;
          }
  
@@ -27,16 +36,19 @@
          from.g = 0.0F;
          from.h = this.getBestH(from, targets);
          from.f = from.h;
-@@ -70,7 +_,7 @@
+@@ -69,23 +_,27 @@
          boolean captureDebug = this.captureDebug.getAsBoolean();
          Set<Node> closedSet = captureDebug ? new HashSet<>() : Set.of();
          int count = 0;
--        Set<Target> reachedTargets = Sets.newHashSetWithExpectedSize(targets.size());
+-        Set<Target> reachedTargets = new HashSet<>(targets.size());
 +        List<Map.Entry<Target, BlockPos>> reachedTargets = Lists.newArrayListWithExpectedSize(targets.size()); // Paper - optimize collection
          int maxVisitedNodesAdjusted = (int)(this.maxVisitedNodes * maxVisitedNodesMultiplier);
  
          while (!this.openSet.isEmpty()) {
-@@ -81,10 +_,14 @@
+             if (++count >= maxVisitedNodesAdjusted) {
+                 break;
+             }
+-
              Node current = this.openSet.pop();
              current.closed = true;
  
@@ -52,8 +64,11 @@
 +                    // Paper end - Perf: remove streams and optimize collection
                  }
              }
++
  
-@@ -119,34 +_,41 @@
+             if (!reachedTargets.isEmpty()) {
+                 break;
+@@ -118,34 +_,41 @@
              }
          }
  

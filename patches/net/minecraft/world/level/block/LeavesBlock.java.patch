@@ -1,6 +1,13 @@
 --- a/net/minecraft/world/level/block/LeavesBlock.java
 +++ b/net/minecraft/world/level/block/LeavesBlock.java
-@@ -28,6 +_,8 @@
+@@ -1,6 +_,5 @@
+ package net.minecraft.world.level.block;
+ 
+-import java.util.Optional;
+ import java.util.OptionalInt;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Direction;
+@@ -29,16 +_,18 @@
  
  import net.neoforged.neoforge.common.IShearable;
  
@@ -9,7 +16,19 @@
  public class LeavesBlock extends Block implements SimpleWaterloggedBlock, IShearable {
      public static final int DECAY_DISTANCE = 7;
      public static final IntegerProperty DISTANCE = BlockStateProperties.DISTANCE;
-@@ -64,7 +_,21 @@
+     public static final BooleanProperty PERSISTENT = BlockStateProperties.PERSISTENT;
+     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
+-    protected final Optional<AmbientLeavesBlockSoundPlayer> ambientLeavesBlockSoundPlayer;
++    protected final AmbientLeavesBlockSoundPlayer ambientLeavesBlockSoundPlayer;
+     private static final int TICK_DELAY = 1;
+     private static volatile boolean cutoutLeaves = true;
+ 
+-    public LeavesBlock(Optional<AmbientLeavesBlockSoundPlayer> ambientLeavesBlockSoundPlayer, BlockBehaviour.Properties properties) {
++    public LeavesBlock(AmbientLeavesBlockSoundPlayer ambientLeavesBlockSoundPlayer, BlockBehaviour.Properties properties) {
+         super(properties);
+         this.ambientLeavesBlockSoundPlayer = ambientLeavesBlockSoundPlayer;
+         this.registerDefaultState(this.stateDefinition.any().setValue(DISTANCE, 7).setValue(PERSISTENT, false).setValue(WATERLOGGED, false));
+@@ -65,7 +_,21 @@
  
      @Override
      protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
@@ -31,11 +50,64 @@
              dropResources(state, level, pos);
              level.removeBlock(pos, false);
          }
-@@ -77,6 +_,7 @@
+@@ -77,10 +_,8 @@
+ 
      @Override
      protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-         level.setBlockAndUpdate(pos, updateDistance(state, level, pos));
+-        BlockState newState = updateDistance(state, level, pos);
+-        if (newState != state) {
+-            level.setBlockAndUpdate(pos, newState);
+-        }
++        level.setBlockAndUpdate(pos, updateDistance(state, level, pos));
 +        if (level.purpurConfig.leavesInstantDecay) checkDecay(state, level, pos, random); // Purpur - Instant leaves decay
      }
  
      @Override
+@@ -104,7 +_,7 @@
+         }
+ 
+         int distanceFromNeighbor = getDistanceAt(neighbourState) + 1;
+-        if (state.getValue(DISTANCE) != distanceFromNeighbor) {
++        if (distanceFromNeighbor != 1 || state.getValue(DISTANCE) != distanceFromNeighbor) {
+             ticks.scheduleTick(pos, this, 1);
+         }
+ 
+@@ -133,15 +_,14 @@
+     public static OptionalInt getOptionalDistanceAt(BlockState state) {
+         if (state.is(BlockTags.PREVENTS_NEARBY_LEAF_DECAY)) {
+             return OptionalInt.of(0);
++        } else {
++            return state.hasProperty(DISTANCE) ? OptionalInt.of(state.getValue(DISTANCE)) : OptionalInt.empty();
+         }
+-
+-        Integer distance = state.getValueOrElse(DISTANCE, null);
+-        return distance != null ? OptionalInt.of(distance) : OptionalInt.empty();
+     }
+ 
+     @Override
+     protected FluidState getFluidState(BlockState state) {
+-        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
++        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
+     }
+ 
+     @Override
+@@ -150,7 +_,7 @@
+         BlockPos below = pos.below();
+         BlockState belowState = level.getBlockState(below);
+         makeDrippingWaterParticles(level, pos, random, belowState, below);
+-        this.ambientLeavesBlockSoundPlayer.ifPresent(ambientSound -> ambientSound.playAmbientLeavesSounds(level, pos, this, random));
++        this.ambientLeavesBlockSoundPlayer.playAmbientLeavesSounds(level, pos, this, random);
+     }
+ 
+     private static void makeDrippingWaterParticles(Level level, BlockPos pos, RandomSource random, BlockState belowState, BlockPos below) {
+@@ -170,8 +_,8 @@
+ 
+     @Override
+     public BlockState getStateForPlacement(BlockPlaceContext context) {
+-        FluidState replacedFluidState = context.getClickedFluidState();
+-        BlockState state = this.defaultBlockState().setValue(PERSISTENT, true).setValue(WATERLOGGED, replacedFluidState.isSourceOfType(Fluids.WATER));
++        FluidState replacedFluidState = context.getLevel().getFluidState(context.getClickedPos());
++        BlockState state = this.defaultBlockState().setValue(PERSISTENT, true).setValue(WATERLOGGED, replacedFluidState.is(Fluids.WATER));
+         return updateDistance(state, context.getLevel(), context.getClickedPos());
+     }
+ }

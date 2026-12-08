@@ -1,932 +1,60 @@
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
-@@ -1,14 +_,20 @@
- package net.minecraft.world.level;
- 
- import com.google.common.collect.Lists;
-+import com.mohistmc.youer.YouerConfig;
-+import com.mohistmc.youer.api.event.block.SetBlockEvent;
-+import com.mohistmc.youer.feature.ban.bans.BanBlock;
- import com.mojang.serialization.Codec;
- import java.io.IOException;
- import java.util.Collection;
-+import java.util.HashMap;
- import java.util.Iterator;
- import java.util.List;
- import java.util.Locale;
-+import java.util.Map;
- import java.util.Optional;
- import java.util.UUID;
-+import java.util.concurrent.atomic.AtomicBoolean;
- import java.util.function.Consumer;
- import java.util.function.Predicate;
- import java.util.stream.Collectors;
-@@ -30,6 +_,7 @@
- import net.minecraft.resources.ResourceKey;
- import net.minecraft.server.MinecraftServer;
- import net.minecraft.server.level.FullChunkStatus;
-+import net.minecraft.server.level.ServerLevel;
- import net.minecraft.sounds.SoundEvent;
- import net.minecraft.sounds.SoundEvents;
- import net.minecraft.sounds.SoundSource;
-@@ -58,6 +_,7 @@
- import net.minecraft.world.item.crafting.RecipeAccess;
- import net.minecraft.world.level.biome.Biome;
- import net.minecraft.world.level.biome.BiomeManager;
-+import net.minecraft.world.level.block.BaseFireBlock;
- import net.minecraft.world.level.block.Block;
- import net.minecraft.world.level.block.Blocks;
- import net.minecraft.world.level.block.LevelEvent;
-@@ -70,6 +_,7 @@
- import net.minecraft.world.level.chunk.PalettedContainerFactory;
- import net.minecraft.world.level.chunk.status.ChunkStatus;
- import net.minecraft.world.level.dimension.DimensionType;
-+import net.minecraft.world.level.dimension.LevelStem;
- import net.minecraft.world.level.entity.EntityTypeTest;
- import net.minecraft.world.level.entity.LevelEntityGetter;
- import net.minecraft.world.level.gameevent.GameEvent;
-@@ -85,13 +_,25 @@
- import net.minecraft.world.level.storage.WritableLevelData;
- import net.minecraft.world.phys.AABB;
- import net.minecraft.world.phys.Vec3;
-+import net.minecraft.world.phys.shapes.VoxelShape;
- import net.minecraft.world.scores.Scoreboard;
- import org.apache.commons.lang3.mutable.MutableBoolean;
-+import org.bukkit.Bukkit;
-+import org.bukkit.Location;
-+import org.bukkit.craftbukkit.CraftServer;
-+import org.bukkit.craftbukkit.CraftWorld;
-+import org.bukkit.craftbukkit.block.CapturedBlockState;
-+import org.bukkit.craftbukkit.block.CraftBlockState;
-+import org.bukkit.craftbukkit.block.data.CraftBlockData;
-+import org.bukkit.craftbukkit.util.CraftNamespacedKey;
-+import org.bukkit.craftbukkit.util.CraftSpawnCategory;
-+import org.bukkit.entity.SpawnCategory;
-+import org.bukkit.event.block.BlockPhysicsEvent;
- import org.jspecify.annotations.Nullable;
+@@ -90,7 +_,7 @@
  
  import net.neoforged.neoforge.common.extensions.ILevelExtension;
  
 -public abstract class Level implements LevelAccessor, AutoCloseable, ILevelExtension {
-+public abstract class Level extends net.neoforged.neoforge.attachment.AttachmentHolder implements LevelAccessor, AutoCloseable, ILevelExtension, ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel, ca.spottedleaf.moonrise.patches.chunk_system.world.ChunkSystemEntityGetter { // Paper - rewrite chunk system // Paper - optimise collisions
++public abstract class Level extends net.neoforged.neoforge.attachment.AttachmentHolder implements LevelAccessor, AutoCloseable, ILevelExtension {
      public static final Codec<ResourceKey<Level>> RESOURCE_KEY_CODEC = ResourceKey.codec(Registries.DIMENSION);
      public static final ResourceKey<Level> OVERWORLD = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
      public static final ResourceKey<Level> NETHER = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("the_nether"));
-@@ -111,7 +_,7 @@
+@@ -102,15 +_,15 @@
+     public static final int MAX_BRIGHTNESS = 15;
+     public static final int MAX_ENTITY_SPAWN_Y = 20000000;
+     public static final int MIN_ENTITY_SPAWN_Y = -20000000;
+-    public static final WeightedList<ExplosionParticleInfo> DEFAULT_EXPLOSION_BLOCK_PARTICLES = WeightedList.<ExplosionParticleInfo>builder()
++    private static final WeightedList<ExplosionParticleInfo> DEFAULT_EXPLOSION_BLOCK_PARTICLES = WeightedList.<ExplosionParticleInfo>builder()
+         .add(new ExplosionParticleInfo(ParticleTypes.POOF, 0.5F, 1.0F))
+         .add(new ExplosionParticleInfo(ParticleTypes.SMOKE, 1.0F, 1.0F))
+         .build();
+-    public final List<TickingBlockEntity> blockEntityTickers = new ArrayList<>();
++    protected final List<TickingBlockEntity> blockEntityTickers = new ArrayList<>();
      protected final CollectingNeighborUpdater neighborUpdater;
-     private final List<TickingBlockEntity> pendingBlockEntityTickers = Lists.newArrayList();
+     private final List<TickingBlockEntity> pendingBlockEntityTickers = new ArrayList<>();
      private boolean tickingBlockEntities;
 -    protected final Thread thread;
-+    public final Thread thread;
-     private final boolean isDebug;
++    private final Thread thread;
      private int skyDarken;
      protected int randValue = RandomSource.createThreadLocalInstance().nextInt();
-@@ -120,11 +_,11 @@
-     public float rainLevel;
-     public float oThunderLevel;
-     public float thunderLevel;
--    protected final RandomSource random = RandomSource.create();
-+    protected final RandomSource random = new ca.spottedleaf.moonrise.common.util.ThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed()); // Paper - replace random
-     @Deprecated
-     private final RandomSource soundSeedGenerator = RandomSource.createThreadSafe();
-     private final Holder<DimensionType> dimensionTypeRegistration;
--    protected final WritableLevelData levelData;
-+    public final WritableLevelData levelData;
-     private final boolean isClientSide;
-     private final BiomeManager biomeManager;
-     private final ResourceKey<Level> dimension;
-@@ -132,6 +_,734 @@
+     protected final int addend = 1013904223;
+@@ -129,6 +_,21 @@
      private final DamageSources damageSources;
      private final PalettedContainerFactory palettedContainerFactory;
      private long subTickCount;
++    /// Neo: holds the order in which neighbor updates should be triggered
++    private static final Direction[] NEIGHBOR_UPDATE_LIST = java.util.stream.Stream.concat(Direction.Plane.HORIZONTAL.stream(), Direction.Plane.VERTICAL.stream()).toArray(Direction[]::new);
++    /// Neo: indicates whether block snapshots are currently being rolled back
 +    public boolean restoringBlockSnapshots = false;
++    /// Neo: indicates whether block snapshots are currently being captured
 +    public boolean captureBlockSnapshots = false;
++    /// Neo: holds the captured block snapshots
 +    public java.util.ArrayList<net.neoforged.neoforge.common.util.BlockSnapshot> capturedBlockSnapshots = new java.util.ArrayList<>();
-+    private final java.util.ArrayList<BlockEntity> freshBlockEntities = new java.util.ArrayList<>();
-+    private final java.util.ArrayList<BlockEntity> pendingFreshBlockEntities = new java.util.ArrayList<>();
-+
-+    // CraftBukkit start
-+    public final io.papermc.paper.antixray.ChunkPacketBlockController chunkPacketBlockController; // Paper - Anti-Xray
-+    private final CraftWorld world;
-+    public org.bukkit.generator.@Nullable ChunkGenerator generator;
-+
-+    public boolean captureBlockStates = false;
-+    public boolean captureTreeGeneration = false;
-+    public Map<BlockPos, org.bukkit.craftbukkit.block.CraftBlockState> capturedBlockStates = new java.util.LinkedHashMap<>(); // Paper
-+    public Map<BlockPos, BlockEntity> capturedBlockEntities = new java.util.LinkedHashMap<>(); // Paper - Retain block place order when capturing blockstates
-+    @Nullable
-+    public List<net.minecraft.world.entity.item.ItemEntity> captureDrops;
-+    public final it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap<SpawnCategory> ticksPerSpawnCategory = new it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap<>();
-+    // Paper start - EAR 2
-+    public int wakeupInactiveRemainingAnimals;
-+    public int wakeupInactiveRemainingFlying;
-+    public int wakeupInactiveRemainingMonsters;
-+    public int wakeupInactiveRemainingVillagers;
-+    // Paper end - EAR 2
-+    public boolean populating;
-+    public final org.spigotmc.SpigotWorldConfig spigotConfig; // Spigot
-+    // Paper start - add paper world config
-+    private final io.papermc.paper.configuration.WorldConfiguration paperConfig;
-+    public io.papermc.paper.configuration.WorldConfiguration paperConfig() {
-+        return this.paperConfig;
-+    }
-+    // Paper end - add paper world config
-+
-+    public final org.purpurmc.purpur.PurpurWorldConfig purpurConfig; // Purpur - Purpur config files
-+    public static @Nullable BlockPos lastPhysicsProblem; // Spigot
-+    public final Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.HashMap<>(); // Paper - Optimize explosions
-+    public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos; // Paper - Faster redstone torch rapid clock removal; Move from Map in BlockRedstoneTorch to here
-+
-+    // Purpur start - Add adjustable breeding cooldown to config
-+    private com.google.common.cache.Cache<BreedingCooldownPair, Object> playerBreedingCooldowns;
-+
-+    private com.google.common.cache.Cache<BreedingCooldownPair, Object> getNewBreedingCooldownCache() {
-+        return com.google.common.cache.CacheBuilder.newBuilder().expireAfterWrite(this.purpurConfig.animalBreedingCooldownSeconds, java.util.concurrent.TimeUnit.SECONDS).build();
-+    }
-+
-+    public void resetBreedingCooldowns() {
-+        this.playerBreedingCooldowns = this.getNewBreedingCooldownCache();
-+    }
-+
-+    public boolean hasBreedingCooldown(java.util.UUID player, Class<? extends net.minecraft.world.entity.animal.Animal> animalType) { // Purpur
-+        return this.playerBreedingCooldowns.getIfPresent(new BreedingCooldownPair(player, animalType)) != null;
-+    }
-+
-+    public void addBreedingCooldown(java.util.UUID player, Class<? extends net.minecraft.world.entity.animal.Animal> animalType) {
-+        this.playerBreedingCooldowns.put(new BreedingCooldownPair(player, animalType), new Object());
-+    }
-+
-+    private static final class BreedingCooldownPair {
-+        private final java.util.UUID playerUUID;
-+        private final Class<? extends net.minecraft.world.entity.animal.Animal> animalType;
-+
-+        public BreedingCooldownPair(java.util.UUID playerUUID, Class<? extends net.minecraft.world.entity.animal.Animal> animalType) {
-+            this.playerUUID = playerUUID;
-+            this.animalType = animalType;
-+        }
-+
-+        @Override
-+        public boolean equals(Object o) {
-+            if (this == o) return true;
-+            if (o == null || getClass() != o.getClass()) return false;
-+            BreedingCooldownPair that = (BreedingCooldownPair) o;
-+            return playerUUID.equals(that.playerUUID) && animalType.equals(that.animalType);
-+        }
-+
-+        @Override
-+        public int hashCode() {
-+            return java.util.Objects.hash(playerUUID, animalType);
-+        }
-+    }
-+    // Purpur end - Add adjustable breeding cooldown to config
-+
-+    public CraftWorld getWorld() {
-+        return this.world;
-+    }
-+
-+    public CraftServer getCraftServer() {
-+        return (CraftServer) org.bukkit.Bukkit.getServer();
-+    }
-+    // Paper start - Use getChunkIfLoadedImmediately
-+    @Override
-+    public boolean hasChunk(int chunkX, int chunkZ) {
-+        return this.getChunkIfLoaded(chunkX, chunkZ) != null;
-+    }
-+    // Paper end - Use getChunkIfLoadedImmediately
-+    // Paper start - per world ticks per spawn
-+    private int getTicksPerSpawn(SpawnCategory spawnCategory) {
-+        final int perWorld = this.paperConfig().entities.spawning.ticksPerSpawn.getInt(org.bukkit.craftbukkit.util.CraftSpawnCategory.toNMS(spawnCategory));
-+        if (perWorld >= 0) {
-+            return perWorld;
-+        }
-+        return this.getCraftServer().getTicksPerSpawns(spawnCategory);
-+    }
-+    // Paper end
-+
-+    public abstract ResourceKey<net.minecraft.world.level.dimension.LevelStem> getTypeKey();
-+
-+    // Paper start - rewrite chunk system
-+    private ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup entityLookup;
-+    private final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData> chunkData = ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.createWithCapacity(ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.defaultCapacity(), 0.25f);
-+
-+    @Override
-+    public final ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() {
-+        return this.entityLookup;
-+    }
-+
-+    @Override
-+    public final void moonrise$setEntityLookup(final ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup entityLookup) {
-+        if (this.entityLookup != null && !(this.entityLookup instanceof ca.spottedleaf.moonrise.patches.chunk_system.level.entity.dfl.DefaultEntityLookup)) {
-+            throw new IllegalStateException("Entity lookup already initialised");
-+        }
-+        this.entityLookup = entityLookup;
-+    }
-+
-+    @Override
-+    public <T extends Entity> List<T> getEntitiesOfClass(final Class<T> entityClass, final AABB boundingBox, final Predicate<? super T> predicate) {
-+        Profiler.get().incrementCounter("getEntities");
-+        final List<T> ret = new java.util.ArrayList<>();
-+
-+        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities(entityClass, null, boundingBox, ret, predicate);
-+
-+        return ret;
-+    }
-+
-+    @Override
-+    public final List<Entity> moonrise$getHardCollidingEntities(final Entity entity, final AABB box, final Predicate<? super Entity> predicate) {
-+        Profiler.get().incrementCounter("getEntities");
-+        final List<Entity> ret = new java.util.ArrayList<>();
-+
-+        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getHardCollidingEntities(entity, box, ret, predicate);
-+
-+        return ret;
-+    }
-+
-+    @Override
-+    public LevelChunk moonrise$getFullChunkIfLoaded(final int chunkX, final int chunkZ) {
-+        return (LevelChunk)this.getChunkSource().getChunk(chunkX, chunkZ, ChunkStatus.FULL, false);
-+    }
-+
-+    @Override
-+    public ChunkAccess moonrise$getAnyChunkIfLoaded(final int chunkX, final int chunkZ) {
-+        return this.getChunkSource().getChunk(chunkX, chunkZ, ChunkStatus.EMPTY, false);
-+    }
-+
-+    @Override
-+    public ChunkAccess moonrise$getSpecificChunkIfLoaded(final int chunkX, final int chunkZ, final ChunkStatus leastStatus) {
-+        return this.getChunkSource().getChunk(chunkX, chunkZ, leastStatus, false);
-+    }
-+
-+    @Override
-+    public void moonrise$midTickTasks() {
-+        // no-op on ClientLevel
-+    }
-+
-+    @Override
-+    public final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData moonrise$getChunkData(final long chunkKey) {
-+        return this.chunkData.get(chunkKey);
-+    }
-+
-+    @Override
-+    public final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData moonrise$getChunkData(final int chunkX, final int chunkZ) {
-+        return this.chunkData.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ));
-+    }
-+
-+    @Override
-+    public final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData moonrise$requestChunkData(final long chunkKey) {
-+        return this.chunkData.compute(chunkKey, (final long keyInMap, final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData valueInMap) -> {
-+            if (valueInMap == null) {
-+                final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData ret = new ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData();
-+                ret.increaseRef();
-+                return ret;
-+            }
-+
-+            valueInMap.increaseRef();
-+            return valueInMap;
-+        });
-+    }
-+
-+    @Override
-+    public final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData moonrise$releaseChunkData(final long chunkKey) {
-+        return this.chunkData.compute(chunkKey, (final long keyInMap, final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData chunkData) -> {
-+            return chunkData.decreaseRef() == 0 ? null : chunkData;
-+        });
-+    }
-+
-+    @Override
-+    public boolean moonrise$areChunksLoaded(final int fromX, final int fromZ, final int toX, final int toZ) {
-+        final net.minecraft.world.level.chunk.ChunkSource chunkSource = this.getChunkSource();
-+
-+        for (int currZ = fromZ; currZ <= toZ; ++currZ) {
-+            for (int currX = fromX; currX <= toX; ++currX) {
-+                if (!chunkSource.hasChunk(currX, currZ)) {
-+                    return false;
-+                }
-+            }
-+        }
-+
-+        return true;
-+    }
-+
-+    @Override
-+    public boolean hasChunksAt(final int minBlockX, final int minBlockZ, final int maxBlockX, final int maxBlockZ) {
-+        return this.moonrise$areChunksLoaded(
-+                minBlockX >> 4, minBlockZ >> 4, maxBlockX >> 4, maxBlockZ >> 4
-+        );
-+    }
-+
-+    /**
-+     * @reason Turn all getChunk(x, z, status) calls into virtual invokes, instead of interface invokes:
-+     *         1. The interface invoke is expensive
-+     *         2. The method makes other interface invokes (again, expensive)
-+     *         Instead, we just directly call getChunk(x, z, status, true) which avoids the interface invokes entirely.
-+     * @author Spottedleaf
-+     */
-+    @Override
-+    public ChunkAccess getChunk(final int x, final int z, final ChunkStatus status) {
-+        return ((Level)(Object)this).getChunk(x, z, status, true);
-+    }
-+
-+    @Override
-+    public BlockPos getHeightmapPos(Heightmap.Types types, BlockPos blockPos) {
-+        return new BlockPos(blockPos.getX(), this.getHeight(types, blockPos.getX(), blockPos.getZ()), blockPos.getZ());
-+    }
-+    // Paper end - rewrite chunk system
-+    // Paper start - optimise collisions
-+    /**
-+     * Route to faster lookup.
-+     * See {@link EntityGetter#isUnobstructed(Entity, VoxelShape)} for expected behavior
-+     * @author Spottedleaf
-+     */
-+    @Override
-+    public boolean isUnobstructed(final Entity entity) {
-+        final AABB boundingBox = entity.getBoundingBox();
-+        if (ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isEmpty(boundingBox)) {
-+            return true;
-+        }
-+
-+        final List<Entity> entities = this.getEntities(
-+                entity,
-+                boundingBox.inflate(-ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON, -ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON, -ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON),
-+                null
-+        );
-+
-+        for (int i = 0, len = entities.size(); i < len; ++i) {
-+            final Entity otherEntity = entities.get(i);
-+
-+            if (otherEntity.isSpectator() || otherEntity.isRemoved() || !otherEntity.blocksBuilding || otherEntity.isPassengerOfSameVehicle(entity)) {
-+                continue;
-+            }
-+
-+            return false;
-+        }
-+
-+        return true;
-+    }
-+
-+
-+    private static net.minecraft.world.phys.BlockHitResult miss(final ClipContext clipContext) {
-+        final Vec3 to = clipContext.getTo();
-+        final Vec3 from = clipContext.getFrom();
-+
-+        return net.minecraft.world.phys.BlockHitResult.miss(to, Direction.getApproximateNearest(from.x - to.x, from.y - to.y, from.z - to.z), BlockPos.containing(to.x, to.y, to.z));
-+    }
-+
-+    private static final FluidState AIR_FLUIDSTATE = Fluids.EMPTY.defaultFluidState();
-+
-+    private static net.minecraft.world.phys.BlockHitResult fastClip(final Vec3 from, final Vec3 to, final Level level,
-+                                                                    final ClipContext clipContext) {
-+        final double adjX = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON * (from.x - to.x);
-+        final double adjY = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON * (from.y - to.y);
-+        final double adjZ = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON * (from.z - to.z);
-+
-+        if (adjX == 0.0 && adjY == 0.0 && adjZ == 0.0) {
-+            return miss(clipContext);
-+        }
-+
-+        final double toXAdj = to.x - adjX;
-+        final double toYAdj = to.y - adjY;
-+        final double toZAdj = to.z - adjZ;
-+        final double fromXAdj = from.x + adjX;
-+        final double fromYAdj = from.y + adjY;
-+        final double fromZAdj = from.z + adjZ;
-+
-+        int currX = Mth.floor(fromXAdj);
-+        int currY = Mth.floor(fromYAdj);
-+        int currZ = Mth.floor(fromZAdj);
-+
-+        final BlockPos.MutableBlockPos currPos = new BlockPos.MutableBlockPos();
-+
-+        final double diffX = toXAdj - fromXAdj;
-+        final double diffY = toYAdj - fromYAdj;
-+        final double diffZ = toZAdj - fromZAdj;
-+
-+        final double dxDouble = Math.signum(diffX);
-+        final double dyDouble = Math.signum(diffY);
-+        final double dzDouble = Math.signum(diffZ);
-+
-+        final int dx = (int)dxDouble;
-+        final int dy = (int)dyDouble;
-+        final int dz = (int)dzDouble;
-+
-+        final double normalizedDiffX = diffX == 0.0 ? Double.MAX_VALUE : dxDouble / diffX;
-+        final double normalizedDiffY = diffY == 0.0 ? Double.MAX_VALUE : dyDouble / diffY;
-+        final double normalizedDiffZ = diffZ == 0.0 ? Double.MAX_VALUE : dzDouble / diffZ;
-+
-+        double normalizedCurrX = normalizedDiffX * (diffX > 0.0 ? (1.0 - Mth.frac(fromXAdj)) : Mth.frac(fromXAdj));
-+        double normalizedCurrY = normalizedDiffY * (diffY > 0.0 ? (1.0 - Mth.frac(fromYAdj)) : Mth.frac(fromYAdj));
-+        double normalizedCurrZ = normalizedDiffZ * (diffZ > 0.0 ? (1.0 - Mth.frac(fromZAdj)) : Mth.frac(fromZAdj));
-+
-+        net.minecraft.world.level.chunk.LevelChunkSection[] lastChunk = null;
-+        net.minecraft.world.level.chunk.PalettedContainer<net.minecraft.world.level.block.state.BlockState> lastSection = null;
-+        int lastChunkX = Integer.MIN_VALUE;
-+        int lastChunkY = Integer.MIN_VALUE;
-+        int lastChunkZ = Integer.MIN_VALUE;
-+
-+        final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection(level);
-+
-+        for (;;) {
-+            currPos.set(currX, currY, currZ);
-+
-+            final int newChunkX = currX >> 4;
-+            final int newChunkY = currY >> 4;
-+            final int newChunkZ = currZ >> 4;
-+
-+            final int chunkDiff = ((newChunkX ^ lastChunkX) | (newChunkZ ^ lastChunkZ));
-+            final int chunkYDiff = newChunkY ^ lastChunkY;
-+
-+            if ((chunkDiff | chunkYDiff) != 0) {
-+                if (chunkDiff != 0) {
-+                    lastChunk = level.getChunk(newChunkX, newChunkZ).getSections();
-+                }
-+                final int sectionY = newChunkY - minSection;
-+                lastSection = sectionY >= 0 && sectionY < lastChunk.length ? lastChunk[sectionY].getStates() : null;
-+
-+                lastChunkX = newChunkX;
-+                lastChunkY = newChunkY;
-+                lastChunkZ = newChunkZ;
-+            }
-+
-+            final BlockState blockState;
-+            if (lastSection != null && !(blockState = lastSection.get((currX & 15) | ((currZ & 15) << 4) | ((currY & 15) << (4+4)))).isAir()) {
-+                final VoxelShape blockCollision = clipContext.getBlockShape(blockState, level, currPos);
-+
-+                final net.minecraft.world.phys.BlockHitResult blockHit = blockCollision.isEmpty() ? null : level.clipWithInteractionOverride(from, to, currPos, blockCollision, blockState);
-+
-+                final VoxelShape fluidCollision;
-+                final FluidState fluidState;
-+                if (clipContext.fluid != ClipContext.Fluid.NONE && (fluidState = blockState.getFluidState()) != AIR_FLUIDSTATE) {
-+                    fluidCollision = clipContext.getFluidShape(fluidState, level, currPos);
-+
-+                    final net.minecraft.world.phys.BlockHitResult fluidHit = fluidCollision.clip(from, to, currPos);
-+
-+                    if (fluidHit != null) {
-+                        if (blockHit == null) {
-+                            return fluidHit;
-+                        }
-+
-+                        return from.distanceToSqr(blockHit.getLocation()) <= from.distanceToSqr(fluidHit.getLocation()) ? blockHit : fluidHit;
-+                    }
-+                }
-+
-+                if (blockHit != null) {
-+                    return blockHit;
-+                }
-+            } // else: usually fall here
-+
-+            if (normalizedCurrX > 1.0 && normalizedCurrY > 1.0 && normalizedCurrZ > 1.0) {
-+                return miss(clipContext);
-+            }
-+
-+            // inc the smallest normalized coordinate
-+
-+            if (normalizedCurrX < normalizedCurrY) {
-+                if (normalizedCurrX < normalizedCurrZ) {
-+                    currX += dx;
-+                    normalizedCurrX += normalizedDiffX;
-+                } else {
-+                    // x < y && x >= z <--> z < y && z <= x
-+                    currZ += dz;
-+                    normalizedCurrZ += normalizedDiffZ;
-+                }
-+            } else if (normalizedCurrY < normalizedCurrZ) {
-+                // y <= x && y < z
-+                currY += dy;
-+                normalizedCurrY += normalizedDiffY;
-+            } else {
-+                // y <= x && z <= y <--> z <= y && z <= x
-+                currZ += dz;
-+                normalizedCurrZ += normalizedDiffZ;
-+            }
-+        }
-+    }
-+
-+    /**
-+     * @reason Route to optimized call
-+     * @author Spottedleaf
-+     */
-+    @Override
-+    public net.minecraft.world.phys.BlockHitResult clip(final ClipContext clipContext) {
-+        // can only do this in this class, as not everything that implements BlockGetter can retrieve chunks
-+        return fastClip(clipContext.getFrom(), clipContext.getTo(), (Level)(Object)this, clipContext);
-+    }
-+
-+    /**
-+     * @reason Route to faster logic
-+     * @author Spottedleaf
-+     */
-+    @Override
-+    public boolean collidesWithSuffocatingBlock(final Entity entity, final AABB box) {
-+        return ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getCollisionsForBlocksOrWorldBorder((Level)(Object)this, entity, box, null, null,
-+                ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_ONLY,
-+                (final BlockState state, final BlockPos pos) -> {
-+                    return state.isSuffocating((Level)(Object)Level.this, pos);
-+                }
-+        );
-+    }
-+
-+    private static VoxelShape inflateAABBToVoxel(final AABB aabb, final double x, final double y, final double z) {
-+        return net.minecraft.world.phys.shapes.Shapes.create(
-+                aabb.minX - x,
-+                aabb.minY - y,
-+                aabb.minZ - z,
-+
-+                aabb.maxX + x,
-+                aabb.maxY + y,
-+                aabb.maxZ + z
-+        );
-+    }
-+
-+    /**
-+     * @reason Use optimised OR operator join strategy, avoid streams
-+     * @author Spottedleaf
-+     */
-+    @Override
-+    public java.util.Optional<net.minecraft.world.phys.Vec3> findFreePosition(final Entity entity, final VoxelShape boundsShape, final Vec3 fromPosition,
-+                                                                              final double rangeX, final double rangeY, final double rangeZ) {
-+        if (boundsShape.isEmpty()) {
-+            return java.util.Optional.empty();
-+        }
-+
-+        final double expandByX = rangeX * 0.5;
-+        final double expandByY = rangeY * 0.5;
-+        final double expandByZ = rangeZ * 0.5;
-+
-+        // note: it is useless to look at shapes outside of range / 2.0
-+        final AABB collectionVolume = boundsShape.bounds().inflate(expandByX, expandByY, expandByZ);
-+
-+        final List<AABB> aabbs = new java.util.ArrayList<>();
-+        final List<VoxelShape> voxels = new java.util.ArrayList<>();
-+
-+        ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getCollisionsForBlocksOrWorldBorder(
-+                (Level)(Object)this, entity, collectionVolume, voxels, aabbs,
-+                ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_BORDER,
-+                null
-+        );
-+
-+        final WorldBorder worldBorder = this.getWorldBorder();
-+        if (worldBorder != null) {
-+            aabbs.removeIf((final AABB aabb) -> {
-+                return !worldBorder.isWithinBounds(aabb);
-+            });
-+            voxels.removeIf((final VoxelShape shape) -> {
-+                return !worldBorder.isWithinBounds(shape.bounds());
-+            });
-+        }
-+
-+        // push voxels into aabbs
-+        for (int i = 0, len = voxels.size(); i < len; ++i) {
-+            aabbs.addAll(voxels.get(i).toAabbs());
-+        }
-+
-+        // expand AABBs
-+        final VoxelShape first = aabbs.isEmpty() ? net.minecraft.world.phys.shapes.Shapes.empty() : inflateAABBToVoxel(aabbs.get(0), expandByX, expandByY, expandByZ);
-+        final VoxelShape[] rest = new VoxelShape[Math.max(0, aabbs.size() - 1)];
-+
-+        for (int i = 1, len = aabbs.size(); i < len; ++i) {
-+            rest[i - 1] = inflateAABBToVoxel(aabbs.get(i), expandByX, expandByY, expandByZ);
-+        }
-+
-+        // use optimized implementation of ORing the shapes together
-+        final VoxelShape joined = net.minecraft.world.phys.shapes.Shapes.or(first, rest);
-+
-+        // find free space
-+        // can use unoptimized join here (instead of join()), as closestPointTo uses toAabbs()
-+        final VoxelShape freeSpace = net.minecraft.world.phys.shapes.Shapes.joinUnoptimized(boundsShape, joined, net.minecraft.world.phys.shapes.BooleanOp.ONLY_FIRST);
-+
-+        return freeSpace.closestPointTo(fromPosition);
-+    }
-+
-+    /**
-+     * @reason Route to faster logic
-+     * @author Spottedleaf
-+     */
-+    @Override
-+    public java.util.Optional<net.minecraft.core.BlockPos> findSupportingBlock(final Entity entity, final AABB aabb) {
-+        final int minSection = ca.spottedleaf.moonrise.common.util.WorldUtil.getMinSection((Level)(Object)this);
-+
-+        final int minBlockX = Mth.floor(aabb.minX - ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON) - 1;
-+        final int maxBlockX = Mth.floor(aabb.maxX + ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON) + 1;
-+
-+        final int minBlockY = Math.max((minSection << 4) - 1, Mth.floor(aabb.minY - ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON) - 1);
-+        final int maxBlockY = Math.min((ca.spottedleaf.moonrise.common.util.WorldUtil.getMaxSection((Level)(Object)this) << 4) + 16, Mth.floor(aabb.maxY + ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON) + 1);
-+
-+        final int minBlockZ = Mth.floor(aabb.minZ - ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON) - 1;
-+        final int maxBlockZ = Mth.floor(aabb.maxZ + ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON) + 1;
-+
-+        final BlockPos.MutableBlockPos mutablePos = new BlockPos.MutableBlockPos();
-+        final ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.LazyEntityCollisionContext collisionShape = new ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.LazyEntityCollisionContext(entity);
-+        BlockPos selected = null;
-+        double selectedDistance = Double.MAX_VALUE;
-+        final Vec3 entityPos = entity.position();
-+
-+        // special cases:
-+        if (minBlockY > maxBlockY) {
-+            // no point in checking
-+            return java.util.Optional.empty();
-+        }
-+
-+        final int minChunkX = minBlockX >> 4;
-+        final int maxChunkX = maxBlockX >> 4;
-+
-+        final int minChunkY = minBlockY >> 4;
-+        final int maxChunkY = maxBlockY >> 4;
-+
-+        final int minChunkZ = minBlockZ >> 4;
-+        final int maxChunkZ = maxBlockZ >> 4;
-+
-+        final net.minecraft.world.level.chunk.ChunkSource chunkSource = this.getChunkSource();
-+
-+        for (int currChunkZ = minChunkZ; currChunkZ <= maxChunkZ; ++currChunkZ) {
-+            for (int currChunkX = minChunkX; currChunkX <= maxChunkX; ++currChunkX) {
-+                final ChunkAccess chunk = chunkSource.getChunk(currChunkX, currChunkZ, ChunkStatus.FULL, false);
-+
-+                if (chunk == null) {
-+                    continue;
-+                }
-+
-+                final net.minecraft.world.level.chunk.LevelChunkSection[] sections = chunk.getSections();
-+
-+                // bound y
-+                for (int currChunkY = minChunkY; currChunkY <= maxChunkY; ++currChunkY) {
-+                    final int sectionIdx = currChunkY - minSection;
-+                    if (sectionIdx < 0 || sectionIdx >= sections.length) {
-+                        continue;
-+                    }
-+                    final net.minecraft.world.level.chunk.LevelChunkSection section = sections[sectionIdx];
-+                    if (section.hasOnlyAir()) {
-+                        // empty
-+                        continue;
-+                    }
-+
-+                    final boolean hasSpecial = ((ca.spottedleaf.moonrise.patches.block_counting.BlockCountingChunkSection)section).moonrise$hasSpecialCollidingBlocks();
-+                    final int sectionAdjust = !hasSpecial ? 1 : 0;
-+
-+                    final net.minecraft.world.level.chunk.PalettedContainer<net.minecraft.world.level.block.state.BlockState> blocks = section.getStates();
-+
-+                    final int minXIterate = currChunkX == minChunkX ? (minBlockX & 15) + sectionAdjust : 0;
-+                    final int maxXIterate = currChunkX == maxChunkX ? (maxBlockX & 15) - sectionAdjust : 15;
-+                    final int minZIterate = currChunkZ == minChunkZ ? (minBlockZ & 15) + sectionAdjust : 0;
-+                    final int maxZIterate = currChunkZ == maxChunkZ ? (maxBlockZ & 15) - sectionAdjust : 15;
-+                    final int minYIterate = currChunkY == minChunkY ? (minBlockY & 15) + sectionAdjust : 0;
-+                    final int maxYIterate = currChunkY == maxChunkY ? (maxBlockY & 15) - sectionAdjust : 15;
-+
-+                    for (int currY = minYIterate; currY <= maxYIterate; ++currY) {
-+                        final int blockY = currY | (currChunkY << 4);
-+                        mutablePos.setY(blockY);
-+                        for (int currZ = minZIterate; currZ <= maxZIterate; ++currZ) {
-+                            final int blockZ = currZ | (currChunkZ << 4);
-+                            mutablePos.setZ(blockZ);
-+                            for (int currX = minXIterate; currX <= maxXIterate; ++currX) {
-+                                final int localBlockIndex = (currX) | (currZ << 4) | ((currY) << 8);
-+                                final int blockX = currX | (currChunkX << 4);
-+                                mutablePos.setX(blockX);
-+
-+                                final int edgeCount = hasSpecial ? ((blockX == minBlockX || blockX == maxBlockX) ? 1 : 0) +
-+                                                                   ((blockY == minBlockY || blockY == maxBlockY) ? 1 : 0) +
-+                                                                   ((blockZ == minBlockZ || blockZ == maxBlockZ) ? 1 : 0) : 0;
-+                                if (edgeCount == 3) {
-+                                    continue;
-+                                }
-+
-+                                final double distance = mutablePos.distToCenterSqr(entityPos);
-+                                if (distance > selectedDistance || (distance == selectedDistance && selected.compareTo(mutablePos) >= 0)) {
-+                                    continue;
-+                                }
-+
-+                                final BlockState blockData = blocks.get(localBlockIndex);
-+
-+                                if (((ca.spottedleaf.moonrise.patches.collisions.block.CollisionBlockState)blockData).moonrise$emptyContextCollisionShape()) {
-+                                    continue;
-+                                }
-+
-+                                VoxelShape blockCollision = ((ca.spottedleaf.moonrise.patches.collisions.block.CollisionBlockState)blockData).moonrise$getConstantContextCollisionShape();
-+
-+                                if (edgeCount == 0 || ((edgeCount != 1 || blockData.hasLargeCollisionShape()) && (edgeCount != 2 || blockData.getBlock() == Blocks.MOVING_PISTON))) {
-+                                    if (blockCollision == null) {
-+                                        blockCollision = blockData.getCollisionShape((Level)(Object)this, mutablePos, collisionShape);
-+
-+                                        if (blockCollision.isEmpty()) {
-+                                            continue;
-+                                        }
-+                                    }
-+
-+                                    // avoid VoxelShape#move by shifting the entity collision shape instead
-+                                    final AABB shiftedAABB = aabb.move(-(double)blockX, -(double)blockY, -(double)blockZ);
-+
-+                                    final AABB singleAABB = ((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)blockCollision).moonrise$getSingleAABBRepresentation();
-+                                    if (singleAABB != null) {
-+                                        if (!ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.voxelShapeIntersect(singleAABB, shiftedAABB)) {
-+                                            continue;
-+                                        }
-+
-+                                        selected = mutablePos.immutable();
-+                                        selectedDistance = distance;
-+                                        continue;
-+                                    }
-+
-+                                    if (!ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.voxelShapeIntersectNoEmpty(blockCollision, shiftedAABB)) {
-+                                        continue;
-+                                    }
-+
-+                                    selected = mutablePos.immutable();
-+                                    selectedDistance = distance;
-+                                    continue;
-+                                }
-+                            }
-+                        }
-+                    }
-+                }
-+            }
-+        }
-+
-+        return java.util.Optional.ofNullable(selected);
-+    }
-+    // Paper end - optimise collisions
-+    // Paper start - getblock optimisations - cache world height/sections
-+    private final int minY;
-+    private final int height;
-+    private final int maxY;
-+    private final int minSectionY;
-+    private final int maxSectionY;
-+    private final int sectionsCount;
-+
-+    @Override
-+    public int getMinY() {
-+        return this.minY;
-+    }
-+
-+    @Override
-+    public int getHeight() {
-+        return this.height;
-+    }
-+
-+    @Override
-+    public int getMaxY() {
-+        return this.maxY;
-+    }
-+
-+    @Override
-+    public int getSectionsCount() {
-+        return this.sectionsCount;
-+    }
-+
-+    @Override
-+    public int getMinSectionY() {
-+        return this.minSectionY;
-+    }
-+
-+    @Override
-+    public int getMaxSectionY() {
-+        return this.maxSectionY;
-+    }
-+
-+    @Override
-+    public boolean isInsideBuildHeight(final int blockY) {
-+        return blockY >= this.minY && blockY <= this.maxY;
-+    }
-+
-+    @Override
-+    public boolean isOutsideBuildHeight(final BlockPos pos) {
-+        return this.isOutsideBuildHeight(pos.getY());
-+    }
-+
-+    @Override
-+    public boolean isOutsideBuildHeight(final int blockY) {
-+        return blockY < this.minY || blockY > this.maxY;
-+    }
-+
-+    @Override
-+    public int getSectionIndex(final int blockY) {
-+        return (blockY >> 4) - this.minSectionY;
-+    }
-+
-+    @Override
-+    public int getSectionIndexFromSectionY(final int sectionY) {
-+        return sectionY - this.minSectionY;
-+    }
-+
-+    @Override
-+    public int getSectionYFromSectionIndex(final int sectionIdx) {
-+        return sectionIdx + this.minSectionY;
-+    }
-+    // Paper end - getblock optimisations - cache world height/sections
-+    // Paper start - optimise random ticking
-+    @Override
-+    public abstract Holder<Biome> getUncachedNoiseBiome(final int x, final int y, final int z);
-+
-+    /**
-+     * @reason Make getChunk and getUncachedNoiseBiome virtual calls instead of interface calls
-+     *         by implementing the superclass method in this class.
-+     * @author Spottedleaf
-+     */
-+    @Override
-+    public Holder<Biome> getNoiseBiome(final int x, final int y, final int z) {
-+        final ChunkAccess chunk = this.getChunk(x >> 2, z >> 2, ChunkStatus.BIOMES, false);
-+
-+        return chunk != null ? chunk.getNoiseBiome(x, y, z) : this.getUncachedNoiseBiome(x, y, z);
-+    }
-+    // Paper end - optimise random ticking
++    /// Neo: holds all BEs which were added and haven't had [BlockEntity#onLoad()] called yet
++    private final List<BlockEntity> freshBlockEntities = new java.util.ArrayList<>();
++    /// Neo: holds all BEs which were added during BE ticking and haven't had [BlockEntity#onLoad()] called yet
++    private final List<BlockEntity> pendingFreshBlockEntities = new java.util.ArrayList<>();
++    /// @deprecated Neo: non-functional
++    @Deprecated(forRemoval = true, since = "26.3")
++    private double maxEntityRadius = 2.0D;
  
      protected Level(
          WritableLevelData levelData,
-@@ -142,7 +_,37 @@
-         boolean isDebug,
-         long biomeZoomSeed,
-         int maxChainedNeighborUpdates
-+        , String bukkitName, // Paper
-+        org.bukkit.generator.@Nullable ChunkGenerator generator, // Paper
-+        org.bukkit.generator.@Nullable BiomeProvider biomeProvider, // Paper
-+        org.bukkit.World.Environment environment, // Paper
-+        java.util.function.Function<org.spigotmc.SpigotWorldConfig, // Spigot - create per world config
-+        io.papermc.paper.configuration.WorldConfiguration> paperWorldConfigCreator, // Paper - create paper world config
-+        java.util.concurrent.Executor executor // Paper - Anti-Xray
-     ) {
-+        // Paper start - getblock optimisations - cache world height/sections
-+        final DimensionType dimType = dimensionTypeRegistration.value();
-+        this.minY = dimType.minY();
-+        this.height = dimType.height();
-+        this.maxY = this.minY + this.height - 1;
-+        this.minSectionY = this.minY >> 4;
-+        this.maxSectionY = this.maxY >> 4;
-+        this.sectionsCount = this.maxSectionY - this.minSectionY + 1;
-+        // Paper end - getblock optimisations - cache world height/sections
-+        final org.bukkit.NamespacedKey worldKey = CraftNamespacedKey.fromMinecraft(dimension.identifier()); // Paper
-+        this.spigotConfig = new org.spigotmc.SpigotWorldConfig(bukkitName, worldKey); // Spigot
-+        this.paperConfig = paperWorldConfigCreator.apply(this.spigotConfig); // Paper - create paper world config
-+        this.purpurConfig = new org.purpurmc.purpur.PurpurWorldConfig(bukkitName, environment, worldKey); // Purpur - Purpur config files
-+        this.playerBreedingCooldowns = this.getNewBreedingCooldownCache(); // Purpur - Add adjustable breeding cooldown to config
-+        this.generator = generator;
-+        this.world = new CraftWorld((ServerLevel) this, worldKey, biomeProvider, environment);
-+
-+        for (SpawnCategory spawnCategory : SpawnCategory.values()) {
-+            if (org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(spawnCategory)) {
-+                this.ticksPerSpawnCategory.put(spawnCategory, this.getTicksPerSpawn(spawnCategory));
-+            }
-+        }
-+        // CraftBukkit end
-         this.levelData = levelData;
-         this.dimensionTypeRegistration = dimensionTypeRegistration;
-         this.dimension = dimension;
-@@ -154,12 +_,54 @@
-         this.registryAccess = registryAccess;
-         this.palettedContainerFactory = PalettedContainerFactory.create(registryAccess);
-         this.damageSources = new DamageSources(registryAccess);
-+        this.entityLookup = new ca.spottedleaf.moonrise.patches.chunk_system.level.entity.dfl.DefaultEntityLookup(this); // Paper - rewrite chunk system
-+        this.chunkPacketBlockController = this.paperConfig().anticheat.antiXray.enabled ? new io.papermc.paper.antixray.ChunkPacketBlockControllerAntiXray(this, executor) : io.papermc.paper.antixray.ChunkPacketBlockController.NO_OPERATION_INSTANCE; // Paper - Anti-Xray
+@@ -164,7 +_,14 @@
      }
  
-     public int getNextEntityId() {
-         return 0;
-     }
- 
-+    // Paper start - Cancel hit for vanished players
-+    // ret true if no collision
-+    public final boolean checkEntityCollision(BlockState state, Entity source, net.minecraft.world.phys.shapes.CollisionContext context,
-+                                              BlockPos pos, boolean checkCanSee) {
-+        // Copied from CollisionGetter#isUnobstructed(BlockState, BlockPos, CollisionContext) & EntityGetter#isUnobstructed(Entity, VoxelShape)
-+        net.minecraft.world.phys.shapes.VoxelShape shape = state.getCollisionShape(this, pos, context);
-+        if (shape.isEmpty()) {
-+            return true;
-+        }
-+
-+        shape = shape.move((double) pos.getX(), (double) pos.getY(), (double) pos.getZ());
-+        if (shape.isEmpty()) {
-+            return true;
-+        }
-+
-+        List<Entity> entities = this.getEntities(null, shape.bounds());
-+        for (int i = 0, len = entities.size(); i < len; ++i) {
-+            Entity entity = entities.get(i);
-+
-+            if (checkCanSee && source instanceof net.minecraft.server.level.ServerPlayer && entity instanceof net.minecraft.server.level.ServerPlayer
-+                    && !((net.minecraft.server.level.ServerPlayer) source).getBukkitEntity().canSee(((net.minecraft.server.level.ServerPlayer) entity).getBukkitEntity())) {
-+                continue;
-+            }
-+
-+            // !entity.isRemoved() && entity.blocksBuilding && (source == null || !entity.isPassengerOfSameVehicle(source))
-+            // elide the last check since vanilla calls with source = null
-+            // only we care about the source for the canSee check
-+            if (entity.isRemoved() || !entity.blocksBuilding) {
-+                continue;
-+            }
-+
-+            if (net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(shape, net.minecraft.world.phys.shapes.Shapes.create(entity.getBoundingBox()), net.minecraft.world.phys.shapes.BooleanOp.AND)) {
-+                return false;
-+            }
-+        }
-+
-+        return true;
-+    }
-+    // Paper end - Cancel hit for vanished players
-+
-     @Override
-     public boolean isClientSide() {
-         return this.isClientSide;
-@@ -170,8 +_,15 @@
-         return null;
-     }
- 
+     public boolean isInWorldBounds(BlockPos pos) {
+-        return this.isInsideBuildHeight(pos) && isInWorldBoundsHorizontal(pos);
 +    // Paper start
 +    public net.minecraft.world.phys.BlockHitResult.Type clipDirect(Vec3 start, Vec3 end, net.minecraft.world.phys.shapes.CollisionContext context) {
 +        // To be patched over
@@ -934,13 +62,11 @@
 +    }
 +    // Paper end
 +
-     public boolean isInWorldBounds(BlockPos pos) {
--        return this.isInsideBuildHeight(pos) && isInWorldBoundsHorizontal(pos);
 +        return pos.isInsideBuildHeightAndWorldBoundsHorizontal(this); // Paper - Perf: Optimize isInWorldBounds
      }
  
      public boolean isInValidBounds(BlockPos pos) {
-@@ -201,8 +_,72 @@
+@@ -194,8 +_,72 @@
      }
  
      public LevelChunk getChunk(int chunkX, int chunkZ) {
@@ -1015,46 +141,7 @@
  
      @Override
      public @Nullable ChunkAccess getChunk(int chunkX, int chunkZ, ChunkStatus status, boolean loadOrGenerate) {
-@@ -216,6 +_,38 @@
- 
-     @Override
-     public boolean setBlock(BlockPos pos, BlockState blockState, @Block.UpdateFlags int updateFlags, int updateLimit) {
-+        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel)this, pos, "Updating block asynchronously"); // SparklyPaper - parallel world ticking (additional concurrency issues logs)
-+        if (BanBlock.check(blockState)) {
-+            blockState = Blocks.AIR.defaultBlockState();
-+        }
-+        {
-+            if (YouerConfig.custom_disabled_spawner && blockState.getBlock() == Blocks.SPAWNER) {
-+                blockState = Blocks.AIR.defaultBlockState();
-+            }
-+            if (SetBlockEvent.getHandlerList().getRegisteredListeners().length > 0 && this.getWorld() != null) {
-+                SetBlockEvent event = new SetBlockEvent(new Location(this.getWorld(), pos.getX(), pos.getY(), pos.getZ()));
-+                Bukkit.getPluginManager().callEvent(event);
-+                if (event.isCancelled()) {
-+                    return false;
-+                }
-+            }
-+        }
-+        // CraftBukkit start - tree generation
-+        if (this.captureTreeGeneration) {
-+            // Paper start - Protect Bedrock and End Portal/Frames from being destroyed
-+            BlockState type = getBlockState(pos);
-+            if (!type.isDestroyable()) return false;
-+            // Paper end - Protect Bedrock and End Portal/Frames from being destroyed
-+            CraftBlockState blockstate = this.capturedBlockStates.get(pos);
-+            if (blockstate == null) {
-+                blockstate = org.bukkit.craftbukkit.block.CapturedBlockState.getTreeBlockState(this, pos, updateFlags);
-+                this.capturedBlockStates.put(pos.immutable(), blockstate);
-+            }
-+            blockstate.setBlock(blockState);
-+            blockstate.setFlags(updateFlags);
-+            return true;
-+        }
-+        // CraftBukkit end
-         if (!this.isInValidBounds(pos)) {
-             return false;
-         }
-@@ -226,11 +_,58 @@
+@@ -215,11 +_,33 @@
  
          LevelChunk chunk = this.getChunkAt(pos);
          Block block = blockState.getBlock();
@@ -1066,43 +153,17 @@
 +            this.capturedBlockSnapshots.add(blockSnapshot);
 +        }
 +
-+        // CraftBukkit start - capture blockstates
-+        boolean captured = false;
-+        if (this.captureBlockStates) {
-+            final CraftBlockState snapshot;
-+            if (!this.capturedBlockStates.containsKey(pos)) {
-+                snapshot = (CraftBlockState) org.bukkit.craftbukkit.block.CraftBlock.at(this, pos).getState(); // Paper - use CB getState to get a suitable snapshot
-+                this.capturedBlockStates.put(pos.immutable(), snapshot);
-+                captured = true;
-+            } else {
-+                snapshot = this.capturedBlockStates.get(pos);
-+            }
-+            snapshot.setFlags(updateFlags); // Paper - always set the flag of the most recent call to mitigate issues with multiple update at the same pos with different flags
-+        }
-+        // CraftBukkit end - capture blockstates
-+
          BlockState oldState = chunk.setBlockState(pos, blockState, updateFlags);
-+        this.chunkPacketBlockController.onBlockChange(this, pos, blockState, oldState, updateFlags, updateLimit); // Paper - Anti-Xray
          if (oldState == null) {
-+            if (blockSnapshot != null) this.capturedBlockSnapshots.remove(blockSnapshot);
-+            // CraftBukkit start - remove blockstate if failed (or the same)
-+            if (this.captureBlockStates && captured) {
-+                this.capturedBlockStates.remove(pos);
++            if (blockSnapshot != null) {
++                this.capturedBlockSnapshots.remove(blockSnapshot);
 +            }
-+            // CraftBukkit end
              return false;
          }
--
-+        BlockState newState = this.getBlockState(pos);
-+
-+        if (blockSnapshot == null && !this.captureBlockStates) { // Don't notify clients or update physics while capturing blockstates
-+            // Spigot start
-+            try {
-+                this.markAndNotifyBlock(pos, chunk, oldState, blockState, updateFlags, updateLimit);
-+            } catch (StackOverflowError ex) {
-+                lastPhysicsProblem = pos.immutable();
-+            }
-+            // Spigot end
+ 
++        // Neo: Don't notify clients or update physics while capturing blockstates
++        if (blockSnapshot == null) {
++            this.markAndNotifyBlock(pos, chunk, oldState, blockState, updateFlags, updateLimit);
 +        }
 +
 +        return true;
@@ -1114,137 +175,19 @@
          BlockState newState = this.getBlockState(pos);
          if (newState == blockState) {
              if (oldState != newState) {
-@@ -253,15 +_,67 @@
-             if ((updateFlags & 16) == 0 && updateLimit > 0) {
-                 int neighbourUpdateFlags = updateFlags & -34;
-                 oldState.updateIndirectNeighbourShapes(this, pos, neighbourUpdateFlags, updateLimit - 1);
--                blockState.updateNeighbourShapes(this, pos, neighbourUpdateFlags, updateLimit - 1);
--                blockState.updateIndirectNeighbourShapes(this, pos, neighbourUpdateFlags, updateLimit - 1);
-+                boolean cancelledUpdates = false; // Paper - Fix block place logic
-+                if (this instanceof ServerLevel serverLevel) {
-+                    if (((ServerLevel)this).hasPhysicsEvent) { // Paper - BlockPhysicsEvent
-+                        org.bukkit.event.block.BlockPhysicsEvent event = new org.bukkit.event.block.BlockPhysicsEvent(org.bukkit.craftbukkit.block.CraftBlock.at(this, pos), blockState.asBlockData());
-+                        cancelledUpdates = !event.callEvent(); // Paper - Fix block place logic
-+                    }
-+                    // CraftBukkit end
-+                }
-+                // CraftBukkit end
-+                if (!cancelledUpdates) { // Paper - Fix block place logic
-+                    blockState.updateNeighbourShapes(this, pos, neighbourUpdateFlags, updateLimit - 1);
-+                    blockState.updateIndirectNeighbourShapes(this, pos, neighbourUpdateFlags, updateLimit - 1);
-+                } // Paper - Fix block place logic
+@@ -247,9 +_,9 @@
              }
  
              this.updatePOIOnBlockStateChange(pos, oldState, newState);
--        }
--
--        return true;
--    }
 +            // Neo: notify the block that its state changed
 +            blockState.onBlockStateChange(this, pos, oldState);
-+        }
-+    }
-+
-+    // CraftBukkit start - Split off from above in order to directly send client and physic updates
-+    public void notifyAndUpdatePhysics(BlockPos pos, LevelChunk chunk, BlockState oldState, BlockState blockState, BlockState newState, @Block.UpdateFlags int updateFlags, int updateLimit) {
-+        if (newState == blockState) {
-+            if (oldState != newState) {
-+                this.setBlocksDirty(pos, oldState, newState);
-+            }
-+
-+            if ((updateFlags & Block.UPDATE_CLIENTS) != 0 && (!this.isClientSide() || (updateFlags & Block.UPDATE_INVISIBLE) == 0) && (this.isClientSide() || chunk == null || (chunk.getFullStatus() != null && chunk.getFullStatus().isOrAfter(FullChunkStatus.FULL)))) { // allow chunk to be null here as chunk.isReady() is false when we send our notification during block placement // Paper - rewrite chunk system - change from ticking to full
-+                this.sendBlockUpdated(pos, oldState, blockState, updateFlags);
-+            }
-+
-+            if ((updateFlags & Block.UPDATE_NEIGHBORS) != 0) {
-+                this.updateNeighborsAt(pos, oldState.getBlock());
-+                if (!this.isClientSide() && blockState.hasAnalogOutputSignal()) {
-+                    this.updateNeighbourForOutputSignal(pos, blockState.getBlock());
-+                }
-+            }
-+
-+            if ((updateFlags & Block.UPDATE_KNOWN_SHAPE) == 0 && updateLimit > 0) {
-+                int neighbourUpdateFlags = updateFlags & ~(Block.UPDATE_SUPPRESS_DROPS | Block.UPDATE_NEIGHBORS);
-+
-+                // CraftBukkit start
-+                oldState.updateIndirectNeighbourShapes(this, pos, neighbourUpdateFlags, updateLimit - 1); // Don't call an event for the old block to limit event spam
-+                boolean cancelledUpdates = false; // Paper - Fix block place logic
-+                if (((ServerLevel)this).hasPhysicsEvent) { // Paper - BlockPhysicsEvent
-+                    org.bukkit.event.block.BlockPhysicsEvent event = new org.bukkit.event.block.BlockPhysicsEvent(org.bukkit.craftbukkit.block.CraftBlock.at(this, pos), blockState.asBlockData());
-+                    cancelledUpdates = !event.callEvent(); // Paper - Fix block place logic
-+                }
-+                // CraftBukkit end
-+                if (!cancelledUpdates) { // Paper - Fix block place logic
-+                    blockState.updateNeighbourShapes(this, pos, neighbourUpdateFlags, updateLimit - 1);
-+                    blockState.updateIndirectNeighbourShapes(this, pos, neighbourUpdateFlags, updateLimit - 1);
-+                } // Paper - Fix block place logic
-+            }
-+
-+            if ((updateFlags & Block.UPDATE_SKIP_POI) == 0) // Paper - temporary flag
-+                this.updatePOIOnBlockStateChange(pos, oldState, newState);
-+        }
-+    }
-+    // CraftBukkit end
+         }
+-
+-        return true;
+     }
  
      public void updatePOIOnBlockStateChange(BlockPos pos, BlockState oldState, BlockState newState) {
-     }
-@@ -279,13 +_,34 @@
-             return false;
-         }
- 
--        blockState.getBlock().spawnDestroyParticles(this, pos, blockState);
-+        FluidState fluidState = this.getFluidState(pos);
-+        // Paper start - BlockDestroyEvent; while the above removeBlock method looks very similar
-+        // they are NOT used with same intent and the above should not fire this event. The above method is more of a BlockSetToAirEvent,
-+        // it doesn't imply destruction of a block that plays a sound effect / drops an item.
-+        boolean playEffect = true;
-+        BlockState effectType = blockState;
-+        int xp = blockState.getBlock().getExpDrop(blockState, (ServerLevel) this, pos, ItemStack.EMPTY, true);
-+        if (com.destroystokyo.paper.event.block.BlockDestroyEvent.getHandlerList().getRegisteredListeners().length > 0) {
-+            com.destroystokyo.paper.event.block.BlockDestroyEvent event = new com.destroystokyo.paper.event.block.BlockDestroyEvent(org.bukkit.craftbukkit.block.CraftBlock.at(this, pos), fluidState.createLegacyBlock().asBlockData(), effectType.asBlockData(), xp, dropResources);
-+            if (!event.callEvent()) {
-+                return false;
-+            }
-+            effectType = ((CraftBlockData) event.getEffectBlock()).getState();
-+            playEffect = event.playEffect();
-+            dropResources = event.willDrop();
-+            xp = event.getExpToDrop();
-+        }
-+        // Paper end - BlockDestroyEvent
-+        if (playEffect && !(blockState.getBlock() instanceof BaseFireBlock)) { // Paper - BlockDestroyEvent
-+            this.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(effectType)); // Paper - BlockDestroyEvent
-+        }
-+
-         if (dropResources) {
-             BlockEntity blockEntity = blockState.hasBlockEntity() ? this.getBlockEntity(pos) : null;
--            Block.dropResources(blockState, this, pos, blockEntity, breaker, ItemStack.EMPTY);
-+            Block.dropResources(blockState, this, pos, blockEntity, breaker, ItemStack.EMPTY, false); // Paper - Properly handle xp dropping
-+            blockState.getBlock().popExperience((ServerLevel) this, pos, xp, breaker); // Paper - Properly handle xp dropping; custom amount
-         }
- 
--        FluidState fluidState = this.getFluidState(pos);
-         boolean destroyed = this.setBlock(pos, fluidState.createLegacyBlock(), 3, updateLimit);
-         if (destroyed) {
-             this.gameEvent(GameEvent.BLOCK_DESTROY, pos, GameEvent.Context.of(breaker, blockState));
-@@ -297,12 +_,25 @@
-     public void addDestroyBlockEffect(BlockPos pos, BlockState blockState) {
-     }
- 
-+    private AtomicBoolean callEvent = new AtomicBoolean(false);
-+
-+    public void callEvent(boolean call) {
-+        callEvent.set(call);
-+    }
-+    public BlockState youer$defaultBlockState;
-+    public boolean setBlockAndUpdate(BlockPos pos, BlockState blockState) {
-+        youer$defaultBlockState = blockState;
-+        if (callEvent.getAndSet(false)) return false;
-+        return this.setBlock(pos, blockState, 3);
-+    }
-+
-     public abstract void sendBlockUpdated(BlockPos pos, BlockState old, BlockState current, @Block.UpdateFlags int updateFlags);
- 
-     public void setBlocksDirty(BlockPos pos, BlockState oldState, BlockState newState) {
+@@ -292,6 +_,7 @@
      }
  
      public void updateNeighborsAt(BlockPos pos, Block sourceBlock, @Nullable Orientation orientation) {
@@ -1252,10 +195,11 @@
      }
  
      public void updateNeighborsAtExceptFromFacing(BlockPos pos, Block blockObject, Direction skipDirection, @Nullable Orientation orientation) {
-@@ -344,11 +_,19 @@
+@@ -337,7 +_,15 @@
+             return Blocks.VOID_AIR.defaultBlockState();
+         }
  
-     @Override
-     public BlockState getBlockState(BlockPos pos) {
+-        LevelChunk chunk = this.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
 +        // CraftBukkit start - tree generation
 +        if (this.captureTreeGeneration) {
 +            CraftBlockState previous = this.capturedBlockStates.get(pos); // Paper
@@ -1264,20 +208,11 @@
 +            }
 +        }
 +        // CraftBukkit end
-         if (!this.isInValidBounds(pos)) {
-             return Blocks.VOID_AIR.defaultBlockState();
-         }
- 
--        LevelChunk chunk = this.getChunk(SectionPos.blockToSectionCoord(pos.getX()), SectionPos.blockToSectionCoord(pos.getZ()));
 +        ChunkAccess chunk = this.getChunk(pos.getX() >> 4, pos.getZ() >> 4, ChunkStatus.FULL, true); // Paper - manually inline to reduce hops and avoid unnecessary null check to reduce total byte code size, this should never return null and if it does we will see it the next line but the real stack trace will matter in the chunk engine
          return chunk.getBlockState(pos);
      }
  
-@@ -452,9 +_,19 @@
-     }
- 
-     public void addBlockEntityTicker(TickingBlockEntity ticker) {
-+        if (!this.paperConfig().unsupportedSettings.ticking.blockEntities) return; // Paper - option to disable ticking
+@@ -452,8 +_,33 @@
          (this.tickingBlockEntities ? this.pendingBlockEntityTickers : this.blockEntityTickers).add(ticker);
      }
  
@@ -1291,113 +226,63 @@
 +    }
 +
      public void tickBlockEntities() {
++        // Neo: transfer new BEs added during the last tick while ticking BEs
++        if (!this.pendingFreshBlockEntities.isEmpty()) {
++            this.freshBlockEntities.addAll(this.pendingFreshBlockEntities);
++            this.pendingFreshBlockEntities.clear();
++        }
          this.tickingBlockEntities = true;
-         if (!this.pendingBlockEntityTickers.isEmpty()) {
-@@ -462,31 +_,62 @@
-             this.pendingBlockEntityTickers.clear();
-         }
- 
--        Iterator<TickingBlockEntity> iterator = this.blockEntityTickers.iterator();
-+        // Paper - Fix MC-117075 use removeAll - remove iterator in favour of indexed for loop, ensuring compile error if something uses iter incorrectly
-         boolean tickBlockEntities = this.tickRateManager().runsNormally();
- 
--        while (iterator.hasNext()) {
--            TickingBlockEntity ticker = iterator.next();
-+        int tickedEntities = 0; // Paper - rewrite chunk system
-+        // Paper start - Fix MC-117075 use removeAll
-+        final it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<@Nullable TickingBlockEntity> toRemove = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
-+        toRemove.add(null);
-+        for (int tickerIndex = 0; tickerIndex < this.blockEntityTickers.size(); tickerIndex++) {
-+            final TickingBlockEntity ticker = this.blockEntityTickers.get(tickerIndex);
-+            // Paper end - Fix MC-117075 use removeAll
-             if (ticker.isRemoved()) {
--                iterator.remove();
-+                toRemove.add(ticker); // Paper - Fix MC-117075 use removeAll
-             } else if (tickBlockEntities && this.shouldTickBlocksAt(ticker.getPos())) {
-                 ticker.tick();
-+                // Paper start - rewrite chunk system
-+                if ((++tickedEntities & 7) == 0) {
-+                    ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)(Level)(Object)this).moonrise$midTickTasks();
++        // Neo: call onLoad() on newly added BEs
++        if (!this.freshBlockEntities.isEmpty()) {
++            this.freshBlockEntities.forEach(blockEntity -> {
++                // Only call onLoad() on BEs which have been fully added to the level, prevents crashes with BEs that
++                // were discarded due to incompatibility with the BlockState at their position
++                if (!blockEntity.isRemoved() && blockEntity.hasLevel()) {
++                    blockEntity.onLoad();
 +                }
-+                // Paper end - rewrite chunk system
-             }
-         }
- 
-+        this.blockEntityTickers.removeAll(toRemove); // Paper - Fix MC-117075 use removeAll
-         this.tickingBlockEntities = false;
-     }
++            });
++            this.freshBlockEntities.clear();
++        }
+         if (!this.pendingBlockEntityTickers.isEmpty()) {
+             this.blockEntityTickers.addAll(this.pendingBlockEntityTickers);
+             this.pendingBlockEntityTickers.clear();
+@@ -476,12 +_,20 @@
  
      public <T extends Entity> void guardEntityTick(Consumer<T> tick, T entity) {
          try {
 +            net.neoforged.neoforge.server.timings.TimeTracker.ENTITY_UPDATE.trackStart(entity);
              tick.accept(entity);
          } catch (Throwable t) {
--            CrashReport report = CrashReport.forThrowable(t, "Ticking entity");
--            CrashReportCategory category = report.addCategory("Entity being ticked");
--            entity.fillCrashReportCategory(category);
--            throw new ReportedException(report);
--        }
--    }
-+            // Paper start - Prevent block entity and entity crashes
-+            final String msg = String.format("Entity threw exception at %s:%s,%s,%s", io.papermc.paper.util.MCUtil.getLevelName(entity.level()), entity.getX(), entity.getY(), entity.getZ());
-+            MinecraftServer.LOGGER.error(msg, t);
-+            getCraftServer().getPluginManager().callEvent(new com.destroystokyo.paper.event.server.ServerExceptionEvent(new com.destroystokyo.paper.exception.ServerInternalException(msg, t))); // Paper - ServerExceptionEvent
-+            entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
-+            // Paper end - Prevent block entity and entity crashes
-+        }
-+        this.moonrise$midTickTasks(); // Paper - rewrite chunk system
-+    }
-+
-+    // Paper start - Option to prevent armor stands from doing entity lookups
-+    @Override
-+    public boolean noCollision(@Nullable Entity entity, AABB box) {
-+        if (entity instanceof net.minecraft.world.entity.decoration.ArmorStand && !entity.level().paperConfig().entities.armorStands.doCollisionEntityLookups)
-+            return false;
-+        // Paper start - optimise collisions
-+        final int flags = entity != null ? (ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_BORDER | ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_ONLY) : ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_FLAG_CHECK_ONLY;
-+        if (ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getCollisionsForBlocksOrWorldBorder((Level)(Object)this, entity, box, null, null, flags, null)) {
-+            return false;
-+        }
-+
-+        return !ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.getEntityHardCollisions((Level)(Object)this, entity, box, null, flags, null);
-+        // Paper end - optimise collisions
-+    }
-+    // Paper end - Option to prevent armor stands from doing entity lookups
+             CrashReport report = CrashReport.forThrowable(t, "Ticking entity");
+             CrashReportCategory category = report.addCategory("Entity being ticked");
+             entity.fillCrashReportCategory(category);
++            if (net.neoforged.neoforge.common.config.NeoForgeSyncedConfig.INSTANCE.removeErroringEntities.get()) {
++                com.mojang.logging.LogUtils.getLogger().error("{}", report.getFriendlyReport(net.minecraft.ReportType.CRASH));
++                entity.discard();
++                return;
++            }
+             throw new ReportedException(report);
++        } finally {
++            net.neoforged.neoforge.server.timings.TimeTracker.ENTITY_UPDATE.trackEnd(entity);
+         }
+     }
  
-     public boolean shouldTickDeath(Entity entity) {
-         return true;
-@@ -610,10 +_,16 @@
- 
-     @Override
-     public @Nullable BlockEntity getBlockEntity(BlockPos pos) {
+@@ -608,7 +_,13 @@
+         if (!this.isInValidBounds(pos)) {
+             return null;
+         } else {
+-            return !this.isClientSide() && Thread.currentThread() != this.thread
 +        // Paper start - Perf: Optimize capturedTileEntities lookup
 +        net.minecraft.world.level.block.entity.BlockEntity blockEntity;
 +        if (!this.capturedBlockEntities.isEmpty() && (blockEntity = this.capturedBlockEntities.get(pos)) != null) {
 +            return blockEntity;
 +        }
 +        // Paper end - Perf: Optimize capturedTileEntities lookup
-         if (!this.isInValidBounds(pos)) {
-             return null;
-         } else {
--            return !this.isClientSide() && Thread.currentThread() != this.thread
 +            return !this.isClientSide() && !ca.spottedleaf.moonrise.common.util.TickThread.isTickThread() // Paper - rewrite chunk system
                  ? null
                  : this.getChunkAt(pos).getBlockEntity(pos, LevelChunk.EntityCreationType.IMMEDIATE);
          }
-@@ -622,6 +_,12 @@
-     public void setBlockEntity(BlockEntity blockEntity) {
-         BlockPos pos = blockEntity.getBlockPos();
-         if (this.isInValidBounds(pos)) {
-+            // CraftBukkit start
-+            if (this.captureBlockStates) {
-+                this.capturedBlockEntities.put(pos.immutable(), blockEntity);
-+                return;
-+            }
-+            // CraftBukkit end
-             this.getChunkAt(pos).addAndRegisterBlockEntity(blockEntity);
-         }
-     }
-@@ -630,6 +_,8 @@
+@@ -625,6 +_,8 @@
          if (this.isInValidBounds(pos)) {
              this.getChunkAt(pos).removeBlockEntity(pos);
          }
@@ -1406,166 +291,44 @@
      }
  
      public boolean isLoaded(BlockPos pos) {
-@@ -688,58 +_,118 @@
-     @Override
-     public List<Entity> getEntities(@Nullable Entity except, AABB bb, Predicate<? super Entity> selector) {
-         Profiler.get().incrementCounter("getEntities");
--        List<Entity> output = Lists.newArrayList();
--        this.getEntities().get(bb, entity -> {
--            if (entity != except && selector.test(entity)) {
--                output.add(entity);
--            }
--        });
--
+@@ -690,8 +_,9 @@
+             }
+         });
+ 
 -        for (EnderDragonPart dragonPart : this.dragonParts()) {
 -            if (dragonPart != except && dragonPart.parentMob != except && selector.test(dragonPart) && bb.intersects(dragonPart.getBoundingBox())) {
--                output.add(dragonPart);
--            }
--        }
--
--        return output;
-+        // Paper start - rewrite chunk system
-+        final List<Entity> ret = new java.util.ArrayList<>();
-+
-+        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities(except, bb, ret, selector);
-+
-+        ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, except, bb, selector, ret);
-+
-+        return ret;
-+        // Paper end - rewrite chunk system
-     }
++        // Neo: widen generic to support non-dragon multipart entities
++        for (net.neoforged.neoforge.entity.PartEntity<?> dragonPart : this.dragonParts()) {
++            if (dragonPart != except && dragonPart.getParent() != except && selector.test(dragonPart) && bb.intersects(dragonPart.getBoundingBox())) {
+                 output.add(dragonPart);
+             }
+         }
+@@ -720,6 +_,7 @@
+                 }
+             }
  
-     @Override
--    public <T extends Entity> List<T> getEntities(EntityTypeTest<Entity, T> type, AABB bb, Predicate<? super T> selector) {
-+    public <T extends Entity> List<T> getEntities(final EntityTypeTest<Entity, T> type, final AABB bb, final Predicate<? super T> selector) {
-         List<T> output = Lists.newArrayList();
-         this.getEntities(type, bb, selector, output);
-         return output;
-     }
++            if (false) // Neo: disable dragon-specific handling, part entities are handled below
+             if (e instanceof EnderDragon enderDragon) {
+                 for (EnderDragonPart subEntity : enderDragon.getSubEntities()) {
+                     T castSubPart = type.tryCast(subEntity);
+@@ -734,6 +_,16 @@
  
--    public <T extends Entity> void getEntities(EntityTypeTest<Entity, T> type, AABB bb, Predicate<? super T> selector, List<? super T> output) {
-+    public <T extends Entity> void getEntities(
-+            final EntityTypeTest<Entity, T> type, final AABB bb, final Predicate<? super T> selector, final List<? super T> output
-+    ) {
-         this.getEntities(type, bb, selector, output, Integer.MAX_VALUE);
-     }
- 
--    public <T extends Entity> void getEntities(EntityTypeTest<Entity, T> type, AABB bb, Predicate<? super T> selector, List<? super T> output, int maxResults) {
-+    // Paper start - rewrite chunk system
-+    public <T extends Entity> void getEntities(final EntityTypeTest<Entity, T> entityTypeTest,
-+                                               final AABB boundingBox, final Predicate<? super T> predicate,
-+                                               final List<? super T> into, final int maxCount) {
-         Profiler.get().incrementCounter("getEntities");
--        this.getEntities().get(type, bb, e -> {
--            if (selector.test(e)) {
--                output.add(e);
--                if (output.size() >= maxResults) {
--                    return Continuation.ABORT;
--                }
--            }
--
--            if (e instanceof EnderDragon enderDragon) {
--                for (EnderDragonPart subEntity : enderDragon.getSubEntities()) {
--                    T castSubPart = type.tryCast(subEntity);
--                    if (castSubPart != null && selector.test(castSubPart)) {
--                        output.add(castSubPart);
--                        if (output.size() >= maxResults) {
--                            return Continuation.ABORT;
--                        }
--                    }
--                }
--            }
--
--            return Continuation.CONTINUE;
--        });
--    }
-+
-+        if (entityTypeTest instanceof net.minecraft.world.entity.EntityType<T> byType) {
-+            if (maxCount != Integer.MAX_VALUE) {
-+                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities(byType, boundingBox, into, predicate, maxCount);
-+                ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, entityTypeTest, boundingBox, predicate, into, maxCount);
-+                return;
-+            } else {
-+                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities(byType, boundingBox, into, predicate);
-+                ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, entityTypeTest, boundingBox, predicate, into, maxCount);
-+                return;
-+            }
-+        }
-+
-+        if (entityTypeTest == null) {
-+            if (maxCount != Integer.MAX_VALUE) {
-+                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities((Entity)null, boundingBox, (List)into, (Predicate)predicate, maxCount);
-+                ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, entityTypeTest, boundingBox, predicate, into, maxCount);
-+                return;
-+            } else {
-+                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities((Entity)null, boundingBox, (List)into, (Predicate)predicate);
-+                ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, entityTypeTest, boundingBox, predicate, into, maxCount);
-+                return;
-+            }
-+        }
-+
-+        final Class<? extends Entity> base = entityTypeTest.getBaseClass();
-+
-+        final Predicate<? super T> modifiedPredicate;
-+        if (predicate == null) {
-+            modifiedPredicate = (final T obj) -> {
-+                return entityTypeTest.tryCast(obj) != null;
-+            };
-+        } else {
-+            modifiedPredicate = (final Entity obj) -> {
-+                final T casted = entityTypeTest.tryCast(obj);
-+                if (casted == null) {
-+                    return false;
+             return Continuation.CONTINUE;
+         });
++        // Neo: handle part entities
++        for (net.neoforged.neoforge.entity.PartEntity<?> p : this.dragonParts()) {
++            T t = type.tryCast(p);
++            if (t != null && t.getBoundingBox().intersects(bb) && selector.test(t)) {
++                output.add(t);
++                if (output.size() >= maxResults) {
++                    break;
 +                }
-+
-+                return predicate.test(casted);
-+            };
-+        }
-+
-+        if (base == null || base == Entity.class) {
-+            if (maxCount != Integer.MAX_VALUE) {
-+                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities((Entity)null, boundingBox, (List)into, (Predicate)modifiedPredicate, maxCount);
-+                ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, entityTypeTest, boundingBox, predicate, into, maxCount);
-+                return;
-+            } else {
-+                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities((Entity)null, boundingBox, (List)into, (Predicate)modifiedPredicate);
-+                ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, entityTypeTest, boundingBox, predicate, into, maxCount);
-+                return;
-+            }
-+        } else {
-+            if (maxCount != Integer.MAX_VALUE) {
-+                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities(base, null, boundingBox, (List)into, (Predicate)modifiedPredicate, maxCount);
-+                ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, entityTypeTest, boundingBox, predicate, into, maxCount);
-+                return;
-+            } else {
-+                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities(base, null, boundingBox, (List)into, (Predicate)modifiedPredicate);
-+                ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, entityTypeTest, boundingBox, predicate, into, maxCount);
-+                return;
 +            }
 +        }
-+    }
-+
-+    public org.bukkit.entity.Entity[] getChunkEntities(int chunkX, int chunkZ) {
-+        ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices slices = ((ServerLevel)this).moonrise$getEntityLookup().getChunk(chunkX, chunkZ);
-+        if (slices == null) {
-+            return new org.bukkit.entity.Entity[0];
-+        }
-+
-+        List<org.bukkit.entity.Entity> ret = new java.util.ArrayList<>();
-+        for (Entity entity : slices.getAllEntities()) {
-+            org.bukkit.entity.Entity bukkit = entity.getBukkitEntity();
-+            if (bukkit != null && bukkit.isValid()) {
-+                ret.add(bukkit);
-+            }
-+        }
-+
-+        return ret.toArray(new org.bukkit.entity.Entity[0]);
-+    }
-+    // Paper end - rewrite chunk system
+     }
  
      public <T extends Entity> boolean hasEntities(EntityTypeTest<Entity, T> type, AABB bb, Predicate<? super T> selector) {
-         Profiler.get().incrementCounter("hasEntities");
-@@ -750,6 +_,7 @@
+@@ -745,6 +_,7 @@
                  return Continuation.ABORT;
              }
  
@@ -1573,7 +336,7 @@
              if (e instanceof EnderDragon enderDragon) {
                  for (EnderDragonPart subEntity : enderDragon.getSubEntities()) {
                      T castSubPart = type.tryCast(subEntity);
-@@ -762,6 +_,14 @@
+@@ -757,6 +_,14 @@
  
              return Continuation.CONTINUE;
          });
@@ -1588,7 +351,7 @@
          return hasEntities.isTrue();
      }
  
-@@ -783,7 +_,8 @@
+@@ -778,7 +_,8 @@
          return this.getPlayerByUUID(uuid);
      }
  
@@ -1598,12 +361,9 @@
  
      public void blockEntityChanged(BlockPos pos) {
          if (this.hasChunkAt(pos)) {
-@@ -915,17 +_,23 @@
- 
+@@ -911,16 +_,20 @@
      public abstract Scoreboard getScoreboard();
  
-+    private static final Direction[] NEIGHBOR_UPDATE_LIST = java.util.stream.Stream.concat(Direction.Plane.HORIZONTAL.stream(), Direction.Plane.VERTICAL.stream()).toArray(Direction[]::new);
-+
      public void updateNeighbourForOutputSignal(BlockPos pos, Block changedBlock) {
 -        for (Direction direction : Direction.Plane.HORIZONTAL) {
 +        // Neo: send update to vertical directions as well, after horizontal ones
@@ -1624,29 +384,42 @@
                          this.neighborChanged(state, relativePos, changedBlock, null, false);
                      }
                  }
-@@ -990,6 +_,18 @@
-         return this.biomeManager;
+@@ -980,7 +_,7 @@
+         return false;
      }
  
-+    private double maxEntityRadius = 2.0D;
-+    @Override
-+    public double getMaxEntityRadius() {
-+        return maxEntityRadius;
-+    }
-+    @Override
-+    public double increaseMaxEntityRadius(double value) {
-+        if (value > maxEntityRadius)
-+            maxEntityRadius = value;
-+        return maxEntityRadius;
-+    }
-+
-     public final boolean isDebug() {
-         return this.isDebug;
-     }
-@@ -1022,12 +_,24 @@
+-    public abstract LevelEntityGetter<Entity> getEntities();
++    protected abstract LevelEntityGetter<Entity> getEntities();
+ 
+     @Override
+     public long nextSubTickCount() {
+@@ -1008,12 +_,41 @@
          return this.palettedContainerFactory;
      }
  
++    /// @deprecated Neo: non-functional
++    @Override
++    @Deprecated(forRemoval = true, since = "26.3")
++    public double getMaxEntityRadius() {
++        return this.maxEntityRadius;
++    }
++
++    /// @deprecated Neo: non-functional
++    @Override
++    @Deprecated(forRemoval = true, since = "26.3")
++    public double increaseMaxEntityRadius(double value) {
++        if (value > this.maxEntityRadius) {
++            this.maxEntityRadius = value;
++        }
++        return this.maxEntityRadius;
++    }
++
+     public enum ExplosionInteraction implements StringRepresentable {
+         NONE("none"),
+         BLOCK("block"),
+         MOB("mob"),
+         TNT("tnt"),
+-        TRIGGER("trigger");
 +    // Paper start - optimize redstone (Alternate Current)
 +    public alternate.current.wire.WireHandler getWireHandler() {
 +        // This method is overridden in ServerLevel.
@@ -1658,35 +431,8 @@
 +    }
 +    // Paper end - optimize redstone (Alternate Current)
 +
-     public enum ExplosionInteraction implements StringRepresentable {
-         NONE("none"),
-         BLOCK("block"),
-         MOB("mob"),
-         TNT("tnt"),
--        TRIGGER("trigger");
 +        TRIGGER("trigger"),
 +        STANDARD("standard"); // CraftBukkit - Add STANDARD which will always use Explosion.Effect.DESTROY
  
          public static final Codec<Level.ExplosionInteraction> CODEC = StringRepresentable.fromEnum(Level.ExplosionInteraction::values);
          private final String id;
-@@ -1041,4 +_,20 @@
-             return this.id;
-         }
-     }
-+
-+    // Paper start - allow patching this logic
-+    public int getEntityCount() {
-+        return this.moonrise$getEntityLookup().getEntityCount(); // Paper - rewrite chunk system
-+    }
-+    // Paper end - allow patching this logic
-+
-+    // Purpur start - Add allow water in end world option
-+    public boolean isNether() {
-+        return getWorld().getEnvironment() == org.bukkit.World.Environment.NETHER;
-+    }
-+
-+    public boolean isTheEnd() {
-+        return getWorld().getEnvironment() == org.bukkit.World.Environment.THE_END;
-+    }
-+    // Purpur end - Add allow water in end world option
- }

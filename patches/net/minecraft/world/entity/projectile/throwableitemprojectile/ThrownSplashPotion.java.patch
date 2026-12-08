@@ -1,19 +1,22 @@
 --- a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownSplashPotion.java
 +++ b/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownSplashPotion.java
-@@ -19,6 +_,12 @@
+@@ -17,6 +_,9 @@
+ import net.minecraft.world.item.alchemy.PotionContents;
+ import net.minecraft.world.level.Level;
  import net.minecraft.world.phys.AABB;
- import net.minecraft.world.phys.HitResult;
- 
-+// CraftBukkit start
 +import java.util.HashMap;
 +import java.util.Map;
 +import org.bukkit.craftbukkit.entity.CraftLivingEntity;
-+// CraftBukkit end
-+
+ import net.minecraft.world.phys.HitResult;
+ 
  public class ThrownSplashPotion extends AbstractThrownPotion {
-     public ThrownSplashPotion(EntityType<? extends ThrownSplashPotion> type, Level level) {
-         super(type, level);
-@@ -38,7 +_,7 @@
+@@ -33,17 +_,18 @@
+     }
+ 
+     @Override
+-    public Item getDefaultItem() {
++    protected Item getDefaultItem() {
+         return Items.SPLASH_POTION;
      }
  
      @Override
@@ -22,21 +25,17 @@
          PotionContents contents = potionItem.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
          float durationScale = potionItem.getOrDefault(DataComponents.POTION_DURATION_SCALE, 1.0F);
          Iterable<MobEffectInstance> mobEffects = contents.getAllEffects();
-@@ -46,6 +_,8 @@
+         AABB potionAabb = this.getBoundingBox().move(hitResult.getLocation().subtract(this.position()));
          AABB effectAabb = potionAabb.inflate(4.0, 2.0, 4.0);
++        Map<org.bukkit.entity.LivingEntity, Double> affected = new HashMap<>(); // CraftBukkit
          List<LivingEntity> entities = this.level().getEntitiesOfClass(LivingEntity.class, effectAabb);
          float margin = ProjectileUtil.computeMargin(this);
-+        Map<org.bukkit.entity.LivingEntity, Double> affected = new HashMap<>(); // CraftBukkit
-+
          if (!entities.isEmpty()) {
-             Entity effectSource = this.getEffectSource();
- 
-@@ -53,8 +_,25 @@
+@@ -53,7 +_,25 @@
                  if (entity.isAffectedByPotions()) {
                      double dist = potionAabb.distanceToSqr(entity.getBoundingBox().inflate(margin));
                      if (dist < 16.0) {
 -                        double scale = 1.0 - Math.sqrt(dist) / 4.0;
--
 +                        double scale = 1.0 - Math.sqrt(dist) / 4.0; // Paper - diff on change, used when calling the splash event for water splash potions
 +                        // CraftBukkit start
 +                        affected.put(entity.getBukkitLivingEntity(), scale);
@@ -56,26 +55,29 @@
 +                {
 +                    {
 +                        // CraftBukkit end
+ 
                          for (MobEffectInstance effectInstance : mobEffects) {
                              Holder<MobEffect> effect = effectInstance.getEffect();
-                             if (effect.value().isInstantaneous()) {
-@@ -62,10 +_,10 @@
+@@ -61,16 +_,18 @@
+                                 effect.value().applyInstantaneousEffect(level, this, this.getOwner(), entity, effectInstance.getAmplifier(), scale);
                              } else {
                                  int duration = effectInstance.mapDuration(d -> (int)(scale * d * durationScale + 0.5));
++                                    entity.addEffect(newEffect, effectSource, org.bukkit.event.entity.EntityPotionEffectEvent.Cause.POTION_SPLASH); // CraftBukkit
                                  MobEffectInstance newEffect = new MobEffectInstance(
--                                    effect, duration, effectInstance.getAmplifier(), effectInstance.isAmbient(), effectInstance.isVisible()
-+                                        effect, duration, effectInstance.getAmplifier(), effectInstance.isAmbient(), effectInstance.isVisible()
+                                     effect, duration, effectInstance.getAmplifier(), effectInstance.isAmbient(), effectInstance.isVisible()
                                  );
                                  if (!newEffect.endsWithin(20)) {
--                                    entity.addEffect(newEffect, effectSource);
-+                                    entity.addEffect(newEffect, effectSource, org.bukkit.event.entity.EntityPotionEffectEvent.Cause.POTION_SPLASH); // CraftBukkit
-                                 }
-                             }
-                         }
-@@ -73,5 +_,6 @@
+                                     entity.addEffect(newEffect, effectSource);
+-                                }
+-                            }
+-                        }
+-                    }
                  }
++            }
++        }
++        return !event.isCancelled(); // Paper - Fix potions splash events
++    }
++}
              }
          }
-+        return !event.isCancelled(); // Paper - Fix potions splash events
      }
- }

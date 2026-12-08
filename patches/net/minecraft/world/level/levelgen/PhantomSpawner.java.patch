@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/levelgen/PhantomSpawner.java
 +++ b/net/minecraft/world/level/levelgen/PhantomSpawner.java
-@@ -25,21 +_,39 @@
+@@ -24,36 +_,66 @@
      public void tick(ServerLevel level, boolean spawnEnemies) {
          if (spawnEnemies) {
              if (level.getGameRules().get(GameRules.SPAWN_PHANTOMS)) {
@@ -39,14 +39,17 @@
 -                                    if (difficulty.isHarderThan(random.nextFloat() * 3.0F)) {
 +                                    if (isAllow || difficulty.isHarderThan(random.nextFloat() * (float) level.purpurConfig.phantomSpawnLocalDifficultyChance)) { // Purpur - Add phantom spawning options
                                          ServerStatsCounter stats = player.getStats();
-                                         int value = Mth.clamp(stats.getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_REST)), 1, Integer.MAX_VALUE);
+-                                        int value = Math.clamp(stats.getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_REST)), 1, Integer.MAX_VALUE);
++                                        int value = Mth.clamp(stats.getValue(Stats.CUSTOM.get(Stats.TIME_SINCE_REST)), 1, Integer.MAX_VALUE);
                                          int dayLength = 24000;
 -                                        if (random.nextInt(value) >= 72000) {
 +                                        if (isAllow || random.nextInt(value) >= level.paperConfig().entities.behavior.playerInsomniaStartTicks) { // Paper - Ability to control player's insomnia and phantoms
                                              BlockPos spawnPos = playerPos.above(20 + random.nextInt(15))
                                                  .east(-10 + random.nextInt(21))
                                                  .south(-10 + random.nextInt(21));
-@@ -47,14 +_,24 @@
++                                                .east(-10 + random.nextInt(21))
++                                                .south(-10 + random.nextInt(21));
+                                             BlockState blockState = level.getBlockState(spawnPos);
                                              FluidState fluidState = level.getFluidState(spawnPos);
                                              if (NaturalSpawner.isValidEmptySpawnBlock(level, spawnPos, blockState, fluidState, EntityTypes.PHANTOM)) {
                                                  SpawnGroupData groupData = null;

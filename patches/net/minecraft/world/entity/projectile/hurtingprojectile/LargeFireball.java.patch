@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/projectile/hurtingprojectile/LargeFireball.java
 +++ b/net/minecraft/world/entity/projectile/hurtingprojectile/LargeFireball.java
-@@ -14,6 +_,8 @@
+@@ -14,31 +_,44 @@
  import net.minecraft.world.phys.EntityHitResult;
  import net.minecraft.world.phys.HitResult;
  import net.minecraft.world.phys.Vec3;
@@ -9,7 +9,7 @@
  
  public class LargeFireball extends Fireball {
      private static final byte DEFAULT_EXPLOSION_POWER = 1;
-@@ -21,20 +_,30 @@
+-    public int explosionPower = 1;
  
      public LargeFireball(EntityType<? extends LargeFireball> type, Level level) {
          super(type, level);
@@ -26,8 +26,7 @@
      protected void onHit(HitResult hitResult) {
          super.onHit(hitResult);
          if (this.level() instanceof ServerLevel serverLevel) {
--            boolean grief = serverLevel.getGameRules().get(GameRules.MOB_GRIEFING);
--            this.level().explode(this, this.getX(), this.getY(), this.getZ(), this.explosionPower, grief, Level.ExplosionInteraction.MOB);
+-            this.explode(serverLevel);
 -            this.discard();
 +            // TODO 1.19.3: The creation of Level.ExplosionInteraction means this code path will fire EntityMobGriefingEvent twice. Should we try and fix it? -SS
 +            boolean grief = net.neoforged.neoforge.event.EventHooks.canEntityGrief(serverLevel, this.getOwner());
@@ -43,7 +42,14 @@
          }
      }
  
-@@ -59,6 +_,7 @@
+     private void explode(ServerLevel serverLevel) {
+-        boolean grief = serverLevel.getGameRules().get(GameRules.MOB_GRIEFING);
++        // TODO 1.19.3: The creation of Level.ExplosionInteraction means this code path will fire EntityMobGriefingEvent twice. Should we try and fix it? -SS
++        boolean grief = net.neoforged.neoforge.event.EventHooks.canEntityGrief(serverLevel, this.getOwner());
+         this.level().explode(this, this.getX(), this.getY(), this.getZ(), this.explosionPower, grief, Level.ExplosionInteraction.MOB);
+     }
+ 
+@@ -72,6 +_,7 @@
      @Override
      protected void readAdditionalSaveData(ValueInput input) {
          super.readAdditionalSaveData(input);

@@ -19,7 +19,7 @@
  import java.util.function.BooleanSupplier;
  import joptsimple.OptionParser;
  import joptsimple.OptionSet;
-@@ -36,6 +_,7 @@
+@@ -37,6 +_,7 @@
  import net.minecraft.server.jsonrpc.JsonRpc;
  import net.minecraft.server.jsonrpc.ManagementServer;
  import net.minecraft.server.notifications.NotificationManager;
@@ -27,7 +27,7 @@
  import net.minecraft.server.packs.repository.PackRepository;
  import net.minecraft.server.packs.repository.ServerPacksSource;
  import net.minecraft.util.Mth;
-@@ -56,21 +_,26 @@
+@@ -57,24 +_,31 @@
  import net.minecraft.world.level.levelgen.presets.WorldPresets;
  import net.minecraft.world.level.storage.LevelDataAndDimensions;
  import net.minecraft.world.level.storage.LevelStorageSource;
@@ -56,10 +56,16 @@
          OptionSpec<Void> demo = parser.accepts("demo");
          OptionSpec<Void> bonusChest = parser.accepts("bonusChest");
          OptionSpec<Void> forceUpgrade = parser.accepts("forceUpgrade");
-@@ -86,12 +_,109 @@
-         OptionSpec<Path> pidFile = parser.accepts("pidFile").withRequiredArg().withValuesConvertedBy(new PathConverter());
++        OptionSpec<Void> bonusChest = parser.accepts("bonusChest");
++        OptionSpec<Void> forceUpgrade = parser.accepts("forceUpgrade");
+         OptionSpec<Void> eraseCache = parser.accepts("eraseCache");
+         OptionSpec<Void> recreateRegionFiles = parser.accepts("recreateRegionFiles");
+         OptionSpec<Void> safeMode = parser.accepts("safeMode", "Loads level with vanilla datapack only");
+@@ -88,12 +_,117 @@
          OptionSpec<String> nonOptions = parser.nonOptions();
  
+         try {
+-            OptionSet options = parser.parse(args);
 +        parser.acceptsAll(Arrays.asList("c", "config"), "Properties file to use")
 +                .withRequiredArg()
 +                .ofType(File.class)
@@ -141,16 +147,10 @@
 +        // Youer End
 +
 +        OptionSet options = parser.parse(args);
-         try {
--            OptionSet options = parser.parse(args);
-             if (options.has(help)) {
-                 parser.printHelpOn(System.err);
-                 return;
-             }
 +            if (options.has("nojline")) {
 +                System.setProperty(net.minecrell.terminalconsole.TerminalConsoleAppender.JLINE_OVERRIDE_PROPERTY, "false");
 +                org.bukkit.craftbukkit.Main.useJline = false;
-+            }
++        }*/
 +
 +            if (options.has("noconsole")) {
 +                org.bukkit.craftbukkit.Main.useConsole = false;
@@ -164,108 +164,53 @@
 +            org.bukkit.configuration.file.YamlConfiguration bukkitConfiguration = io.papermc.paper.configuration.PaperConfigurations.loadLegacyConfigFile((File) options.valueOf("bukkit-settings"));
 +            org.bukkit.configuration.file.YamlConfiguration spigotConfiguration = io.papermc.paper.configuration.PaperConfigurations.loadLegacyConfigFile((File) options.valueOf("spigot-settings"));
 +            // Paper end - load config files early for access below if needed
- 
-             Path pidFilePath = options.valueOf(pidFile);
-             if (pidFilePath != null) {
-@@ -103,30 +_,98 @@
-                 JvmProfiler.INSTANCE.start(Environment.SERVER);
+             if (options.has(help)) {
+                 parser.printHelpOn(System.err);
+                 return;
              }
  
-+            // Purpur start - Add toggle for enchant level clamping - load config files early
-+            org.bukkit.configuration.file.YamlConfiguration purpurConfiguration = io.papermc.paper.configuration.PaperConfigurations.loadLegacyConfigFile((File) options.valueOf("purpur-settings"));
-+            org.purpurmc.purpur.PurpurConfig.clampEnchantLevels = purpurConfiguration.getBoolean("settings.enchantment.clamp-levels", true);
-+            org.purpurmc.purpur.PurpurConfig.registerMinecraftDebugCommands = purpurConfiguration.getBoolean("settings.register-minecraft-debug-commands"); // Purpur - register minecraft debug commands
-+            org.purpurmc.purpur.PurpurConfig.registerMinecraftDisabledCommands = purpurConfiguration.getBoolean("settings.register-minecraft-disabled-commands"); // Purpur - register disabled minecraft commands
-+            // Purpur end - Add toggle for enchant level clamping - load config files early
++            // Neo: move EULA check before boostrap and server initialization
++            Path eulaFile = Paths.get("eula.txt");
++            Eula eula = new Eula(eulaFile);
++            if (!eula.hasAgreedToEULA()) {
++                LOGGER.info("You need to agree to the EULA in order to run the server. Go to eula.txt for more info.");
++                return;
++            }
 +
-+            io.papermc.paper.plugin.PluginInitializerManager.load(options); // Paper
-             Bootstrap.bootStrap();
+             Path pidFilePath = options.valueOf(pidFile);
+             if (pidFilePath != null) {
+                 writePidFile(pidFilePath);
+@@ -108,21 +_,18 @@
              Bootstrap.validate();
              Util.startTimerHackThread();
              Path settingsFile = Paths.get("server.properties");
--            DedicatedServerSettings settings = new DedicatedServerSettings(settingsFile);
-+            if (!options.has(initSettings)) net.neoforged.neoforge.server.loading.ServerModLoader.load(false); // Load mods before we load almost anything else anymore. Single spot now. Only loads if they haven't passed the initserver param
-+            DedicatedServerSettings settings = new DedicatedServerSettings(options);// CraftBukkit - CLI argument support
-             settings.forceSave();
-+            // Paper start
-+            if (options.has("forceUpgrade") || options.has("recreateRegionFiles")) {
-+                LOGGER.error("World upgrade and region file recreation are not yet implemented in Paper 26.1.");
-+                return;
++            if (!options.has(initSettings)) {
++                // Neo: Load mods before we load almost anything else. Only loads if they haven't passed the initSettings param
++                net.neoforged.neoforge.server.loading.ServerModLoader.load(false);
 +            }
-+            // Paper end
+             DedicatedServerSettings settings = new DedicatedServerSettings(settingsFile);
+             settings.forceSave();
              RegionFileVersion.configure(settings.getProperties().regionFileComression);
 -            Path eulaFile = Paths.get("eula.txt");
 -            Eula eula = new Eula(eulaFile);
              if (options.has(initSettings)) {
-+                // CraftBukkit start - SPIGOT-5761: Create bukkit.yml and commands.yml if not present
-+                File configFile = (File) options.valueOf("bukkit-settings");
-+                org.bukkit.configuration.file.YamlConfiguration configuration = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(configFile);
-+                configuration.options().copyDefaults(true);
-+                configuration.setDefaults(org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(new java.io.InputStreamReader(Main.class.getClassLoader().getResourceAsStream("configurations/bukkit.yml"), java.nio.charset.StandardCharsets.UTF_8)));
-+                configuration.save(configFile);
-+
-+                File commandFile = (File) options.valueOf("commands-settings");
-+                org.bukkit.configuration.file.YamlConfiguration commandsConfiguration = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(commandFile);
-+                commandsConfiguration.options().copyDefaults(true);
-+                commandsConfiguration.setDefaults(org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(new java.io.InputStreamReader(Main.class.getClassLoader().getResourceAsStream("configurations/commands.yml"), java.nio.charset.StandardCharsets.UTF_8)));
-+                commandsConfiguration.save(commandFile);
-+                // CraftBukkit end
                  LOGGER.info("Initialized '{}' and '{}'", settingsFile.toAbsolutePath(), eulaFile.toAbsolutePath());
                  return;
              }
  
 -            if (!eula.hasAgreedToEULA()) {
-+            // Paper start - eula system property
-+            boolean eulaAgreed = Boolean.getBoolean("com.mojang.eula.agree");
-+            if (eulaAgreed) {
-+                LOGGER.warn("You have used the Paper command line EULA agreement flag.");
-+                LOGGER.warn("By using this setting you are indicating your agreement to Mojang's EULA (https://aka.ms/MinecraftEULA).");
-+                LOGGER.warn("If you do not agree to the above EULA please stop your server and remove this flag immediately.");
-+            } else if (!eula.hasAgreedToEULA()) {
-+                // Paper end - eula system property
-                 LOGGER.info("You need to agree to the EULA in order to run the server. Go to eula.txt for more info.");
-                 return;
-             }
- 
--            File universePath = new File(options.valueOf(universe));
--            Services services = Services.create(MinecraftServicesDiscoveryService.create(Proxy.NO_PROXY), universePath);
-+            // Paper start - Detect headless JRE
-+            String awtException = io.papermc.paper.util.ServerEnvironment.awtDependencyCheck();
-+            if (awtException != null) {
-+                LOGGER.error("You are using a headless JRE distribution.");
-+                LOGGER.error("This distribution is missing certain graphic libraries that the Minecraft server needs to function.");
-+                LOGGER.error("For instructions on how to install the non-headless JRE, see https://docs.papermc.io/misc/java-install");
-+                LOGGER.error("");
-+                LOGGER.error(awtException);
-+                return;
-+            }
-+            // Paper end - Detect headless JRE
-+
-+            File configYmenu = new File("youer-config/menu", "example.yml");
-+            if (!configYmenu.exists()) {
-+                org.bukkit.configuration.file.YamlConfiguration configurationYmenu = org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(configYmenu);
-+                configurationYmenu.options().copyDefaults(true);
-+                configurationYmenu.setDefaults(org.bukkit.configuration.file.YamlConfiguration.loadConfiguration(new java.io.InputStreamReader(Main.class.getClassLoader().getResourceAsStream("youer-config/menu/example.yml"), com.google.common.base.Charsets.UTF_8)));
-+                configurationYmenu.save(configYmenu);
-+            }
-+
-+            org.spigotmc.SpigotConfig.disabledAdvancements = spigotConfiguration.getStringList("advancements.disabled"); // Paper - fix SPIGOT-5885, must be set early in init
-+
-+            // Paper start - fix SPIGOT-5824
-+            File universePath;
-+            File userCacheFile = new File(Services.USERID_CACHE_FILE);
-+            if (options.has("universe")) {
-+                universePath = (File) options.valueOf("universe"); // CraftBukkit
-+                userCacheFile = new File(universePath, Services.USERID_CACHE_FILE);
-+            } else {
-+                universePath = new File(bukkitConfiguration.getString("settings.world-container", "."));
-+            }
-+            // Paper end - fix SPIGOT-5824
-+            Services services = Services.create(com.destroystokyo.paper.profile.PaperServicesDiscoveryService.create(Proxy.NO_PROXY), universePath, userCacheFile, options); // Paper - pass OptionSet to load paper config files; override authentication service; fix world-container
+-                LOGGER.info("You need to agree to the EULA in order to run the server. Go to eula.txt for more info.");
+-                return;
+-            }
+-
+             File universePath = new File(options.valueOf(universe));
+             Services services = Services.create(
+                 MinecraftServicesDiscoveryService.create(Proxy.NO_PROXY, SharedConstants.getCurrentVersion().id()), universePath
+@@ -130,6 +_,11 @@
              NotificationManager notificationManager = new NotificationManager();
              ManagementServer jsonRpcServer = JsonRpc.create(settings, notificationManager);
--            String levelName = Optional.ofNullable(options.valueOf(worldName)).orElse(settings.getProperties().levelName);
-+            String levelName = Optional.ofNullable((String) options.valueOf("world")).orElse(settings.getProperties().levelName);
+             String levelName = Optional.ofNullable(options.valueOf(worldName)).orElse(settings.getProperties().levelName);
++            // Neo: prevent invalid/problematic world directories
 +            if (levelName == null || levelName.isEmpty() || new File(universePath, levelName).getAbsolutePath().equals(new File(levelName).getAbsolutePath())) {
 +                LOGGER.error("Invalid world directory specified, must not be null, empty or the same directory as your universe! {}", levelName);
 +                return;
@@ -273,20 +218,17 @@
              LevelStorageSource levelStorageSource = LevelStorageSource.createDefault(universePath.toPath());
              LevelStorageSource.LevelStorageAccess access = levelStorageSource.validateAndCreateAccess(levelName);
              Dynamic<?> levelDataTag;
-@@ -150,10 +_,11 @@
+@@ -153,7 +_,8 @@
                      return;
                  }
  
 -                levelDataTag = DataFixers.getFileFixer().fix(access, levelDataUnfixed, new UpgradeProgress(notificationManager));
 +                levelDataTag = DataFixers.getFileFixer().fix(access, levelDataUnfixed, new UpgradeProgress());
++            io.papermc.paper.world.migration.WorldFolderMigration.didInitialLoad = true; // Paper
              } else {
                  levelDataTag = null;
              }
-+            io.papermc.paper.world.migration.WorldFolderMigration.didInitialLoad = true; // Paper
- 
-             boolean safeModeEnabled = options.has(safeMode);
-             if (safeModeEnabled) {
-@@ -161,6 +_,25 @@
+@@ -164,6 +_,25 @@
              }
  
              PackRepository packRepository = ServerPacksSource.createPackRepository(access);
@@ -312,7 +254,7 @@
  
              WorldStem worldStem;
              try {
-@@ -169,13 +_,36 @@
+@@ -172,13 +_,36 @@
                          executor -> WorldLoader.load(
                              worldLoadConfig,
                              context -> {
@@ -351,16 +293,7 @@
                                      );
                                  } else {
                                      LOGGER.info("No existing world data, creating new world");
-@@ -194,7 +_,7 @@
-                 );
-                 return;
-             }
--
-+            /*
-             RegistryAccess.Frozen registryHolder = worldStem.registries().compositeAccess();
-             WorldData data = worldStem.worldDataAndGenSettings().data();
-             boolean recreateRegionFilesValue = options.has(recreateRegionFiles);
-@@ -203,9 +_,12 @@
+@@ -206,9 +_,12 @@
              }
  
              access.saveDataTag(data);
@@ -373,32 +306,28 @@
                          thread,
                          access,
                          packRepository,
-@@ -229,20 +_,23 @@
-                     return server;
-                 }
-             );
-+            /* CraftBukkit start
-             Thread shutdownThread = new Thread("Server Shutdown Thread") {
+@@ -236,6 +_,8 @@
                  @Override
                  public void run() {
                      dedicatedServer.halt(true);
-+                    org.apache.logging.log4j.LogManager.shutdown(); // we're manually managing the logging shutdown on the server. Make sure we do it here at the end.
++                    // Neo: we're manually managing the logging shutdown on the server. Make sure we do it here at the end.
++                    org.apache.logging.log4j.LogManager.shutdown();
                  }
              };
              shutdownThread.setUncaughtExceptionHandler(new DefaultUncaughtExceptionHandler(LOGGER));
-             Runtime.getRuntime().addShutdownHook(shutdownThread);
-+            */ // CraftBukkit end
-         } catch (Throwable t) {
-             LOGGER.error(LogUtils.FATAL_MARKER, "Failed to start the minecraft server", t);
+@@ -245,7 +_,10 @@
          }
      }
  
 -    private static WorldLoader.DataLoadOutput<LevelDataAndDimensions.WorldDataAndGenSettings> createNewWorldData(
++            /* CraftBukkit start
++                    org.apache.logging.log4j.LogManager.shutdown(); // we're manually managing the logging shutdown on the server. Make sure we do it here at the end.
++            */ // CraftBukkit end
 +    public static WorldLoader.DataLoadOutput<LevelDataAndDimensions.WorldDataAndGenSettings> createNewWorldData(
          DedicatedServerSettings settings, WorldLoader.DataLoadContext context, Registry<LevelStem> datapackDimensions, boolean demoMode, boolean bonusChest
      ) {
          LevelSettings createLevelSettings;
-@@ -265,6 +_,9 @@
+@@ -268,6 +_,9 @@
              dimensions = properties.createDimensions(context.datapackWorldRegistries());
          }
  
@@ -408,8 +337,8 @@
          WorldDimensions.Complete finalDimensions = dimensions.bake(datapackDimensions);
          Lifecycle lifecycle = finalDimensions.lifecycle().add(context.datapackWorldRegistries().allRegistriesLifecycle());
          PrimaryLevelData primaryLevelData = new PrimaryLevelData(createLevelSettings, finalDimensions.specialWorldProperty(), lifecycle);
-@@ -309,7 +_,8 @@
-         RegistryAccess registryAccess,
+@@ -312,7 +_,8 @@
+         HolderLookup.Provider registryAccess,
          boolean recreateRegionFiles
      ) {
 -        LOGGER.info("Forcing world upgrade!");
@@ -418,7 +347,7 @@
  
          try (WorldUpgrader upgrader = new WorldUpgrader(storageSource, fixerUpper, registryAccess, eraseCache, recreateRegionFiles)) {
              Component lastStatus = null;
-@@ -318,7 +_,7 @@
+@@ -321,7 +_,7 @@
                  Component status = upgrader.getStatus();
                  if (lastStatus != status) {
                      lastStatus = status;
@@ -427,7 +356,7 @@
                  }
  
                  int totalChunks = upgrader.getTotalChunks();
-@@ -336,6 +_,6 @@
+@@ -339,6 +_,6 @@
                      }
                  }
              }

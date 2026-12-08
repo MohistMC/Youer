@@ -1,15 +1,11 @@
 --- a/net/minecraft/world/entity/animal/golem/SnowGolem.java
 +++ b/net/minecraft/world/entity/animal/golem/SnowGolem.java
-@@ -46,17 +_,62 @@
-     private static final EntityDataAccessor<Byte> DATA_PUMPKIN_ID = SynchedEntityData.defineId(SnowGolem.class, EntityDataSerializers.BYTE);
-     private static final byte PUMPKIN_FLAG = 16;
-     private static final boolean DEFAULT_PUMPKIN = true;
+@@ -53,7 +_,52 @@
+ 
+     @Override
+     protected void registerGoals() {
+-        this.goalSelector.addGoal(1, new RangedAttackGoal(this, 1.25, 20, 10.0F));
 +    private java.util.@Nullable UUID summoner; // Purpur - Summoner API
- 
-     public SnowGolem(EntityType<? extends SnowGolem> type, Level level) {
-         super(type, level);
-     }
- 
 +    // Purpur start - Summoner API
 +    public java.util.@Nullable UUID getSummoner() {
 +        return summoner;
@@ -52,35 +48,19 @@
 +    }
 +    // Purpur end - Mobs always drop experience
 +
-     @Override
-     protected void registerGoals() {
--        this.goalSelector.addGoal(1, new RangedAttackGoal(this, 1.25, 20, 10.0F));
 +        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
 +        this.goalSelector.addGoal(1, new RangedAttackGoal(this, level().purpurConfig.snowGolemAttackDistance, level().purpurConfig.snowGolemSnowBallMin, level().purpurConfig.snowGolemSnowBallMax, level().purpurConfig.snowGolemSnowBallModifier)); // Purpur - Snow Golem rate of fire config
++        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
          this.goalSelector.addGoal(2, new WaterAvoidingRandomStrollGoal(this, 1.0, 1.0000001E-5F));
          this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 6.0F));
          this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
-+        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
-         this.targetSelector.addGoal(1, new NearestAttackableTargetGoal<>(this, Mob.class, 10, true, false, (target, level) -> target instanceof Enemy));
-     }
- 
-@@ -74,17 +_,19 @@
-     protected void addAdditionalSaveData(ValueOutput output) {
-         super.addAdditionalSaveData(output);
-         output.putBoolean("Pumpkin", this.hasPumpkin());
-+        output.storeNullable("Purpur.Summoner", net.minecraft.core.UUIDUtil.CODEC, getSummoner()); // Purpur - Summoner API
-     }
- 
-     @Override
-     protected void readAdditionalSaveData(ValueInput input) {
-         super.readAdditionalSaveData(input);
-         this.setPumpkin(input.getBooleanOr("Pumpkin", true));
-+        this.setSummoner(input.read("Purpur.Summoner", net.minecraft.core.UUIDUtil.CODEC).orElse(null)); // Purpur - Summoner API
-     }
+@@ -84,7 +_,9 @@
  
      @Override
      public boolean isSensitiveToWater() {
 -        return true;
++        output.storeNullable("Purpur.Summoner", net.minecraft.core.UUIDUtil.CODEC, getSummoner()); // Purpur - Summoner API
++        this.setSummoner(input.read("Purpur.Summoner", net.minecraft.core.UUIDUtil.CODEC).orElse(null)); // Purpur - Summoner API
 +        return this.level().purpurConfig.snowGolemTakeDamageFromWater; // Purpur - Toggle for water sensitive mob damage
      }
  
@@ -149,6 +129,7 @@
  
 -    @Override
 -    public void shear(ServerLevel level, SoundSource soundSource, ItemStack tool) {
+-        level.playSound(null, this, SoundEvents.SNOW_GOLEM_SHEAR, soundSource);
 +    // Paper start - custom shear drops
 +    @Override
 +    public void shear(final ServerLevel level, final SoundSource soundSource, final ItemStack tool) {
@@ -166,7 +147,7 @@
 +    @Override
 +    public void shear(final ServerLevel level, final SoundSource soundSource, final ItemStack tool, final java.util.List<ItemStack> drops) {
 +        // Paper end - custom shear drops
-         level.playSound(null, this, SoundEvents.SNOW_GOLEM_SHEAR, soundSource, 1.0F, 1.0F);
++        level.playSound(null, this, SoundEvents.SNOW_GOLEM_SHEAR, soundSource, 1.0F, 1.0F);
          this.setPumpkin(false);
 -        this.dropFromShearingLootTable(level, BuiltInLootTables.SHEAR_SNOW_GOLEM, tool, (l, drop) -> this.spawnAtLocation(l, drop, this.getEyeHeight()));
 +        // Paper start - custom shear drops
@@ -177,3 +158,24 @@
      }
  
      @Override
+@@ -180,17 +_,17 @@
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getAmbientSound() {
++    protected @Nullable SoundEvent getAmbientSound() {
+         return SoundEvents.SNOW_GOLEM_AMBIENT;
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getHurtSound(DamageSource source) {
++    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.SNOW_GOLEM_HURT;
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getDeathSound() {
++    protected @Nullable SoundEvent getDeathSound() {
+         return SoundEvents.SNOW_GOLEM_DEATH;
+     }
+ 

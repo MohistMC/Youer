@@ -1,57 +1,5 @@
 --- a/net/minecraft/world/level/block/state/StateHolder.java
 +++ b/net/minecraft/world/level/block/state/StateHolder.java
-@@ -13,20 +_,48 @@
- import net.minecraft.world.level.block.state.properties.Property;
- import org.jspecify.annotations.Nullable;
- 
--public abstract class StateHolder<O, S> {
-+public abstract class StateHolder<O, S> implements ca.spottedleaf.moonrise.patches.blockstate_propertyaccess.PropertyAccessStateHolder<O, S> { // Paper - optimise blockstate property access
-     private static final int VALUE_NOT_FOUND = -1;
-     public static final String ID_TAG = "id";
-     public static final String PROPERTIES_TAG = "properties";
-     protected final O owner;
--    private final Property<?>[] propertyKeys;
--    private final Comparable<?>[] propertyValues;
-+    private Property<?>[] propertyKeys; // Paper - optimise blockstate property access - remove final
-+    private Comparable<?>[] propertyValues; // Paper - optimise blockstate property access - remove final
-     private S[][] neighbors;
- 
-+    // Paper start - optimise blockstate property access
-+    protected ca.spottedleaf.moonrise.patches.blockstate_propertyaccess.util.ZeroCollidingReferenceStateTable<O, S> optimisedTable;
-+    protected final long tableIndex;
-+
-+    @Override
-+    public final long moonrise$getTableIndex() {
-+        return this.tableIndex;
-+    }
-+
-+    @Override
-+    public final void moonrise$init(final Collection<S> states) {
-+        this.optimisedTable.loadInTable(states);
-+
-+        // de-duplicate the tables and remove values, properties, neighbours arrays
-+        for (final S neighbour : states) {
-+            ((StateHolder<O, S>)(Object)(StateHolder<O, S>)neighbour).optimisedTable = this.optimisedTable;
-+            ((StateHolder<O, S>)(Object)(StateHolder<O, S>)neighbour).propertyKeys = null;
-+            ((StateHolder<O, S>)(Object)(StateHolder<O, S>)neighbour).propertyValues = null;
-+            ((StateHolder<O, S>)(Object)(StateHolder<O, S>)neighbour).neighbors = null;
-+        }
-+    }
-+    // Paper end - optimise blockstate property access
-+
-     protected StateHolder(O owner, Property<?>[] propertyKeys, Comparable<?>[] propertyValues) {
-         assert propertyKeys.length == propertyValues.length;
-         this.owner = owner;
-         this.propertyKeys = propertyKeys;
-         this.propertyValues = propertyValues;
-+
-+        // Paper start - optimise blockstate property access
-+        this.optimisedTable = new ca.spottedleaf.moonrise.patches.blockstate_propertyaccess.util.ZeroCollidingReferenceStateTable<>(propertyKeys);
-+        this.tableIndex = this.optimisedTable.getIndex((StateHolder<O, S>)(Object)this, propertyKeys, propertyValues);
-+        // Paper end - optimise blockstate property access
-     }
- 
-     public <T extends Comparable<T>> S cycle(Property<T> property) {
 @@ -62,10 +_,10 @@
      }
  
@@ -96,27 +44,36 @@
      }
  
      public <T extends Comparable<T>> Optional<T> getOptionalValue(Property<T> property) {
-@@ -102,17 +_,26 @@
+@@ -103,21 +_,30 @@
+         return value != null ? value : defaultValue;
      }
  
-     public <T extends Comparable<T>, V extends T> S setValue(Property<T> property, V value) {
+-    public <T extends Comparable<T>> S setValue(Property<T> property, T value) {
 -        int index = this.valueIndex(property);
 -        if (index == -1) {
 -            throw new IllegalArgumentException("Cannot set property " + property + " as it does not exist in " + this.owner);
 -        } else {
 -            return this.setValueInternal(property, index, value);
+-        }
+-    }
+-
+-    public <T extends Comparable<T>> S trySetValue(Property<T> property, T value) {
+-        int index = this.valueIndex(property);
+-        return (S)(index == -1 ? this : this.setValueInternal(property, index, value));
+-    }
+-
+-    private <T extends Comparable<T>> S setValueInternal(Property<T> property, int propertyIndex, T value) {
++    public <T extends Comparable<T>, V extends T> S setValue(Property<T> property, V value) {
 +        // Paper start - optimise blockstate property access
 +        final S ret = this.optimisedTable.set(this.tableIndex, property, value);
 +        if (ret != null) {
 +            return ret;
-         }
++        }
 +        throw new IllegalArgumentException("Cannot set property " + property + " to " + value + " on " + this.owner);
 +        // Paper end - optimise blockstate property access
-     }
- 
-     public <T extends Comparable<T>, V extends T> S trySetValue(Property<T> property, V value) {
--        int index = this.valueIndex(property);
--        return (S)(index == -1 ? this : this.setValueInternal(property, index, value));
++    }
++
++    public <T extends Comparable<T>, V extends T> S trySetValue(Property<T> property, V value) {
 +        // Paper start - optimise blockstate property access
 +        if (property == null) {
 +            return (S)(StateHolder<O, S>)(Object)this;
@@ -127,10 +84,13 @@
 +        }
 +        throw new IllegalArgumentException("Cannot set property " + property + " to " + value + " on " + this.owner);
 +        // Paper end - optimise blockstate property access
-     }
- 
-     private <T extends Comparable<T>, V extends T> S setValueInternal(Property<T> property, int propertyIndex, V value) {
-@@ -133,15 +_,18 @@
++    }
++
++    private <T extends Comparable<T>, V extends T> S setValueInternal(Property<T> property, int propertyIndex, V value) {
+         int valueIndex = property.getInternalIndex(value);
+         if (valueIndex < 0) {
+             throw new IllegalArgumentException("Cannot set property " + property + " to " + value + " on " + this.owner + ", it is not an allowed value");
+@@ -135,15 +_,18 @@
      }
  
      public boolean isSingletonState() {

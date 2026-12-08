@@ -1,22 +1,6 @@
 --- a/net/minecraft/locale/Language.java
 +++ b/net/minecraft/locale/Language.java
-@@ -5,6 +_,7 @@
- import com.google.gson.JsonElement;
- import com.google.gson.JsonObject;
- import com.google.gson.JsonParseException;
-+import com.mohistmc.youer.YouerConfig;
- import com.mojang.logging.LogUtils;
- import java.io.IOException;
- import java.io.InputStream;
-@@ -12,6 +_,7 @@
- import java.nio.charset.StandardCharsets;
- import java.util.HashMap;
- import java.util.List;
-+import java.util.Locale;
- import java.util.Map;
- import java.util.Optional;
- import java.util.Map.Entry;
-@@ -36,9 +_,13 @@
+@@ -37,9 +_,13 @@
          DeprecatedTranslationsInfo deprecatedInfo = DeprecatedTranslationsInfo.loadFromDefaultResource();
          Map<String, String> loadedData = new HashMap<>();
          BiConsumer<String, String> output = loadedData::put;
@@ -32,7 +16,7 @@
          return new Language() {
              @Override
              public String getOrDefault(String elementId, String defaultValue) {
-@@ -63,21 +_,61 @@
+@@ -65,21 +_,57 @@
                      )
                      .isPresent();
              }
@@ -54,23 +38,16 @@
 +    /// @deprecated Neo: use [#parseTranslations(BiConsumer, BiConsumer, String)] instead
 +    @Deprecated
      private static void parseTranslations(BiConsumer<String, String> output, String path) {
--        try (InputStream stream = Language.class.getResourceAsStream(path)) {
--            loadFromJson(stream, output);
--        } catch (IOException | JsonParseException e) {
--            LOGGER.error("Couldn't read strings from {}", path, e);
 +        parseTranslations(output, (_, _) -> {}, path);
 +    }
 +
 +    /// Neo: overload of [#parseTranslations(BiConsumer, String)] with support for loading full components
 +    private static void parseTranslations(BiConsumer<String, String> output, BiConsumer<String, net.minecraft.network.chat.Component> componentConsumer, String path) {
-+        try (InputStream stream = YouerConfig.class.getResourceAsStream("/assets/minecraft/lang/%s.json".formatted(YouerConfig.youer_lang().toLowerCase(Locale.ROOT)))) {
+         try (InputStream stream = Language.class.getResourceAsStream(path)) {
+-            loadFromJson(stream, output);
 +            loadFromJson(stream, output, componentConsumer);
-+        } catch (Exception e) {
-+            try (InputStream stream = Language.class.getResourceAsStream(path)) {
-+                loadFromJson(stream, output, componentConsumer);
-+            } catch (IOException | JsonParseException e1) {
-+                LOGGER.error("Couldn't read strings from {}", path, e1);
-+            }
+         } catch (IOException | JsonParseException e) {
+             LOGGER.error("Couldn't read strings from {}", path, e);
          }
      }
  
@@ -98,7 +75,7 @@
              String text = UNSUPPORTED_FORMAT_PATTERN.matcher(GsonHelper.convertToString(entry.getValue(), entry.getKey())).replaceAll("%$1s");
              output.accept(entry.getKey(), text);
          }
-@@ -105,5 +_,15 @@
+@@ -107,5 +_,15 @@
  
      public List<FormattedCharSequence> getVisualOrder(List<FormattedText> lines) {
          return lines.stream().map(this::getVisualOrder).collect(ImmutableList.toImmutableList());

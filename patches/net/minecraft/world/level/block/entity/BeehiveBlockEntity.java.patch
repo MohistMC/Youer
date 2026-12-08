@@ -17,12 +17,14 @@
      );
 -    public static final int MAX_OCCUPANTS = 3;
 +    public static final int MAX_OCCUPANTS = org.purpurmc.purpur.PurpurConfig.beeInsideBeeHive; // Purpur - Config to change max number of bees
++    public int maxBees = MAX_OCCUPANTS; // CraftBukkit - allow setting max amount of bees a hive can hold
      private static final int MIN_TICKS_BEFORE_REENTERING_HIVE = 400;
      private static final int MIN_OCCUPATION_TICKS_NECTAR = 2400;
      public static final int MIN_OCCUPATION_TICKS_NECTARLESS = 600;
-     private List<BeehiveBlockEntity.BeeData> stored = Lists.newArrayList();
-     public @Nullable BlockPos savedFlowerPos;
-+    public int maxBees = MAX_OCCUPANTS; // CraftBukkit - allow setting max amount of bees a hive can hold
+-    private List<BeehiveBlockEntity.BeeData> stored = new ArrayList<>();
+-    public @Nullable BlockPos savedFlowerPos;
++    private final List<BeehiveBlockEntity.BeeData> stored = new ArrayList<>();
++    private @Nullable BlockPos savedFlowerPos;
  
      public BeehiveBlockEntity(BlockPos worldPosition, BlockState blockState) {
          super(BlockEntityTypes.BEEHIVE, worldPosition, blockState);
@@ -74,7 +76,7 @@
      }
  
      private List<Entity> releaseAllOccupants(BlockState state, BeehiveBlockEntity.BeeReleaseStatus releaseStatus) {
--        List<Entity> spawned = Lists.newArrayList();
+-        List<Entity> spawned = new ArrayList<>();
 -        this.stored
 -            .removeIf(
 -                occupantEntry -> releaseOccupant(this.level, this.worldPosition, state, occupantEntry.toOccupant(), spawned, releaseStatus, this.savedFlowerPos)
@@ -162,7 +164,7 @@
                  }
  
                  BlockPos blockPos = this.getBlockPos();
--                this.level.playSound(null, blockPos.getX(), blockPos.getY(), blockPos.getZ(), SoundEvents.BEEHIVE_ENTER, SoundSource.BLOCKS, 1.0F, 1.0F);
+-                this.level.playSound(null, blockPos.getX(), blockPos.getY(), blockPos.getZ(), SoundEvents.BEEHIVE_ENTER, SoundSource.BLOCKS);
 +                this.level
 +                    .playSound(
 +                        null,
@@ -244,23 +246,13 @@
                          }
                      }
                  }
-@@ -232,17 +_,19 @@
-                     spawned.add(bee);
-                 }
+@@ -242,7 +_,9 @@
  
-+                /* CraftBukkit start - move up
-                 float bbWidth = entity.getBbWidth();
-                 double delta = frontBlocked ? 0.0 : 0.55 + bbWidth / 2.0F;
-                 double spawnX = blockPos.getX() + 0.5 + delta * facing.getStepX();
-                 double spawnY = blockPos.getY() + 0.5 - entity.getBbHeight() / 2.0F;
-                 double spawnZ = blockPos.getZ() + 0.5 + delta * facing.getStepZ();
-                 entity.snapTo(spawnX, spawnY, spawnZ, entity.getYRot(), entity.getXRot());
-+                */ // CraftBukkit end
-             }
- 
-             level.playSound(null, blockPos, SoundEvents.BEEHIVE_EXIT, SoundSource.BLOCKS, 1.0F, 1.0F);
+             level.playSound(null, blockPos, SoundEvents.BEEHIVE_EXIT, SoundSource.BLOCKS);
              level.gameEvent(GameEvent.BLOCK_CHANGE, blockPos, GameEvent.Context.of(entity, level.getBlockState(blockPos)));
 -            return level.addFreshEntity(entity);
++                /* CraftBukkit start - move up
++                */ // CraftBukkit end
 +            return true; // return this.world.addFreshEntity(entity); // CraftBukkit - moved up
          } else {
              return false;
@@ -277,29 +269,22 @@
              }
          }
  
-@@ -287,9 +_,10 @@
+@@ -287,7 +_,8 @@
      @Override
      protected void loadAdditional(ValueInput input) {
          super.loadAdditional(input);
 -        this.stored.clear();
 +        this.stored = Lists.newArrayList(); // CraftBukkit - SPIGOT-7790: create new copy (may be modified in physics event triggered by honey change)
++        this.maxBees = input.getIntOr("Bukkit.MaxEntities", MAX_OCCUPANTS); // Paper - persist max bukkit occupants
          input.read("bees", BeehiveBlockEntity.Occupant.LIST_CODEC).orElse(List.of()).forEach(this::storeBee);
          this.savedFlowerPos = input.read("flower_pos", BlockPos.CODEC).orElse(null);
-+        this.maxBees = input.getIntOr("Bukkit.MaxEntities", MAX_OCCUPANTS); // Paper - persist max bukkit occupants
      }
- 
-     @Override
-@@ -297,12 +_,13 @@
-         super.saveAdditional(output);
-         output.store("bees", BeehiveBlockEntity.Occupant.LIST_CODEC, this.getBees());
-         output.storeNullable("flower_pos", BlockPos.CODEC, this.savedFlowerPos);
-+        output.putInt("Bukkit.MaxEntities", this.maxBees); // Paper - persist max bukkit occupants
-     }
- 
+@@ -302,7 +_,8 @@
      @Override
      protected void applyImplicitComponents(DataComponentGetter components) {
          super.applyImplicitComponents(components);
 -        this.stored.clear();
++        output.putInt("Bukkit.MaxEntities", this.maxBees); // Paper - persist max bukkit occupants
 +        this.stored = Lists.newArrayList(); // CraftBukkit - SPIGOT-7790: create new copy (may be modified in physics event triggered by honey change)
          List<BeehiveBlockEntity.Occupant> bees = components.getOrDefault(DataComponents.BEES, Bees.EMPTY).bees();
          bees.forEach(this::storeBee);

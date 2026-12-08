@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/PoweredRailBlock.java
 +++ b/net/minecraft/world/level/block/PoweredRailBlock.java
-@@ -15,13 +_,27 @@
+@@ -15,8 +_,22 @@
      public static final EnumProperty<RailShape> SHAPE = BlockStateProperties.RAIL_SHAPE_STRAIGHT;
      public static final BooleanProperty POWERED = BlockStateProperties.POWERED;
  
@@ -22,12 +22,6 @@
 +    protected void registerDefaultState() {
          this.registerDefaultState(this.stateDefinition.any().setValue(SHAPE, RailShape.NORTH_SOUTH).setValue(POWERED, false).setValue(WATERLOGGED, false));
      }
- 
-     protected boolean findPoweredRailSignal(Level level, BlockPos pos, BlockState state, boolean forward, int searchDepth) {
--        if (searchDepth >= 8) {
-+        if (searchDepth >= level.purpurConfig.railActivationRange) { // Purpur - Config for powered rail activation distance
-             return false;
-         }
  
 @@ -29,7 +_,8 @@
          int y = pos.getY();
@@ -63,15 +57,8 @@
                  }
              } else {
                  return false;
-@@ -124,9 +_,15 @@
-             || this.findPoweredRailSignal(level, pos, state, true, 0)
-             || this.findPoweredRailSignal(level, pos, state, false, 0);
+@@ -126,7 +_,8 @@
          if (shouldPower != isPowered) {
-+            // Paper start - Call BlockRedstoneEvent
-+            if (!org.bukkit.craftbukkit.event.CraftEventFactory.callBinaryRedstoneChange(level, pos, shouldPower)) {
-+                return;
-+            }
-+            // Paper end - Call BlockRedstoneEvent
              level.setBlockAndUpdate(pos, state.setValue(POWERED, shouldPower));
              level.updateNeighborsAt(pos.below(), this);
 -            if (state.getValue(SHAPE).isSlope()) {

@@ -1,19 +1,16 @@
 --- a/net/minecraft/server/ReloadableServerResources.java
 +++ b/net/minecraft/server/ReloadableServerResources.java
-@@ -6,6 +_,7 @@
- import java.util.concurrent.Executor;
- import net.minecraft.commands.CommandBuildContext;
- import net.minecraft.commands.Commands;
-+import net.minecraft.core.HolderLookup;
- import net.minecraft.core.LayeredRegistryAccess;
- import net.minecraft.core.Registry;
- import net.minecraft.core.component.DataComponentInitializers;
-@@ -23,12 +_,17 @@
+@@ -24,12 +_,22 @@
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final CompletableFuture<Unit> DATA_RELOAD_INITIAL_TASK = CompletableFuture.completedFuture(Unit.INSTANCE);
      private final ReloadableServerRegistries.Holder fullRegistryHolder;
 -    private final Commands commands;
 +    public Commands commands;
++    // Neo: Store registries and condition context object
++    private final net.minecraft.core.RegistryAccess registryAccess;
++    private final net.minecraft.core.HolderLookup.Provider loadingContext;
++    private final net.neoforged.neoforge.common.conditions.ConditionContext context;
++    private final java.util.Map<net.neoforged.neoforge.resource.ListenerKey<?>, PreparableReloadListener> retainedListeners = new java.util.IdentityHashMap<>();
      private final RecipeManager recipes;
      private final ServerAdvancementManager advancements;
      private final ServerFunctionLibrary functionLibrary;
@@ -27,14 +24,17 @@
  
      private ReloadableServerResources(
          ReloadableServerRegistries.LoadResult loadingContext,
-@@ -43,8 +_,14 @@
+@@ -42,11 +_,17 @@
+         this.fullRegistryHolder = new ReloadableServerRegistries.Holder(loadingContext.layers().compositeAccess());
+         this.postponedTags = postponedTags;
          this.newComponents = newComponents;
-         this.recipes = new RecipeManager(loadingContext.lookupWithUpdatedTags());
-         this.commands = new Commands(commandSelection, CommandBuildContext.simple(loadingContext.lookupWithUpdatedTags(), enabledFeatures));
 +        io.papermc.paper.command.brigadier.PaperCommands.INSTANCE.setDispatcher(this.commands, CommandBuildContext.simple(loadingContext.lookupWithUpdatedTags(), enabledFeatures)); // Paper - Brigadier Command API
 +        io.papermc.paper.command.PaperCommands.registerCommands(); // Paper
-         this.advancements = new ServerAdvancementManager(loadingContext.lookupWithUpdatedTags());
-         this.functionLibrary = new ServerFunctionLibrary(functionCompilationPermissions, this.commands.getDispatcher());
+         HolderLookup.Provider fullRegistries = loadingContext.lookupWithUpdatedTags();
+         this.recipes = new RecipeManager(fullRegistries);
+         this.commands = Commands.createVanilla(commandSelection, CommandBuildContext.simple(enabledFeatures));
+         this.advancements = new ServerAdvancementManager(fullRegistries);
+         this.functionLibrary = new ServerFunctionLibrary(functionCompilationPermissions, fullRegistries, enabledFeatures, this.commands.parseBox());
 +        // Neo: Store registries and create context object
 +        this.registryAccess = loadingContext.layers().compositeAccess();
 +        this.loadingContext = loadingContext.lookupWithUpdatedTags();
@@ -42,11 +42,16 @@
      }
  
      public ServerFunctionLibrary getFunctionLibrary() {
-@@ -71,6 +_,29 @@
-         return List.of(this.functionLibrary);
-     }
+@@ -71,6 +_,32 @@
  
+     public List<PreparableReloadListener> listeners() {
+         return List.of(this.functionLibrary);
 +    /// {@return the reload listener registered with the provided key}
++    /// Exposes the current condition context for usage in other reload listeners.
++    /// {@return the lookup provider access for the currently active reload}
++    }
++
++    /// Neo: {@return the reload listener registered with the provided key}
 +    @SuppressWarnings("unchecked")
 +    public <T extends PreparableReloadListener> T getListener(net.neoforged.neoforge.resource.ListenerKey<T> key) {
 +        PreparableReloadListener listener = this.retainedListeners.get(key);
@@ -56,7 +61,7 @@
 +        return (T) listener;
 +    }
 +
-+    /// Exposes the current condition context for usage in other reload listeners.
++    /// Neo: Exposes the current condition context for usage in other reload listeners.
 +    ///
 +    /// This is not useful outside the reloading stage.
 +    /// @return The condition context for the currently active reload.
@@ -64,16 +69,23 @@
 +        return this.context;
 +    }
 +
-+    /// {@return the lookup provider access for the currently active reload}
++    /// Neo: {@return the lookup provider access for the currently active reload}
 +    public net.minecraft.core.HolderLookup.Provider getRegistryLookup() {
 +        return this.loadingContext;
-+    }
-+
+     }
+ 
      public static CompletableFuture<ReloadableServerResources> loadResources(
-         ResourceManager resourceManager,
-         LayeredRegistryAccess<RegistryLayer> contextLayers,
-@@ -96,15 +_,43 @@
+@@ -96,17 +_,44 @@
+                                 commandSelection,
+                                 updatedContextTags,
                                  functionCompilationPermissions,
++                            // Paper start - call commands event for bootstraps
++                            io.papermc.paper.plugin.lifecycle.event.LifecycleEventRunner.INSTANCE.callReloadableRegistrarEvent(
++                                    io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS,
++                                    io.papermc.paper.command.brigadier.PaperCommands.INSTANCE,
++                                    io.papermc.paper.plugin.bootstrap.BootstrapContext.class,
++                                    MinecraftServer.getServer() == null ? io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.INITIAL : io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.RELOAD);
++                            // Paper end - call commands event
                                  (List<DataComponentInitializers.PendingComponents<?>>)pendingComponents
                              );
 +
@@ -86,14 +98,6 @@
 +                                    carl.injectContext(result.context, result.loadingContext);
 +                                }
 +                            }
-+
-+                            // Paper start - call commands event for bootstraps
-+                            io.papermc.paper.plugin.lifecycle.event.LifecycleEventRunner.INSTANCE.callReloadableRegistrarEvent(
-+                                    io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS,
-+                                    io.papermc.paper.command.brigadier.PaperCommands.INSTANCE,
-+                                    io.papermc.paper.plugin.bootstrap.BootstrapContext.class,
-+                                    MinecraftServer.getServer() == null ? io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.INITIAL : io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.RELOAD);
-+                            // Paper end - call commands event
 +
                              return SimpleReloadInstance.create(
                                      resourceManager,
@@ -117,7 +121,7 @@
                                  .thenApply(ignore -> result);
                          }
                      )
-@@ -113,6 +_,8 @@
+@@ -115,6 +_,8 @@
  
      public void updateComponentsAndStaticRegistryTags() {
          this.postponedTags.forEach(Registry.PendingTags::apply);

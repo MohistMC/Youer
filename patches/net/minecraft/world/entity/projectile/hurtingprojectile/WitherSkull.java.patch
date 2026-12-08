@@ -1,37 +1,33 @@
 --- a/net/minecraft/world/entity/projectile/hurtingprojectile/WitherSkull.java
 +++ b/net/minecraft/world/entity/projectile/hurtingprojectile/WitherSkull.java
-@@ -25,6 +_,8 @@
+@@ -23,6 +_,8 @@
+ import net.minecraft.world.level.storage.ValueInput;
+ import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.EntityHitResult;
- import net.minecraft.world.phys.HitResult;
- import net.minecraft.world.phys.Vec3;
 +import org.bukkit.event.entity.EntityRemoveEvent;
 +import org.bukkit.event.entity.ExplosionPrimeEvent;
+ import net.minecraft.world.phys.HitResult;
+ import net.minecraft.world.phys.Vec3;
  
- public class WitherSkull extends AbstractHurtingProjectile {
-     private static final EntityDataAccessor<Boolean> DATA_DANGEROUS = SynchedEntityData.defineId(WitherSkull.class, EntityDataSerializers.BOOLEAN);
-@@ -50,7 +_,7 @@
+@@ -50,7 +_,8 @@
  
      @Override
      public float getBlockExplosionResistance(Explosion explosion, BlockGetter level, BlockPos pos, BlockState block, FluidState fluid, float resistance) {
 -        return this.isDangerous() && WitherBoss.canDestroy(block) ? Math.min(0.8F, resistance) : resistance;
++        // Neo: let the block decide whether it can be destroyed by this entity
 +        return this.isDangerous() && block.canEntityDestroy(level, pos, this) ? Math.min(0.8F, resistance) : resistance;
      }
  
      @Override
-@@ -66,11 +_,11 @@
+@@ -64,6 +_,8 @@
+                 wasHurt = var8.hurtServer(serverLevel, damageSource, 8.0F);
+                 if (wasHurt) {
                      if (var8.isAlive()) {
++                        livingOwner.heal(5.0F, org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason.WITHER); // CraftBukkit
++                wasHurt = var8.hurtServer(serverLevel, this.damageSources().magic().eventEntityDamager(this), 5.0F); // Paper - Fire EntityDamageByEntityEvent for unowned wither skulls // Paper - fix DamageSource API
                          EnchantmentHelper.doPostAttackEffects(serverLevel, var8, damageSource);
                      } else {
--                        livingOwner.heal(5.0F);
-+                        livingOwner.heal(5.0F, org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason.WITHER); // CraftBukkit
-                     }
-                 }
-             } else {
--                wasHurt = var8.hurtServer(serverLevel, this.damageSources().magic(), 5.0F);
-+                wasHurt = var8.hurtServer(serverLevel, this.damageSources().magic().eventEntityDamager(this), 5.0F); // Paper - Fire EntityDamageByEntityEvent for unowned wither skulls // Paper - fix DamageSource API
-             }
- 
-             if (wasHurt && var8 instanceof LivingEntity livingEntity) {
+                         livingOwner.heal(5.0F);
 @@ -82,7 +_,7 @@
                  }
  
@@ -41,12 +37,12 @@
                  }
              }
          }
-@@ -92,10 +_,30 @@
-     protected void onHit(HitResult hitResult) {
-         super.onHit(hitResult);
-         if (!this.level().isClientSide()) {
--            this.level().explode(this, this.getX(), this.getY(), this.getZ(), 1.0F, false, Level.ExplosionInteraction.MOB);
--            this.discard();
+@@ -97,8 +_,28 @@
+     }
+ 
+     private void explode() {
+-        this.level().explode(this, this.getX(), this.getY(), this.getZ(), 1.0F, false, Level.ExplosionInteraction.MOB);
+-        this.discard();
 +            // CraftBukkit start
 +            org.bukkit.event.entity.ExplosionPrimeEvent event = new org.bukkit.event.entity.ExplosionPrimeEvent(this.getBukkitEntity(), this.level().purpurConfig.witherExplosionRadius, false); // Purpur - Config for wither explosion radius
 +            if (event.callEvent()) {
@@ -54,8 +50,6 @@
 +            }
 +            // CraftBukkit end
 +            this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.HIT); // CraftBukkit - add Bukkit remove cause
-         }
-     }
 +
 +    // Purpur start - Add canSaveToDisk to Entity
 +    @Override
@@ -71,6 +65,6 @@
 +        return target != this.getRider() && super.canHitEntity(target);
 +    }
 +    // Purpur end - Ridables
+     }
  
      @Override
-     protected void defineSynchedData(SynchedEntityData.Builder entityData) {

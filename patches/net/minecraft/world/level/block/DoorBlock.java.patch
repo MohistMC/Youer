@@ -8,24 +8,25 @@
  import org.jspecify.annotations.Nullable;
  
  public class DoorBlock extends Block {
-@@ -108,7 +_,7 @@
+@@ -59,7 +_,7 @@
+                 .setValue(POWERED, false)
+                 .setValue(HALF, DoubleBlockHalf.LOWER)
+         );
+-    }
++        } else if (requiresRedstone(level, state, pos)) { return InteractionResult.CONSUME; } // Purpur - Option to make doors require redstone
+ 
+     public BlockSetType type() {
+         return this.type;
+@@ -108,7 +_,8 @@
  
      @Override
      public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
 -        if (!level.isClientSide() && (player.preventsBlockDrops() || !player.hasCorrectToolForDrops(state))) {
++        // Neo: add additional context to tool check
 +        if (!level.isClientSide() && (player.preventsBlockDrops() || !player.hasCorrectToolForDrops(state, level, pos))) {
              DoublePlantBlock.preventDropFromBottomPart(level, pos, state, player);
          }
  
-@@ -188,7 +_,7 @@
-     protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
-         if (!this.type.canOpenByHand()) {
-             return InteractionResult.PASS;
--        }
-+        } else if (requiresRedstone(level, state, pos)) { return InteractionResult.CONSUME; } // Purpur - Option to make doors require redstone
- 
-         state = state.cycle(OPEN);
-         level.setBlock(pos, state, 10);
 @@ -214,6 +_,11 @@
          boolean signal = level.hasNeighborSignal(pos)
              || level.hasNeighborSignal(pos.relative(state.getValue(HALF) == DoubleBlockHalf.LOWER ? Direction.UP : Direction.DOWN));
@@ -38,10 +39,11 @@
              if (signal != state.getValue(OPEN)) {
                  this.playSound(null, level, pos, signal);
                  level.gameEvent(null, signal ? GameEvent.BLOCK_OPEN : GameEvent.BLOCK_CLOSE, pos);
-@@ -261,4 +_,34 @@
+@@ -260,5 +_,22 @@
+ 
      public static boolean isWoodenDoor(BlockState state) {
          return state.getBlock() instanceof DoorBlock door && door.type().canOpenByHand();
-     }
++    }
 +
 +    // Neo: Doors are relocatable if and only if both halves are being relocated
 +    @Override
@@ -54,22 +56,9 @@
 +        BlockPos neighborPos = pos.relative(thisHalf.getDirectionToOther());
 +        BlockState neighborState = level.getBlockState(neighborPos);
 +        BlockState expectedState = state.setValue(HALF, thisHalf.getOtherHalf());
-+        if (neighborState != expectedState)
++        if (neighborState != expectedState) {
 +            return net.neoforged.neoforge.common.util.BlockRelocability.Yes.INSTANCE;
-+        return new net.neoforged.neoforge.common.util.BlockRelocability.Multiblock(java.util.Set.of(pos, neighborPos));
-+    }
-+
-+    // Purpur start - Option to make doors require redstone
-+    public static boolean requiresRedstone(Level level, BlockState state, BlockPos pos) {
-+        if (level.purpurConfig.doorRequiresRedstone.contains(state.getBlock())) {
-+            // force update client
-+            BlockPos otherPos = pos.relative(state.getValue(DoorBlock.HALF) == DoubleBlockHalf.LOWER ? Direction.UP : Direction.DOWN);
-+            BlockState otherState = level.getBlockState(otherPos);
-+            level.sendBlockUpdated(pos, state, state, Block.UPDATE_ALL);
-+            level.sendBlockUpdated(otherPos, otherState, otherState, Block.UPDATE_ALL);
-+            return true;
 +        }
-+        return false;
-+    }
-+    // Purpur end - Option to make doors require redstone
++        return new net.neoforged.neoforge.common.util.BlockRelocability.Multiblock(java.util.Set.of(pos, neighborPos));
+     }
  }

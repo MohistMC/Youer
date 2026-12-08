@@ -8,16 +8,13 @@
  import net.minecraft.world.level.block.Blocks;
  import net.minecraft.world.level.block.ChestBlock;
  import net.minecraft.world.level.block.CopperGolemStatueBlock;
-@@ -53,11 +_,12 @@
- import net.minecraft.world.level.storage.ValueInput;
- import net.minecraft.world.level.storage.ValueOutput;
- import net.minecraft.world.phys.Vec3;
-+import org.bukkit.craftbukkit.event.CraftEventFactory;
+@@ -56,8 +_,9 @@
  import org.jspecify.annotations.Nullable;
  
  public class CopperGolem extends AbstractGolem implements ContainerUser, Shearable {
 -    private static final long IGNORE_WEATHERING_TICK = -2L;
 -    private static final long UNSET_WEATHERING_TICK = -1L;
++import org.bukkit.craftbukkit.event.CraftEventFactory;
 +    public static final long IGNORE_WEATHERING_TICK = -2L;
 +    public static final long UNSET_WEATHERING_TICK = -1L;
      private static final int WEATHERING_TICK_FROM = 504000;
@@ -104,7 +101,7 @@
      public static AttributeSupplier.Builder createAttributes() {
          return Mob.createMobAttributes().add(Attributes.MOVEMENT_SPEED, 0.2F).add(Attributes.STEP_HEIGHT, 1.0).add(Attributes.MAX_HEALTH, 12.0);
      }
-@@ -168,6 +_,7 @@
+@@ -178,6 +_,7 @@
          super.addAdditionalSaveData(output);
          output.putLong("next_weather_age", this.nextWeatheringTick);
          output.store("weather_state", WeatheringCopper.WeatherState.CODEC, this.getWeatherState());
@@ -112,7 +109,7 @@
      }
  
      @Override
-@@ -175,12 +_,14 @@
+@@ -185,12 +_,14 @@
          super.readAdditionalSaveData(input);
          this.nextWeatheringTick = input.getLongOr("next_weather_age", -1L);
          this.setWeatherState(input.read("weather_state", WeatheringCopper.WeatherState.CODEC).orElse(WeatheringCopper.WeatherState.UNAFFECTED));
@@ -127,7 +124,7 @@
          this.getBrain().tick(level, this);
          profiler.pop();
          profiler.push("copperGolemActivityUpdate");
-@@ -216,7 +_,13 @@
+@@ -226,7 +_,13 @@
          Level level = this.level();
          if (itemStack.is(Items.SHEARS) && this.readyForShearing()) {
              if (level instanceof ServerLevel serverLevel) {
@@ -142,7 +139,7 @@
                  this.gameEvent(GameEvent.SHEAR, player);
                  itemStack.hurtAndBreak(1, player, hand);
              }
-@@ -256,6 +_,8 @@
+@@ -266,6 +_,8 @@
                  }
              }
  
@@ -151,50 +148,34 @@
              return super.mobInteract(player, hand);
          }
      }
-@@ -287,8 +_,10 @@
- 
-     private void turnToStatue(ServerLevel level) {
-         BlockPos pos = this.blockPosition();
--        level.setBlockAndUpdate(
--            pos,
-+        // Paper start - call EntityChangeBlockEvent
-+        // level.setBlock(
-+        //     pos,
-+        BlockState newState =
-             Blocks.COPPER_GOLEM_STATUE
-                 .weathering()
-                 .oxidized()
-@@ -296,12 +_,18 @@
-                 .setValue(
-                     CopperGolemStatueBlock.POSE, CopperGolemStatueBlock.Pose.values()[this.random.nextInt(0, CopperGolemStatueBlock.Pose.values().length)]
-                 )
--                .setValue(CopperGolemStatueBlock.FACING, Direction.fromYRot(this.getYRot()))
--        );
-+                .setValue(CopperGolemStatueBlock.FACING, Direction.fromYRot(this.getYRot()));
-+        //     Block.UPDATE_ALL
-+        // );
-+        if (!org.bukkit.craftbukkit.event.CraftEventFactory.callEntityChangeBlockEvent(this, pos, newState)) {
-+            return;
-+        }
-+        level.setBlock(pos, newState, Block.UPDATE_ALL);
-+        // Paper end - call EntityChangeBlockEvent
-         if (level.getBlockEntity(pos) instanceof CopperGolemStatueBlockEntity copperGolemStatueBlockEntity) {
-             copperGolemStatueBlockEntity.createStatue(this);
-             this.dropPreservedEquipment(level);
--            this.discard();
-+            this.discard(null); // Paper - add Bukkit remove cause
-             this.playSound(SoundEvents.COPPER_GOLEM_BECOME_STATUE);
-             if (this.isLeashed()) {
-                 if (level.getGameRules().get(GameRules.ENTITY_DROPS)) {
-@@ -431,12 +_,30 @@
+@@ -399,12 +_,12 @@
      }
  
      @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return CopperGolemOxidationLevels.getOxidationLevel(this.getWeatherState()).hurtSound();
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return CopperGolemOxidationLevels.getOxidationLevel(this.getWeatherState()).deathSound();
+     }
+ 
+@@ -440,18 +_,36 @@
+         return 3.0;
+     }
+ 
++    }
++
+     @Override
 -    public void shear(ServerLevel level, SoundSource soundSource, ItemStack tool) {
+-        level.playSound(null, this, SoundEvents.COPPER_GOLEM_SHEAR, soundSource);
+-        ItemStack itemStack = this.getItemBySlot(EQUIPMENT_SLOT_ANTENNA);
 +    // Paper start
 +    public void shear(final ServerLevel level, final SoundSource soundSource, final ItemStack tool, final java.util.List<ItemStack> drops) {
-         level.playSound(null, this, SoundEvents.COPPER_GOLEM_SHEAR, soundSource, 1.0F, 1.0F);
--        ItemStack itemStack = this.getItemBySlot(EQUIPMENT_SLOT_ANTENNA);
++        level.playSound(null, this, SoundEvents.COPPER_GOLEM_SHEAR, soundSource, 1.0F, 1.0F);
          this.setItemSlot(EQUIPMENT_SLOT_ANTENNA, ItemStack.EMPTY);
 -        this.spawnAtLocation(level, itemStack, 1.5F);
 -    }
@@ -221,3 +202,8 @@
  
      @Override
      public boolean readyForShearing() {
+-        return this.getItemBySlot(EQUIPMENT_SLOT_ANTENNA).is(ItemTags.SHEARABLE_FROM_COPPER_GOLEM);
+-    }
+ 
+     @Override
+     protected void dropEquipment(ServerLevel level) {

@@ -1,17 +1,15 @@
 --- a/net/minecraft/world/entity/animal/wolf/Wolf.java
 +++ b/net/minecraft/world/entity/animal/wolf/Wolf.java
-@@ -88,6 +_,10 @@
+@@ -89,6 +_,8 @@
  import net.minecraft.world.level.storage.ValueInput;
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.Vec3;
-+// CraftBukkit start
 +import org.bukkit.craftbukkit.event.CraftEventFactory;
 +import org.bukkit.event.entity.EntityTargetEvent;
-+// CraftBukkit end
  import org.jspecify.annotations.Nullable;
  
  public class Wolf extends TamableAnimal implements NeutralMob {
-@@ -104,6 +_,37 @@
+@@ -105,6 +_,37 @@
      private static final EntityDimensions BABY_DIMENSIONS = EntityDimensions.scalable(0.3F, 0.425F)
          .withEyeHeight(0.34375F)
          .withAttachments(EntityAttachments.builder().attach(EntityAttachment.PASSENGER, 0.0F, 0.4375F, 0.0F));
@@ -49,7 +47,16 @@
      private static final float START_HEALTH = 8.0F;
      private static final float TAME_HEALTH = 40.0F;
      private static final float ARMOR_REPAIR_UNIT = 0.125F;
-@@ -125,12 +_,116 @@
+@@ -112,7 +_,7 @@
+     private static final DyeColor DEFAULT_COLLAR_COLOR = DyeColor.RED;
+     private float interestedAngle;
+     private float interestedAngleO;
+-    public boolean isWet;
++    private boolean isWet;
+     private boolean isShaking;
+     private float shakeAnim;
+     private float shakeAnimO;
+@@ -126,12 +_,116 @@
          this.setPathfindingMalus(PathType.ON_TOP_OF_POWDER_SNOW, -1.0F);
      }
  
@@ -166,21 +173,45 @@
          this.goalSelector.addGoal(4, new LeapAtTargetGoal(this, 0.4F));
          this.goalSelector.addGoal(5, new MeleeAttackGoal(this, 1.0, true));
          this.goalSelector.addGoal(6, new FollowOwnerGoal(this, 1.0, 10.0F, 2.0F));
-@@ -139,11 +_,12 @@
-         this.goalSelector.addGoal(9, new BegGoal(this, 8.0F));
-         this.goalSelector.addGoal(10, new LookAtPlayerGoal(this, Player.class, 8.0F));
-         this.goalSelector.addGoal(10, new RandomLookAroundGoal(this));
-+        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
-         this.targetSelector.addGoal(1, new OwnerHurtByTargetGoal(this));
+@@ -144,7 +_,8 @@
          this.targetSelector.addGoal(2, new OwnerHurtTargetGoal(this));
          this.targetSelector.addGoal(3, new HurtByTargetGoal(this).setAlertOthers());
          this.targetSelector.addGoal(4, new NearestAttackableTargetGoal<>(this, Player.class, 10, true, false, this::isAngryAt));
 -        this.targetSelector.addGoal(5, new NonTameRandomTargetGoal<>(this, Animal.class, false, PREY_SELECTOR));
++        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
 +        //this.targetSelector.addGoal(5, new NonTameRandomTargetGoal<>(this, Animal.class, false, PREY_SELECTOR));
          this.targetSelector.addGoal(6, new NonTameRandomTargetGoal<>(this, Turtle.class, false, Turtle.BABY_ON_LAND_SELECTOR));
          this.targetSelector.addGoal(7, new NearestAttackableTargetGoal<>(this, AbstractSkeleton.class, false));
          this.targetSelector.addGoal(8, new ResetUniversalAngerTargetGoal<>(this, true));
-@@ -238,6 +_,7 @@
+@@ -160,15 +_,15 @@
+         }
+     }
+ 
+-    public Holder<WolfVariant> getVariant() {
++    private Holder<WolfVariant> getVariant() {
+         return this.entityData.get(DATA_VARIANT_ID);
+     }
+ 
+-    public void setVariant(Holder<WolfVariant> variant) {
++    private void setVariant(Holder<WolfVariant> variant) {
+         this.entityData.set(DATA_VARIANT_ID, variant);
+     }
+ 
+-    public Holder<WolfSoundVariant> getSoundVariant() {
++    private Holder<WolfSoundVariant> getSoundVariant() {
+         return this.entityData.get(DATA_SOUND_VARIANT_ID);
+     }
+ 
+@@ -176,7 +_,7 @@
+         return this.isBaby() ? this.getSoundVariant().value().babySounds() : this.getSoundVariant().value().adultSounds();
+     }
+ 
+-    public void setSoundVariant(Holder<WolfSoundVariant> soundVariant) {
++    private void setSoundVariant(Holder<WolfSoundVariant> soundVariant) {
+         this.entityData.set(DATA_SOUND_VARIANT_ID, soundVariant);
+     }
+ 
+@@ -239,6 +_,7 @@
      protected void addAdditionalSaveData(ValueOutput output) {
          super.addAdditionalSaveData(output);
          output.store("CollarColor", DyeColor.LEGACY_ID_CODEC, this.getCollarColor());
@@ -188,7 +219,7 @@
          VariantUtils.writeVariant(output, this.getVariant());
          this.addPersistentAngerSaveData(output);
          this.getSoundVariant()
-@@ -252,6 +_,10 @@
+@@ -253,6 +_,10 @@
          super.readAdditionalSaveData(input);
          VariantUtils.readVariant(input, Registries.WOLF_VARIANT).ifPresent(this::setVariant);
          this.setCollarColor(input.read("CollarColor", DyeColor.LEGACY_ID_CODEC).orElse(DEFAULT_COLLAR_COLOR));
@@ -199,7 +230,7 @@
          this.readPersistentAngerSaveData(this.level(), input);
          input.read("sound_variant", ResourceKey.codec(Registries.WOLF_SOUND_VARIANT))
              .flatMap(soundVariant -> this.registryAccess().lookupOrThrow(Registries.WOLF_SOUND_VARIANT).get((ResourceKey<WolfSoundVariant>)soundVariant))
-@@ -275,6 +_,10 @@
+@@ -276,11 +_,15 @@
          }
  
          this.setSoundVariant(WolfSoundVariants.pickRandomSoundVariant(this.registryAccess(), level.getRandom()));
@@ -210,7 +241,34 @@
          return super.finalizeSpawn(level, difficulty, spawnReason, groupData);
      }
  
-@@ -323,6 +_,11 @@
+     @Override
+-    public @Nullable SoundEvent getAmbientSound() {
++    protected @Nullable SoundEvent getAmbientSound() {
+         if (this.isAngry()) {
+             return this.getSoundSet().growlSound().map(Holder::value).orElse(null);
+         } else if (this.random.nextInt(3) == 0) {
+@@ -293,17 +_,17 @@
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getHurtSound(DamageSource source) {
++    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
+         return this.canArmorAbsorb(source) ? SoundEvents.WOLF_ARMOR_DAMAGE : this.getSoundSet().hurtSound().map(Holder::value).orElse(null);
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getDeathSound() {
++    protected @Nullable SoundEvent getDeathSound() {
+         return this.getSoundSet().deathSound().map(Holder::value).orElse(null);
+     }
+ 
+     @Override
+-    public float getSoundVolume() {
++    protected float getSoundVolume() {
+         return 0.4F;
+     }
+ 
+@@ -326,6 +_,11 @@
      public void tick() {
          super.tick();
          if (this.isAlive()) {
@@ -222,18 +280,17 @@
              this.interestedAngleO = this.interestedAngle;
              if (this.isInterested()) {
                  this.interestedAngle = this.interestedAngle + (1.0F - this.interestedAngle) * 0.4F;
-@@ -404,8 +_,9 @@
-             return false;
+@@ -408,7 +_,8 @@
          }
  
-+        if (!super.hurtServer(level, source, damage)) return false; // CraftBukkit
          this.setOrderedToSit(false);
 -        return super.hurtServer(level, source, damage);
++        if (!super.hurtServer(level, source, damage)) return false; // CraftBukkit
 +        return true; // CraftBukkit
      }
  
      @Override
-@@ -434,7 +_,7 @@
+@@ -437,7 +_,7 @@
      protected void applyTamingSideEffects() {
          if (this.isTame()) {
              this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(40.0);
@@ -242,45 +299,21 @@
          } else {
              this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(8.0);
          }
-@@ -484,7 +_,7 @@
-                     this.setOrderedToSit(!this.isOrderedToSit());
-                     this.jumping = false;
-                     this.navigation.stop();
--                    this.setTarget(null);
+@@ -496,7 +_,7 @@
+                 this.setOrderedToSit(!this.isOrderedToSit());
+                 this.jumping = false;
+                 this.navigation.stop();
+-                this.setTarget(null);
 +                    this.setTarget((LivingEntity) null, EntityTargetEvent.TargetReason.FORGOT_TARGET); // CraftBukkit - reason
-                     return InteractionResult.SUCCESS.withoutItem();
-                 }
- 
-@@ -493,6 +_,25 @@
- 
-             DyeColor color = itemStack.get(DataComponents.DYE);
-             if (color != null && color != this.getCollarColor()) {
-+                // Paper start - Add EntityDyeEvent and CollarColorable interface
-+                final DyeColor originalColor = color;
-+                final io.papermc.paper.event.entity.EntityDyeEvent event = new io.papermc.paper.event.entity.EntityDyeEvent(this.getBukkitEntity(), org.bukkit.DyeColor.getByWoolData((byte) color.getId()), (org.bukkit.entity.Player) player.getBukkitEntity());
-+                if (!event.callEvent()) {
-+                    if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
-+                        this.resendPossiblyDesyncedDataValues(java.util.List.of(DATA_COLLAR_COLOR), serverPlayer);
-+                    }
-+                    if (!player.hasInfiniteMaterials()) {
-+                        player.containerMenu.forceHeldSlot(hand);
-+                    }
-+                    return InteractionResult.FAIL;
-+                }
-+                color = DyeColor.byId(event.getColor().getWoolData());
-+                if (originalColor != color) {
-+                    if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
-+                        this.resendPossiblyDesyncedDataValues(java.util.List.of(DATA_COLLAR_COLOR), serverPlayer);
-+                    }
-+                }
-+                // Paper end - Add EntityDyeEvent and CollarColorable interface
-                 this.setCollarColor(color);
-                 itemStack.consume(1, player);
-                 return InteractionResult.SUCCESS;
-@@ -501,13 +_,28 @@
+                 return InteractionResult.SUCCESS.withoutItem();
+             } else {
+                 return interactionResult;
+@@ -505,13 +_,28 @@
              itemStack.consume(1, player);
              this.tryToTame(player);
              return InteractionResult.SUCCESS_SERVER;
+-        } else {
+-            return super.mobInteract(player, hand);
 +        // Purpur start - Configurable chance for wolves to spawn rabid
 +        } else if (this.level().purpurConfig.wolfMilkCuresRabies && itemStack.getItem() == Items.MILK_BUCKET && this.isRabid()) {
 +            if (!player.isCreative()) {
@@ -296,8 +329,8 @@
 +            return InteractionResult.SUCCESS_SERVER;
 +        // Purpur end - Configurable chance for wolves to spawn rabid
          }
- 
-         return super.mobInteract(player, hand);
++
++        return super.mobInteract(player, hand);
      }
  
      private void tryToTame(Player player) {
@@ -307,7 +340,16 @@
              this.tame(player);
              this.navigation.stop();
              this.setTarget(null);
-@@ -660,7 +_,8 @@
+@@ -586,7 +_,7 @@
+         return DyeColor.byId(this.entityData.get(DATA_COLLAR_COLOR));
+     }
+ 
+-    public void setCollarColor(DyeColor color) {
++    private void setCollarColor(DyeColor color) {
+         this.entityData.set(DATA_COLLAR_COLOR, color.getId());
+     }
+ 
+@@ -664,7 +_,8 @@
          return new Vec3(0.0, 0.6F * this.getEyeHeight(), this.getBbWidth() * 0.4F);
      }
  

@@ -1,6 +1,15 @@
 --- a/net/minecraft/world/entity/OminousItemSpawner.java
 +++ b/net/minecraft/world/entity/OminousItemSpawner.java
-@@ -77,7 +_,7 @@
+@@ -32,7 +_,7 @@
+     private static final String TAG_ITEM = "item";
+     private static final EntityDataAccessor<ItemStack> DATA_ITEM = SynchedEntityData.defineId(OminousItemSpawner.class, EntityDataSerializers.ITEM_STACK);
+     public static final int TICKS_BEFORE_ABOUT_TO_SPAWN_SOUND = 36;
+-    public long spawnItemAfterTicks;
++    private long spawnItemAfterTicks;
+ 
+     public OminousItemSpawner(EntityType<? extends OminousItemSpawner> type, Level level) {
+         super(type, level);
+@@ -82,7 +_,7 @@
                      spawnedEntity = this.spawnProjectile(level, projectileItem, item);
                  } else {
                      spawnedEntity = new ItemEntity(level, this.getX(), this.getY(), this.getZ(), item);
@@ -9,21 +18,24 @@
                  }
  
                  level.levelEvent(3021, this.blockPosition(), 1);
-@@ -91,7 +_,7 @@
-         ProjectileItem.DispenseConfig dispenseConfig = projectileItem.createDispenseConfig();
-         dispenseConfig.overrideDispenseEvent().ifPresent(event -> level.levelEvent(event, this.blockPosition(), 0));
+@@ -113,9 +_,9 @@
+                     sound.volume().sample(this.random),
+                     sound.pitch().sample(this.random)
+                 )
+-            );
++        ).spawn(org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.OMINOUS_ITEM_SPAWNER); // Paper - fixes and addition to spawn reason API
          Direction direction = Direction.DOWN;
 -        Projectile projectile = Projectile.spawnProjectileUsingShoot(
 +        Projectile projectile = Projectile.spawnProjectileUsingShootDelayed( // Paper - fixes and addition to spawn reason API
              projectileItem.asProjectile(level, this.position(), item, direction),
              level,
              item,
-@@ -100,7 +_,7 @@
-             direction.getStepZ(),
-             dispenseConfig.power(),
-             dispenseConfig.uncertainty()
--        );
-+        ).spawn(org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.OMINOUS_ITEM_SPAWNER); // Paper - fixes and addition to spawn reason API
-         projectile.setOwner(this);
-         return projectile;
+@@ -203,7 +_,7 @@
+         return this.getEntityData().get(DATA_ITEM);
      }
+ 
+-    public void setItem(ItemStack itemStack) {
++    private void setItem(ItemStack itemStack) {
+         this.getEntityData().set(DATA_ITEM, itemStack);
+     }
+ 

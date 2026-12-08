@@ -1,38 +1,92 @@
 --- a/net/minecraft/world/level/block/FrostedIceBlock.java
 +++ b/net/minecraft/world/level/block/FrostedIceBlock.java
-@@ -36,6 +_,7 @@
+@@ -12,17 +_,21 @@
+ import net.minecraft.world.level.LightLayer;
+ import net.minecraft.world.level.block.state.BlockBehaviour;
+ import net.minecraft.world.level.block.state.BlockState;
++import net.minecraft.world.level.block.state.StateDefinition;
++import net.minecraft.world.level.block.state.properties.BlockStateProperties;
++import net.minecraft.world.level.block.state.properties.IntegerProperty;
+ import net.minecraft.world.level.redstone.Orientation;
+ import org.jspecify.annotations.Nullable;
+ 
+-public class FrostedIceBlock extends CrackingIceBlock {
++public class FrostedIceBlock extends IceBlock {
++    public static final int MAX_AGE = 3;
++    public static final IntegerProperty AGE = BlockStateProperties.AGE_3;
+     private static final int NEIGHBORS_TO_AGE = 4;
+     private static final int NEIGHBORS_TO_MELT = 2;
+-    private static final int MIN_TICK_DELAY = 20;
+-    private static final int MAX_TICK_DELAY = 40;
+ 
+     public FrostedIceBlock(BlockBehaviour.Properties properties) {
+         super(properties);
++        this.registerDefaultState(this.stateDefinition.any().setValue(AGE, 0));
+     }
+ 
+     @Override
+@@ -32,10 +_,40 @@
  
      @Override
      protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+-        if (this.shouldEnvironmentIncreaseCracking(state, level, pos, random) && this.slightlyMelt(state, level, pos)) {
+-            this.propagateMelting(level, pos, random);
 +        if (!level.paperConfig().environment.frostedIce.enabled) return; // Paper - Frosted ice options
-         if (random.nextInt(3) == 0 || this.fewerNeigboursThan(level, pos, 4)) {
-             int brightness = level.dimension() == Level.END ? level.getBrightness(LightLayer.BLOCK, pos) : level.getMaxLocalRawBrightness(pos);
-             if (brightness > 11 - state.getValue(AGE) - state.getLightDampening() && this.slightlyMelt(state, level, pos)) {
-@@ -45,7 +_,7 @@
-                     neighborPos.setWithOffset(pos, direction);
-                     BlockState neighbour = level.getBlockState(neighborPos);
-                     if (neighbour.is(this) && !this.slightlyMelt(neighbour, level, neighborPos)) {
--                        level.scheduleTick(neighborPos, this, Mth.nextInt(random, 20, 40));
++        if (random.nextInt(3) == 0 || this.fewerNeigboursThan(level, pos, 4)) {
++            int brightness = level.dimension() == Level.END ? level.getBrightness(LightLayer.BLOCK, pos) : level.getMaxLocalRawBrightness(pos);
++            if (brightness > 11 - state.getValue(AGE) - state.getLightDampening() && this.slightlyMelt(state, level, pos)) {
++                BlockPos.MutableBlockPos neighborPos = new BlockPos.MutableBlockPos();
++
++                for (Direction direction : Direction.values()) {
++                    neighborPos.setWithOffset(pos, direction);
++                    BlockState neighbour = level.getBlockState(neighborPos);
++                    if (neighbour.is(this) && !this.slightlyMelt(neighbour, level, neighborPos)) {
 +                        level.scheduleTick(neighborPos, this, Mth.nextInt(random, level.paperConfig().environment.frostedIce.delay.min, level.paperConfig().environment.frostedIce.delay.max)); // Paper - Frosted ice options
-                     }
-                 }
- 
-@@ -53,12 +_,17 @@
-             }
-         }
- 
--        level.scheduleTick(pos, this, Mth.nextInt(random, 20, 40));
++                    }
++                }
++
++                return;
++            }
++        }
++
 +        level.scheduleTick(pos, this, Mth.nextInt(random, level.paperConfig().environment.frostedIce.delay.min, level.paperConfig().environment.frostedIce.delay.max)); // Paper - Frosted ice options
-     }
- 
-     private boolean slightlyMelt(BlockState state, Level level, BlockPos pos) {
-         int age = state.getValue(AGE);
-         if (age < 3) {
++    }
++
++    private boolean slightlyMelt(BlockState state, Level level, BlockPos pos) {
++        int age = state.getValue(AGE);
++        if (age < 3) {
 +            // Paper start - FrostedIce BlockFadeEvent
 +            if (org.bukkit.craftbukkit.event.CraftEventFactory.callBlockFadeEvent(level, pos, state.setValue(AGE, age + 1)).isCancelled()) {
 +                return false;
 +            }
 +            // Paper end - FrostedIce BlockFadeEvent
-             level.setBlock(pos, state.setValue(AGE, age + 1), 2);
-             return false;
++            level.setBlock(pos, state.setValue(AGE, age + 1), 2);
++            return false;
          } else {
+-            level.scheduleTick(pos, this, this.getTickDelay(random));
++            this.melt(state, level, pos);
++            return true;
+         }
+     }
+ 
+@@ -64,18 +_,9 @@
+         return true;
+     }
+ 
+-    protected boolean shouldEnvironmentIncreaseCracking(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+-        if (random.nextInt(3) != 0 && !this.fewerNeigboursThan(level, pos, 4)) {
+-            return false;
+-        }
+-
+-        int brightness = level.dimension() == Level.END ? level.getBrightness(LightLayer.BLOCK, pos) : level.getMaxLocalRawBrightness(pos);
+-        return brightness > 11 - state.getValue(AGE) - state.getLightDampening();
+-    }
+-
+     @Override
+-    protected int getTickDelay(RandomSource random) {
+-        return Mth.nextInt(random, 20, 40);
++    protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
++        builder.add(AGE);
+     }
+ 
+     @Override

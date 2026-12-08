@@ -1,16 +1,53 @@
 --- a/net/minecraft/world/level/block/entity/JigsawBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/JigsawBlockEntity.java
-@@ -139,7 +_,12 @@
+@@ -1,11 +_,9 @@
+ package net.minecraft.world.level.block.entity;
+ 
+-import com.mojang.logging.LogUtils;
+ import com.mojang.serialization.Codec;
+-import java.util.Optional;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Holder;
+-import net.minecraft.core.HolderGetter;
++import net.minecraft.core.HolderLookup;
+ import net.minecraft.core.Registry;
+ import net.minecraft.core.registries.Registries;
+ import net.minecraft.data.worldgen.Pools;
+@@ -23,10 +_,8 @@
+ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplate;
+ import net.minecraft.world.level.storage.ValueInput;
+ import net.minecraft.world.level.storage.ValueOutput;
+-import org.slf4j.Logger;
+ 
+ public class JigsawBlockEntity extends BlockEntity {
+-    private static final Logger LOGGER = LogUtils.getLogger();
+     public static final Codec<ResourceKey<StructureTemplatePool>> POOL_CODEC = ResourceKey.codec(Registries.TEMPLATE_POOL);
+     public static final Identifier EMPTY_ID = Identifier.withDefaultNamespace("empty");
+     private static final int DEFAULT_PLACEMENT_PRIORITY = 0;
+@@ -136,19 +_,20 @@
+     }
+ 
+     @Override
+-    public CompoundTag getUpdateTag(HolderGetter.Provider registries) {
++    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+         return this.saveCustomOnly(registries);
+     }
+ 
      public void generate(ServerLevel level, int levels, boolean keepJigsaws) {
          BlockPos position = this.getBlockPos().relative(this.getBlockState().getValue(JigsawBlock.ORIENTATION).front());
          Registry<StructureTemplatePool> poolRegistry = level.registryAccess().lookupOrThrow(Registries.TEMPLATE_POOL);
--        Holder<StructureTemplatePool> pool = poolRegistry.getOrThrow(this.pool);
+-        Optional<Holder.Reference<StructureTemplatePool>> pool = poolRegistry.get(this.pool);
+-        if (pool.isPresent()) {
+-            JigsawPlacement.generateJigsaw(level, pool.get(), this.target, levels, position, keepJigsaws);
+-        } else {
+-            LOGGER.error("Unable to generate jigsaw with missing target pool {}", this.pool.identifier());
 +        // Paper start - Replace getHolderOrThrow with a null check
 +        Holder<StructureTemplatePool> pool = poolRegistry.get(this.pool).orElse(null);
 +        if (pool == null) {
 +            return;
-+        }
+         }
 +        // Paper end - Replace getHolderOrThrow with a null check
-         JigsawPlacement.generateJigsaw(level, pool, this.target, levels, position, keepJigsaws);
++        JigsawPlacement.generateJigsaw(level, pool, this.target, levels, position, keepJigsaws);
      }
  
+     public enum JointType implements StringRepresentable {

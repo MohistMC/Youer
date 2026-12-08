@@ -1,6 +1,107 @@
 --- a/net/minecraft/world/level/block/grower/TreeGrower.java
 +++ b/net/minecraft/world/level/block/grower/TreeGrower.java
-@@ -114,7 +_,13 @@
+@@ -1,7 +_,10 @@
+ package net.minecraft.world.level.block.grower;
+ 
+ import com.mojang.datafixers.util.Pair;
++import com.mojang.serialization.Codec;
++import it.unimi.dsi.fastutil.objects.Object2ObjectArrayMap;
+ import java.util.List;
++import java.util.Map;
+ import java.util.Optional;
+ import java.util.OptionalInt;
+ import net.minecraft.core.BlockPos;
+@@ -23,40 +_,54 @@
+ import org.jspecify.annotations.Nullable;
+ 
+ public final class TreeGrower {
++    private static final Map<String, TreeGrower> GROWERS = new Object2ObjectArrayMap<>();
++    public static final Codec<TreeGrower> CODEC = Codec.stringResolver(g -> g.name, GROWERS::get);
+     public static final TreeGrower OAK = new TreeGrower(
++        "oak",
+         WeightedList.of(new Weighted<>(TreeFeatures.OAK, 9), new Weighted<>(TreeFeatures.FANCY_OAK, 1)),
+         WeightedList.of(),
+         WeightedList.of(new Weighted<>(TreeFeatures.OAK_BEES_005, 9), new Weighted<>(TreeFeatures.FANCY_OAK_BEES_005, 1)),
+         TreeFeatures.OAK
+     );
+     public static final TreeGrower SPRUCE = new TreeGrower(
++        "spruce",
+         WeightedList.of(TreeFeatures.SPRUCE),
+         WeightedList.of(new Weighted<>(TreeFeatures.MEGA_SPRUCE, 1), new Weighted<>(TreeFeatures.MEGA_PINE, 1)),
+         WeightedList.of(),
+         TreeFeatures.SPRUCE
+     );
+     public static final TreeGrower MANGROVE = new TreeGrower(
++        "mangrove",
+         WeightedList.of(new Weighted<>(TreeFeatures.MANGROVE, 15), new Weighted<>(TreeFeatures.TALL_MANGROVE, 85)),
+         WeightedList.of(),
+         WeightedList.of(),
+         TreeFeatures.MANGROVE
+     );
+     public static final TreeGrower AZALEA = new TreeGrower(
+-        WeightedList.of(TreeFeatures.AZALEA_TREE), WeightedList.of(), WeightedList.of(), TreeFeatures.AZALEA_TREE
++        "azalea", WeightedList.of(TreeFeatures.AZALEA_TREE), WeightedList.of(), WeightedList.of(), TreeFeatures.AZALEA_TREE
+     );
+     public static final TreeGrower BIRCH = new TreeGrower(
+-        WeightedList.of(TreeFeatures.BIRCH), WeightedList.of(), WeightedList.of(TreeFeatures.BIRCH_BEES_005), TreeFeatures.BIRCH
++        "birch", WeightedList.of(TreeFeatures.BIRCH), WeightedList.of(), WeightedList.of(TreeFeatures.BIRCH_BEES_005), TreeFeatures.BIRCH
+     );
+     public static final TreeGrower JUNGLE = new TreeGrower(
+-        WeightedList.of(TreeFeatures.JUNGLE_TREE_NO_VINE), WeightedList.of(TreeFeatures.MEGA_JUNGLE_TREE), WeightedList.of(), TreeFeatures.JUNGLE_TREE_NO_VINE
+-    );
+-    public static final TreeGrower ACACIA = new TreeGrower(WeightedList.of(TreeFeatures.ACACIA), WeightedList.of(), WeightedList.of(), TreeFeatures.ACACIA);
++        "jungle",
++        WeightedList.of(TreeFeatures.JUNGLE_TREE_NO_VINE),
++        WeightedList.of(TreeFeatures.MEGA_JUNGLE_TREE),
++        WeightedList.of(),
++        TreeFeatures.JUNGLE_TREE_NO_VINE
++    );
++    public static final TreeGrower ACACIA = new TreeGrower(
++        "acacia", WeightedList.of(TreeFeatures.ACACIA), WeightedList.of(), WeightedList.of(), TreeFeatures.ACACIA
++    );
+     public static final TreeGrower CHERRY = new TreeGrower(
+-        WeightedList.of(TreeFeatures.CHERRY), WeightedList.of(), WeightedList.of(TreeFeatures.CHERRY_BEES_005), TreeFeatures.CHERRY
+-    );
+-    public static final TreeGrower DARK_OAK = new TreeGrower(WeightedList.of(), WeightedList.of(TreeFeatures.DARK_OAK), WeightedList.of(), null);
+-    public static final TreeGrower PALE_OAK = new TreeGrower(WeightedList.of(), WeightedList.of(TreeFeatures.PALE_OAK_BONEMEAL), WeightedList.of(), null);
++        "cherry", WeightedList.of(TreeFeatures.CHERRY), WeightedList.of(), WeightedList.of(TreeFeatures.CHERRY_BEES_005), TreeFeatures.CHERRY
++    );
++    public static final TreeGrower DARK_OAK = new TreeGrower("dark_oak", WeightedList.of(), WeightedList.of(TreeFeatures.DARK_OAK), WeightedList.of(), null);
++    public static final TreeGrower PALE_OAK = new TreeGrower(
++        "pale_oak", WeightedList.of(), WeightedList.of(TreeFeatures.PALE_OAK_BONEMEAL), WeightedList.of(), null
++    );
+     public static final TreeGrower POPLAR = new TreeGrower(
++        "poplar",
+         WeightedList.of(
+             new Weighted<>(TreeFeatures.RED_POPLAR, 1), new Weighted<>(TreeFeatures.ORANGE_POPLAR, 1), new Weighted<>(TreeFeatures.YELLOW_POPLAR, 1)
+         ),
+@@ -64,21 +_,25 @@
+         WeightedList.of(),
+         TreeFeatures.RED_POPLAR
+     );
++    private final String name;
+     private final WeightedList<ResourceKey<Feature>> trees;
+     private final WeightedList<ResourceKey<Feature>> megaTrees;
+     private final WeightedList<ResourceKey<Feature>> flowerTrees;
+     private final @Nullable ResourceKey<Feature> shortestTreeType;
+ 
+     public TreeGrower(
++        String name,
+         WeightedList<ResourceKey<Feature>> trees,
+         WeightedList<ResourceKey<Feature>> megaTrees,
+         WeightedList<ResourceKey<Feature>> flowerTrees,
+         @Nullable ResourceKey<Feature> shortestTreeType
+     ) {
++        this.name = name;
+         this.trees = trees;
+         this.megaTrees = megaTrees;
+         this.flowerTrees = flowerTrees;
+         this.shortestTreeType = shortestTreeType;
++        GROWERS.put(name, this);
+     }
+ 
+     private @Nullable ResourceKey<Feature> getConfiguredFeature(RandomSource random, boolean hasFlowers) {
+@@ -93,7 +_,13 @@
          ResourceKey<Feature> megaFeatureKey = this.getConfiguredMegaFeature(random);
          if (megaFeatureKey != null) {
              Holder<Feature> featureHolder = level.registryAccess().lookupOrThrow(Registries.FEATURE).get(megaFeatureKey).orElse(null);
@@ -14,7 +115,7 @@
                  Optional<TreeGrower.TwoByTwoSaplingPos> twoByTwoSaplingPos = findTwoByTwoSaplingPos(level, state, pos);
                  if (twoByTwoSaplingPos.isPresent()) {
                      int dx = twoByTwoSaplingPos.get().offsetX();
-@@ -138,10 +_,16 @@
+@@ -117,10 +_,16 @@
          }
  
          Holder<Feature> featureHolder = level.registryAccess().lookupOrThrow(Registries.FEATURE).get(featureKey).orElse(null);
@@ -31,7 +132,7 @@
          Feature feature = featureHolder.value();
          removeSapling(level, pos);
          if (feature.place(level, generator, random, pos)) {
-@@ -229,4 +_,10 @@
+@@ -208,4 +_,10 @@
  
      private record TwoByTwoSaplingPos(int offsetX, int offsetZ, List<Pair<BlockState, BlockPos>> groundLevelSurroundingBlocks) {
      }

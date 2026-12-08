@@ -1,9 +1,9 @@
 --- a/net/minecraft/world/entity/boss/wither/WitherBoss.java
 +++ b/net/minecraft/world/entity/boss/wither/WitherBoss.java
 @@ -48,6 +_,7 @@
- import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
  import net.minecraft.world.entity.projectile.hurtingprojectile.WitherSkull;
  import net.minecraft.world.entity.projectile.hurtingprojectile.windcharge.WindCharge;
+ import net.minecraft.world.entity.projectile.throwableitemprojectile.IceBall;
 +import net.minecraft.world.item.ItemStack;
  import net.minecraft.world.item.Items;
  import net.minecraft.world.level.Level;
@@ -36,16 +36,13 @@
      public final ServerBossEvent bossEvent = Util.make(
          new ServerBossEvent(Mth.createInsecureUUID(this.random), this.getDisplayName(), BossEvent.BossBarColor.PURPLE, BossEvent.BossBarOverlay.PROGRESS),
          e -> e.setDarkenScreen(true)
-@@ -79,14 +_,159 @@
-     private static final TargetingConditions.Selector LIVING_ENTITY_SELECTOR = (target, level) -> !target.is(EntityTypeTags.WITHER_FRIENDS)
-         && target.attackable();
-     private static final TargetingConditions TARGETING_CONDITIONS = TargetingConditions.forCombat().range(20.0).selector(LIVING_ENTITY_SELECTOR);
-+    private java.util.@Nullable UUID summoner; // Purpur - Summoner API
-+    private org.purpurmc.purpur.controller.FlyingWithSpacebarMoveControllerWASD purpurController; // Purpur - Ridables
+@@ -82,7 +_,152 @@
  
      public WitherBoss(EntityType<? extends WitherBoss> type, Level level) {
          super(type, level);
 -        this.moveControl = new FlyingMoveControl<>(this, 10, false);
++    private java.util.@Nullable UUID summoner; // Purpur - Summoner API
++    private org.purpurmc.purpur.controller.FlyingWithSpacebarMoveControllerWASD purpurController; // Purpur - Ridables
 +        // Purpur start - Ridables
 +        this.purpurController = new org.purpurmc.purpur.controller.FlyingWithSpacebarMoveControllerWASD<>(this, 0.1F);
 +        this.moveControl = new FlyingMoveControl<>(this, 10, false) {
@@ -59,10 +56,6 @@
 +            }
 +        };
 +        // Purpur end - Ridables
-         this.setHealth(this.getMaxHealth());
-         this.xpReward = 50;
-     }
- 
 +    // Purpur start - Summoner API
 +    public java.util.@Nullable UUID getSummoner() {
 +        return summoner;
@@ -194,9 +187,9 @@
 +    }
 +    // Purpur end - Mobs always drop experience
 +
-     @Override
-     protected PathNavigation createNavigation(Level level) {
-         FlyingPathNavigation flyingPathNavigation = new FlyingPathNavigation(this, level);
+         this.setHealth(this.getMaxHealth());
+         this.xpReward = 50;
+     }
 @@ -97,11 +_,13 @@
  
      @Override
@@ -227,6 +220,27 @@
      }
  
      @Override
+@@ -137,17 +_,17 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return SoundEvents.WITHER_AMBIENT;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.WITHER_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.WITHER_DEATH;
+     }
+ 
 @@ -259,19 +_,54 @@
  
      @Override
@@ -281,7 +295,7 @@
  
              this.setInvulnerableTicks(newCount);
              if (this.tickCount % 10 == 0) {
--                this.heal(10.0F);
+-                this.healNaturally(10.0F);
 +                this.heal(this.getMaxHealth() / 30, EntityRegainHealthEvent.RegainReason.WITHER_SPAWN); // Purpur - Configurable entity base attributes // CraftBukkit
              }
          } else {
@@ -304,11 +318,13 @@
                      boolean destroyed = false;
                      int width = Mth.floor(this.getBbWidth() / 2.0F + 1.0F);
                      int height = Mth.floor(this.getBbHeight());
-@@ -334,7 +_,14 @@
+@@ -333,8 +_,15 @@
+                         this.getBlockZ() + width
                      )) {
                          BlockState state = level.getBlockState(blockPos);
-                         if (canDestroy(state)) {
+-                        if (canDestroy(state)) {
 -                            destroyed = level.destroyBlock(blockPos, true, this) || destroyed;
++                        if (state.canEntityDestroy(this.level(), blockPos, this) && net.neoforged.neoforge.event.EventHooks.onEntityDestroyBlock(this, blockPos, state)) {
 +                            // CraftBukkit start
 +                            if (!CraftEventFactory.callEntityChangeBlockEvent(this, blockPos, Blocks.AIR.defaultBlockState())) {
 +                                continue;
@@ -320,19 +336,7 @@
                          }
                      }
  
-@@ -344,14 +_,18 @@
-                 }
-             }
- 
--            if (this.tickCount % 20 == 0) {
--                this.heal(1.0F);
-+            // Purpur start - Customizable wither health and healing - customizable heal rate and amount
-+            if (this.tickCount % level().purpurConfig.witherHealthRegenDelay == 0) {
-+                this.heal(level().purpurConfig.witherHealthRegenAmount, org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason.REGEN); // CraftBukkit
-+                // Purpur end - Customizable wither health and healing
-             }
- 
-             this.bossEvent.setProgress(this.getHealth() / this.getMaxHealth());
+@@ -352,6 +_,8 @@
          }
      }
  
@@ -350,7 +354,7 @@
          if (netherStar != null) {
              netherStar.setExtendedLifetime();
          }
-@@ -495,15 +_,22 @@
+@@ -495,6 +_,9 @@
  
      @Override
      public void checkDespawn() {
@@ -358,24 +362,8 @@
 +            return;
 +        }
          if (this.level().getDifficulty() == Difficulty.PEACEFUL && !this.getType().isAllowedInPeaceful()) {
--            this.discard();
-+            this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+             this.discard();
          } else {
-             this.noActionTime = 0;
-         }
-     }
- 
--    @Override
--    public boolean addEffect(MobEffectInstance newEffect, @Nullable Entity source) {
-+    // Paper start - Only allow plugins to bypass this requirement
-+    public boolean addEffect(final MobEffectInstance newEffect, final @Nullable Entity source, final org.bukkit.event.entity.EntityPotionEffectEvent.Cause cause, final boolean fireEvent) {
-+        if (cause == org.bukkit.event.entity.EntityPotionEffectEvent.Cause.PLUGIN) {
-+            return super.addEffect(newEffect, source, cause, fireEvent);
-+        }
-+        // Paper end - Only allow plugins to bypass this requirement
-         return false;
-     }
- 
 @@ -533,11 +_,11 @@
      }
  
@@ -390,7 +378,7 @@
      }
  
      public boolean isPowered() {
-@@ -546,17 +_,24 @@
+@@ -546,20 +_,27 @@
  
      @Override
      protected boolean canRide(Entity vehicle) {
@@ -401,7 +389,6 @@
      @Override
      public boolean canUsePortal(boolean ignorePassenger) {
 -        return false;
--    }
 +        return this.canPortal; // Paper
 +    }
 +
@@ -410,11 +397,18 @@
 +        this.canPortal = canPortal;
 +    }
 +    // Paper end
- 
-     @Override
-     public boolean canBeAffected(MobEffectInstance newEffect) {
--        return newEffect.is(MobEffects.WITHER) ? false : super.canBeAffected(newEffect);
++
++    @Override
++    public boolean canBeAffected(MobEffectInstance newEffect) {
 +        return (!newEffect.is(MobEffects.WITHER) || !this.level().paperConfig().entities.mobEffects.immuneToWitherEffect.wither) && super.canBeAffected(newEffect); // Paper
      }
  
      private class WitherDoNothingGoal extends Goal {
+-        public WitherDoNothingGoal() {
+-            this.setFlags(EnumSet.of(Goal.Flag.MOVE, Goal.Flag.JUMP, Goal.Flag.LOOK));
+-        }
+-
+-        @Override
+         public boolean canUse() {
+             return WitherBoss.this.getInvulnerableTicks() > 0;
+         }

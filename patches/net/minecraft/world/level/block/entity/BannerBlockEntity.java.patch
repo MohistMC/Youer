@@ -1,13 +1,31 @@
 --- a/net/minecraft/world/level/block/entity/BannerBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/BannerBlockEntity.java
-@@ -1,5 +_,6 @@
+@@ -1,7 +_,8 @@
  package net.minecraft.world.level.block.entity;
  
 +import java.util.List;
  import net.minecraft.core.BlockPos;
- import net.minecraft.core.HolderLookup;
+-import net.minecraft.core.HolderGetter;
++import net.minecraft.core.HolderLookup;
  import net.minecraft.core.component.DataComponentGetter;
-@@ -48,7 +_,7 @@
+ import net.minecraft.core.component.DataComponentMap;
+ import net.minecraft.core.component.DataComponents;
+@@ -22,8 +_,8 @@
+     public static final int MAX_PATTERNS = 6;
+     private static final String TAG_PATTERNS = "patterns";
+     private static final Component DEFAULT_NAME = Component.translatable("block.minecraft.banner");
+-    public @Nullable Component name;
+-    public DyeColor baseColor;
++    private @Nullable Component name;
++    private final DyeColor baseColor;
+     private BannerPatternLayers patterns = BannerPatternLayers.EMPTY;
+ 
+     public BannerBlockEntity(BlockPos worldPosition, BlockState blockState) {
+@@ -44,14 +_,14 @@
+     public @Nullable Component getCustomName() {
+         return this.name;
+     }
+-
      @Override
      protected void saveAdditional(ValueOutput output) {
          super.saveAdditional(output);
@@ -15,6 +33,10 @@
 +        if (!this.patterns.equals(BannerPatternLayers.EMPTY) || serialisingForNetwork.get()) { // Paper - always send patterns to client
              output.store("patterns", BannerPatternLayers.CODEC, this.patterns);
          }
+ 
++
+         output.storeNullable("CustomName", ComponentSerialization.CODEC, this.name);
+     }
  
 @@ -59,16 +_,25 @@
      protected void loadAdditional(ValueInput input) {
@@ -31,8 +53,9 @@
 +    // Paper start - always send patterns to client
 +    ThreadLocal<Boolean> serialisingForNetwork = ThreadLocal.withInitial(() -> Boolean.FALSE);
      @Override
-     public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
+-    public CompoundTag getUpdateTag(HolderGetter.Provider registries) {
 -        return this.saveWithoutMetadata(registries);
++    public CompoundTag getUpdateTag(HolderLookup.Provider registries) {
 +        Boolean wasSerialisingForNetwork = serialisingForNetwork.get();
 +        try {
 +            serialisingForNetwork.set(Boolean.TRUE);
@@ -44,7 +67,11 @@
      }
  
      public BannerPatternLayers getPatterns() {
-@@ -88,7 +_,7 @@
+@@ -84,14 +_,14 @@
+     public DyeColor getBaseColor() {
+         return this.baseColor;
+     }
+-
      @Override
      protected void applyImplicitComponents(DataComponentGetter components) {
          super.applyImplicitComponents(components);
@@ -53,6 +80,10 @@
          this.name = components.get(DataComponents.CUSTOM_NAME);
      }
  
++
+     @Override
+     protected void collectImplicitComponents(DataComponentMap.Builder components) {
+         super.collectImplicitComponents(components);
 @@ -104,4 +_,13 @@
          output.discard("patterns");
          output.discard("CustomName");

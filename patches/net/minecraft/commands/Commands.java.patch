@@ -8,7 +8,7 @@
  import com.mojang.brigadier.CommandDispatcher;
  import com.mojang.brigadier.ParseResults;
  import com.mojang.brigadier.StringReader;
-@@ -159,6 +_,7 @@
+@@ -135,6 +_,7 @@
  import org.slf4j.Logger;
  
  public class Commands {
@@ -16,66 +16,45 @@
      public static final String COMMAND_PREFIX = "/";
      private static final ThreadLocal<@Nullable ExecutionContext<CommandSourceStack>> CURRENT_EXECUTION_CONTEXT = new ThreadLocal<>();
      private static final Logger LOGGER = LogUtils.getLogger();
-@@ -173,6 +_,12 @@
-         @Override
-         public @Nullable Identifier suggestionId(ArgumentCommandNode<CommandSourceStack, ?> node) {
-             SuggestionProvider<CommandSourceStack> suggestionProvider = node.getCustomSuggestions();
-+            // Paper start - Server-side dimension suggestions
-+            if (suggestionProvider == null && node.getType() instanceof net.minecraft.commands.arguments.DimensionArgument
-+                && io.papermc.paper.configuration.GlobalConfiguration.get().commands.serverSideDimensionSuggestions) {
-+                return SuggestionProviders.getName(SuggestionProviders.ASK_SERVER);
-+            }
-+            // Paper end - Server-side dimension suggestions
-             return suggestionProvider != null ? SuggestionProviders.getName(suggestionProvider) : null;
-         }
- 
-@@ -183,6 +_,7 @@
- 
-         @Override
-         public boolean isRestricted(CommandNode<CommandSourceStack> node) {
-+            if (node.getRequirement() instanceof RestrictedMarker) return true; // Paper - restricted api
-             Predicate<CommandSourceStack> requirement = node.getRequirement();
-             return !requirement.test(this.noPermissionSource);
-         }
-@@ -190,6 +_,11 @@
-     private final CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
- 
-     public Commands(Commands.CommandSelection commandSelection, CommandBuildContext context) {
-+        // Paper start - Brigadier API - modern minecraft overloads that do not use redirects but are copies instead
-+        this(commandSelection, context, false);
-+    }
-+    public Commands(final Commands.CommandSelection commandSelection, final CommandBuildContext context, final boolean modern) {
-+        // Paper end - Brigadier API - modern minecraft overloads that do not use redirects but are copies instead
-         AdvancementCommands.register(this.dispatcher);
-         AttributeCommand.register(this.dispatcher, context);
-         ExecuteCommand.register(this.dispatcher, context);
-@@ -265,11 +_,11 @@
-             JfrCommand.register(this.dispatcher);
-         }
- 
+@@ -232,17 +_,17 @@
+         WeatherCommand.register(dispatcher);
+         WorldBorderCommand.register(dispatcher);
+         if (JvmProfiler.INSTANCE.isAvailable()) {
+-            JfrCommand.register(dispatcher);
+-        }
+-
 -        if (SharedConstants.DEBUG_CHASE_COMMAND) {
+-            ChaseCommand.register(dispatcher);
+-        }
+-
+-        if (SharedConstants.DEBUG_DEV_COMMANDS || DevUtil.IS_RUNNING_IN_IDE) {
+-            RaidCommand.register(dispatcher);
+-            DebugPathCommand.register(dispatcher);
+-            DebugMobSpawningCommand.register(dispatcher);
++            JfrCommand.register(this.dispatcher);
++        }
++
 +        if (org.purpurmc.purpur.PurpurConfig.registerMinecraftDisabledCommands || SharedConstants.DEBUG_CHASE_COMMAND) { // Purpur - register disabled minecraft commands
-             ChaseCommand.register(this.dispatcher);
-         }
- 
--        if (SharedConstants.DEBUG_DEV_COMMANDS || SharedConstants.IS_RUNNING_IN_IDE) {
++            ChaseCommand.register(this.dispatcher);
++        }
++
 +        if (org.purpurmc.purpur.PurpurConfig.registerMinecraftDebugCommands || SharedConstants.DEBUG_DEV_COMMANDS || SharedConstants.IS_RUNNING_IN_IDE) {  // Purpur - register minecraft debug commands
-             RaidCommand.register(this.dispatcher, context);
-             DebugPathCommand.register(this.dispatcher);
-             DebugMobSpawningCommand.register(this.dispatcher);
-@@ -289,6 +_,8 @@
-             OpCommand.register(this.dispatcher);
-             PardonCommand.register(this.dispatcher);
-             PardonIpCommand.register(this.dispatcher);
-+            UnbanCommand.register(this.dispatcher);
-+            UnBanIpCommand.register(this.dispatcher);
-             PerfCommand.register(this.dispatcher);
-             SaveAllCommand.register(this.dispatcher);
-             SaveOffCommand.register(this.dispatcher);
-@@ -297,13 +_,59 @@
-             StopCommand.register(this.dispatcher);
-             TransferCommand.register(this.dispatcher);
-             WhitelistCommand.register(this.dispatcher);
++            RaidCommand.register(this.dispatcher, context);
++            DebugPathCommand.register(this.dispatcher);
++            DebugMobSpawningCommand.register(this.dispatcher);
+             WardenSpawnTrackerCommand.register(dispatcher);
+             SpawnArmorTrimsCommand.register(dispatcher);
+             ServerPackCommand.register(dispatcher);
+@@ -264,15 +_,63 @@
+             SaveOffCommand.register(dispatcher);
+             SaveOnCommand.register(dispatcher);
+             SetPlayerIdleTimeoutCommand.register(dispatcher);
+-            StopCommand.register(dispatcher);
+-            TransferCommand.register(dispatcher);
+-            WhitelistCommand.register(dispatcher);
++            StopCommand.register(this.dispatcher);
++            TransferCommand.register(this.dispatcher);
++            WhitelistCommand.register(this.dispatcher);
 +            org.purpurmc.purpur.command.CreditsCommand.register(this.dispatcher); // Purpur - Add credits command
 +            org.purpurmc.purpur.command.DemoCommand.register(this.dispatcher); // Purpur - Add demo command
 +            org.purpurmc.purpur.command.PingCommand.register(this.dispatcher); // Purpur - Add ping command
@@ -87,10 +66,12 @@
          }
  
          if (commandSelection.includeIntegrated) {
-             PublishCommand.register(this.dispatcher);
-             UnpublishCommand.register(this.dispatcher);
-         }
--
+-            PublishCommand.register(dispatcher);
+-            UnpublishCommand.register(dispatcher);
+-        }
++            PublishCommand.register(this.dispatcher);
++            UnpublishCommand.register(this.dispatcher);
++        }
 +        net.neoforged.neoforge.event.EventHooks.onCommandRegister(this.dispatcher, commandSelection, context);
 +
 +        // Paper start - Vanilla command permission fixes
@@ -130,25 +111,18 @@
 +                    .redirect(flattenedAliasTarget));
 +        }
 +        // Paper end - Brigadier Command API
-         this.dispatcher.setConsumer(ExecutionCommandSource.resultConsumer());
++        this.dispatcher.setConsumer(ExecutionCommandSource.resultConsumer());
      }
  
-@@ -323,7 +_,24 @@
+     public void performPrefixedCommand(CommandSourceStack sender, String command) {
+@@ -285,6 +_,16 @@
      }
  
-     public void performCommand(ParseResults<CommandSourceStack> command, String commandString) {
-+        // Paper start
-+        this.performCommand(command, commandString, false);
-+    }
-+
-+    public void performCommand(ParseResults<CommandSourceStack> command, String commandString, boolean throwCommandError) {
-+        org.spigotmc.AsyncCatcher.catchOp("Cannot perform command async");
-+        // Paper end
-         CommandSourceStack sender = command.getContext().getSource();
-+        net.neoforged.neoforge.event.CommandEvent event = new net.neoforged.neoforge.event.CommandEvent(command);
+     public static void performCommand(CommandSourceStack executionContext, ParseBox.Result command, String commandString) {
++        var event = new net.neoforged.neoforge.event.CommandEvent(command);
 +        if (net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(event).isCanceled()) {
 +            if (event.getException() != null) {
-+                sender.sendFailure(Component.literal(Util.describeError(event.getException())));
++                executionContext.sendFailure(Component.literal(Util.describeError(event.getException())));
 +                LOGGER.error("'/{}' threw an exception", commandString, event.getException());
 +            }
 +            return;
@@ -156,27 +130,11 @@
 +        command = event.getParseResults();
 +
          Profiler.get().push(() -> "/" + commandString);
-         ContextChain<CommandSourceStack> commandChain = finishParsing(command, commandString, sender);
+         ContextChain<CommandSourceStack> commandChain = finishParsing(command, executionContext);
  
-@@ -336,10 +_,12 @@
-                     )
-                 );
-             }
--        } catch (Exception e) {
-+            // Paper start
-+        } catch (Throwable e) { // always gracefully handle it, no matter how bad:tm:
-+            if (throwCommandError) throw e; // rethrow directly if requested
-             MutableComponent hover = Component.literal(e.getMessage() == null ? e.getClass().getName() : e.getMessage());
--            if (LOGGER.isDebugEnabled()) {
--                LOGGER.error("Command exception: /{}", commandString, e);
-+            LOGGER.error("Command exception: /{}", commandString, e); // Paper - always show execution exception in console log
-+            if (sender.getServer().isDebugging() || LOGGER.isDebugEnabled()) { // Paper - Debugging
-                 StackTraceElement[] stackTrace = e.getStackTrace();
- 
-                 for (int i = 0; i < Math.min(stackTrace.length, 3); i++) {
-@@ -370,7 +_,11 @@
-             return ContextChain.tryFlatten(command.getContext().build(commandString))
-                 .orElseThrow(() -> CommandSyntaxException.BUILT_IN_EXCEPTIONS.dispatcherUnknownCommand().createWithContext(command.getReader()));
+@@ -325,7 +_,11 @@
+         try {
+             return command.unpack();
          } catch (CommandSyntaxException e) {
 -            sender.sendFailure(ComponentUtils.fromMessage(e.getRawMessage()));
 +            // Paper start - Add UnknownCommandEvent
@@ -187,7 +145,7 @@
              if (e.getInput() != null && e.getCursor() >= 0) {
                  int cursor = Math.min(e.getInput().length(), e.getCursor());
                  MutableComponent context = Component.empty()
-@@ -387,7 +_,17 @@
+@@ -342,7 +_,17 @@
                  }
  
                  context.append(Component.translatable("command.context.here").withStyle(ChatFormatting.RED, ChatFormatting.ITALIC));
@@ -206,10 +164,24 @@
              }
  
              return null;
-@@ -415,17 +_,110 @@
+@@ -370,20 +_,113 @@
      }
  
      public void sendCommands(ServerPlayer player) {
+-        player.connection.send(this.suggestionBox.toPacket(player));
+-    }
+-
+-    public static LiteralArgumentBuilder<CommandSourceStack> literal(String literal) {
+-        return LiteralArgumentBuilder.literal(literal);
+-    }
+-
+-    public static <T> RequiredArgumentBuilder<CommandSourceStack, T> argument(String name, ArgumentType<T> type) {
+-        return RequiredArgumentBuilder.argument(name, type);
+-    }
+-
+-    public static Predicate<String> createValidator(Commands.ParseFunction parser) {
+-        return value -> {
+-            try {
 +        // Paper start - Send empty commands if tab completion is disabled
 +        if (org.spigotmc.SpigotConfig.tabComplete < 0) {
 +            player.connection.send(new ClientboundCommandsPacket(new RootCommandNode<>(), COMMAND_NODE_INSPECTOR));
@@ -230,10 +202,8 @@
 +
 +    private void sendAsync(ServerPlayer player, RootCommandNode<CommandSourceStack> dispatcherRoot) {
 +        // Paper end - Perf: Async command map building
-         Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> playerCommands = new HashMap<>();
-         RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
--        playerCommands.put(this.dispatcher.getRoot(), root);
--        fillUsableCommands(this.dispatcher.getRoot(), root, player.createCommandSourceStack(), playerCommands);
++        Map<CommandNode<CommandSourceStack>, CommandNode<CommandSourceStack>> playerCommands = new HashMap<>();
++        RootCommandNode<CommandSourceStack> root = new RootCommandNode<>();
 +        // Paper start - Perf: Async command map building; pass copy of root
 +        playerCommands.put(dispatcherRoot, root);
 +        fillUsableCommands(dispatcherRoot, root, player.createCommandSourceStack(), playerCommands);
@@ -267,20 +237,20 @@
 +        }
 +        // CraftBukkit end
 +        } // Purpur - Skip events if there's no listeners
-         player.connection.send(new ClientboundCommandsPacket(root, COMMAND_NODE_INSPECTOR));
-     }
- 
++        player.connection.send(new ClientboundCommandsPacket(root, COMMAND_NODE_INSPECTOR));
++    }
++
 +    // Neo: Replaced by our own command merging logic
-     private static <S> void fillUsableCommands(CommandNode<S> source, CommandNode<S> target, S commandFilter, Map<CommandNode<S>, CommandNode<S>> converted) {
-         for (CommandNode<S> child : source.getChildren()) {
++    private static <S> void fillUsableCommands(CommandNode<S> source, CommandNode<S> target, S commandFilter, Map<CommandNode<S>, CommandNode<S>> converted) {
++        for (CommandNode<S> child : source.getChildren()) {
 +            // Paper start - Brigadier API
 +            if (child.clientNode != null) {
 +                child = child.clientNode;
 +            }
 +            // Paper end - Brigadier API
 +            if (!org.spigotmc.SpigotConfig.sendNamespaced && child.getName().contains(":")) continue; // Spigot
-             if (child.canUse(commandFilter)) {
-                 ArgumentBuilder<S, ?> builder = child.createBuilder();
++            if (child.canUse(commandFilter)) {
++                ArgumentBuilder<S, ?> builder = child.createBuilder();
 +                // Paper start
 +                /*
 +                Because of how commands can be yeeted right left and center due to bad bukkit practices
@@ -316,6 +286,9 @@
 +                    builder = redirectBuilder;
 +                }
 +                // Paper end
-                 if (builder.getRedirect() != null) {
-                     builder.redirect(converted.get(builder.getRedirect()));
-                 }
++                if (builder.getRedirect() != null) {
++                    builder.redirect(converted.get(builder.getRedirect()));
++                }
+                 parser.parse(new StringReader(value));
+                 return true;
+             } catch (CommandSyntaxException ignored) {

@@ -1,24 +1,26 @@
 --- a/net/minecraft/world/level/block/SculkBlock.java
 +++ b/net/minecraft/world/level/block/SculkBlock.java
-@@ -6,6 +_,7 @@
+@@ -8,6 +_,7 @@
  import net.minecraft.util.Mth;
  import net.minecraft.util.RandomSource;
  import net.minecraft.util.valueproviders.ConstantInt;
 +import net.minecraft.world.entity.Entity;
  import net.minecraft.world.level.LevelAccessor;
+ import net.minecraft.world.level.block.sounds.BlockSoundSet;
  import net.minecraft.world.level.block.state.BlockBehaviour;
- import net.minecraft.world.level.block.state.BlockState;
-@@ -32,8 +_,11 @@
+@@ -35,8 +_,13 @@
                  if (random.nextInt(xpPerGrowthSpawn) < charge) {
                      BlockPos growthPlacement = chargePos.above();
-                     BlockState growthState = this.getRandomGrowthState(level, growthPlacement, random, spreader.isWorldGeneration());
+                     BlockState growthState = this.getRandomGrowthState(level, growthPlacement, random, spreader);
+-                    BlockSoundSet blockSoundSet = growthState.getSounds(level);
 -                    level.setBlockAndUpdate(growthPlacement, growthState);
--                    level.playSound(null, chargePos, growthState.getSoundType().getPlaceSound(), SoundSource.BLOCKS, 1.0F, 1.0F);
++                    // Neo: use level-sensitive sound set getter
++                    BlockSoundSet blockSoundSet = growthState.getSounds(level, growthPlacement, null);
 +                    // CraftBukkit start - Call BlockSpreadEvent
 +                    if (org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockSpreadEvent(level, originPos, growthPlacement, growthState, 3)) {
 +                        level.playSound((Entity) null, chargePos, growthState.getSoundType().getPlaceSound(), SoundSource.BLOCKS, 1.0F, 1.0F);
 +                    }
 +                    // CraftBukkit end
+                     blockSoundSet.placeSound().ifPresent(placeSound -> level.playSound(null, chargePos, (Holder<SoundEvent>)placeSound, SoundSource.BLOCKS));
                  }
  
-                 return Math.max(0, charge - xpPerGrowthSpawn);

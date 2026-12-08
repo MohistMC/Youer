@@ -1,17 +1,98 @@
 --- a/net/minecraft/world/level/material/Fluid.java
 +++ b/net/minecraft/world/level/material/Fluid.java
-@@ -31,6 +_,10 @@
+@@ -1,17 +_,15 @@
+ package net.minecraft.world.level.material;
+ 
+ import java.util.Optional;
+-import java.util.OptionalDouble;
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Direction;
+ import net.minecraft.core.Holder;
+ import net.minecraft.core.IdMapper;
+ import net.minecraft.core.particles.ParticleOptions;
+ import net.minecraft.core.registries.BuiltInRegistries;
+-import net.minecraft.references.BlockItemIds;
+-import net.minecraft.resources.ResourceKey;
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.sounds.SoundEvent;
++import net.minecraft.tags.TagKey;
+ import net.minecraft.util.RandomSource;
+ import net.minecraft.world.entity.Entity;
+ import net.minecraft.world.entity.InsideBlockEffectApplier;
+@@ -26,51 +_,28 @@
+ import net.minecraft.world.phys.shapes.VoxelShape;
+ import org.jspecify.annotations.Nullable;
+ 
+-import net.neoforged.neoforge.common.extensions.FluidPropertiesExtension;
+ import net.neoforged.neoforge.common.extensions.IFluidExtension;
+ 
+ public abstract class Fluid implements IFluidExtension {
+     public static final IdMapper<FluidState> FLUID_STATE_REGISTRY = new IdMapper<>();
      protected final StateDefinition<Fluid, FluidState> stateDefinition;
+-    private final ResourceKey<Item> bucketItem;
+-    private final Optional<SoundEvent> pickupSound;
+-    private final @Nullable ParticleOptions dripParticle;
+-    private final float explosionResistance;
+-    private final boolean randomTicking;
      private FluidState defaultFluidState;
      private final Holder.Reference<Fluid> builtInRegistryHolder = BuiltInRegistries.FLUID.createIntrusiveHolder(this);
+-    private final float drag;
+-    private final FogType fogType;
+-    private final boolean useCameraPositionForFogDetection;
+-    private final float fallDistanceMultiplier;
+-    private final OptionalDouble dripstoneTransferProbability;
+-    private final boolean pathfindable;
 +    /// Neo: holds the fluid type representing this fluid for vanilla fluids
 +    private net.neoforged.neoforge.fluids.@Nullable FluidType neoForgeFluidType;
 +    /// Neo: holds the default resource of this fluid
 +    private net.neoforged.neoforge.transfer.fluid.@Nullable FluidResource defaultResource;
  
-     protected Fluid() {
+-    protected Fluid(Fluid.Properties properties) {
++    protected Fluid() {
          StateDefinition.Builder<Fluid, FluidState> builder = new StateDefinition.Builder<>(this);
-@@ -66,6 +_,10 @@
+         this.createFluidStateDefinition(builder);
+         this.stateDefinition = builder.create(Fluid::defaultFluidState, FluidState::new);
+-        this.registerDefaultState(this.makeDefaultState(this.stateDefinition.any()));
+-        this.bucketItem = properties.bucketItem;
+-        this.pickupSound = properties.pickupSound;
+-        this.dripParticle = properties.dripParticle;
+-        this.explosionResistance = properties.explosionResistance;
+-        this.randomTicking = properties.randomTicking;
+-        this.drag = properties.drag;
+-        this.fogType = properties.fogType;
+-        this.useCameraPositionForFogDetection = properties.useCameraPositionForFogDetection;
+-        this.fallDistanceMultiplier = properties.fallDistanceMultiplier;
+-        this.dripstoneTransferProbability = properties.dripstoneTransferProbability;
+-        this.pathfindable = properties.pathfindable;
++        this.registerDefaultState(this.stateDefinition.any());
+     }
+ 
+     protected void createFluidStateDefinition(StateDefinition.Builder<Fluid, FluidState> builder) {
+     }
+ 
+-    protected FluidState makeDefaultState(FluidState state) {
+-        return state;
+-    }
+-
+     public StateDefinition<Fluid, FluidState> getStateDefinition() {
+         return this.stateDefinition;
+     }
+@@ -83,13 +_,7 @@
+         return this.defaultFluidState;
+     }
+ 
+-    public ResourceKey<Item> getBucket() {
+-        return this.bucketItem;
+-    }
+-
+-    public float getFallDistanceMultiplier() {
+-        return this.fallDistanceMultiplier;
+-    }
++    public abstract Item getBucket();
+ 
+     protected void animateTick(Level level, BlockPos pos, FluidState fluidState, RandomSource random) {
+     }
+@@ -101,33 +_,31 @@
      }
  
      protected void entityInside(Level level, BlockPos pos, Entity entity, InsideBlockEffectApplier effectApplier) {
@@ -22,12 +103,164 @@
      }
  
      protected @Nullable ParticleOptions getDripParticle() {
-@@ -125,5 +_,28 @@
-     @Deprecated
-     public Holder.Reference<Fluid> builtInRegistryHolder() {
-         return this.builtInRegistryHolder;
+-        return this.dripParticle;
++        return null;
+     }
+ 
+-    protected abstract boolean canBeReplacedWith(FluidState state, final BlockGetter level, final BlockPos pos, FluidState other, Direction direction);
++    protected abstract boolean canBeReplacedWith(FluidState state, final BlockGetter level, final BlockPos pos, Fluid other, Direction direction);
+ 
+     protected abstract Vec3 getFlow(BlockGetter level, BlockPos pos, FluidState fluidState);
+ 
+-    public double getFlowScale(Level level) {
+-        return 0.0;
+-    }
+-
+     public abstract int getTickDelay(LevelReader level);
+ 
+     protected boolean isRandomlyTicking() {
+-        return this.randomTicking;
++        return false;
+     }
+ 
+     protected boolean isEmpty() {
+         return false;
+     }
+ 
+-    protected float getExplosionResistance() {
+-        return this.explosionResistance;
+-    }
++    protected abstract float getExplosionResistance();
+ 
+     public abstract float getHeight(FluidState fluidState, final BlockGetter level, final BlockPos pos);
+ 
+@@ -137,10 +_,17 @@
+ 
+     public abstract boolean isSource(FluidState fluidState);
+ 
+-    public abstract boolean isFalling(final FluidState fluidState);
+-
+     public abstract int getAmount(FluidState fluidState);
+ 
++    public boolean isSame(Fluid other) {
++        return other == this;
 +    }
 +
++    @Deprecated
++    public boolean is(TagKey<Fluid> tag) {
++        return this.builtInRegistryHolder.is(tag);
++    }
++
+     public abstract VoxelShape getShape(final FluidState state, final BlockGetter level, final BlockPos pos);
+ 
+     public @Nullable AABB getAABB(FluidState state, BlockGetter level, BlockPos pos) {
+@@ -153,7 +_,7 @@
+     }
+ 
+     public Optional<SoundEvent> getPickupSound() {
+-        return this.pickupSound;
++        return Optional.empty();
+     }
+ 
+     @Deprecated
+@@ -161,99 +_,26 @@
+         return this.builtInRegistryHolder;
+     }
+ 
+-    public float getDrag() {
+-        return this.drag;
+-    }
+-
+-    public FogType getFogType() {
+-        return this.fogType;
+-    }
+-
+-    public boolean getUseCameraPositionForFogDetection() {
+-        return this.useCameraPositionForFogDetection;
+-    }
+-
+-    public OptionalDouble dripstoneTransferProbability() {
+-        return this.dripstoneTransferProbability;
+-    }
+-
+-    public boolean isPathfindable() {
+-        return this.pathfindable;
+-    }
+-
+-    public static class Properties implements FluidPropertiesExtension {
+-        private ResourceKey<Item> bucketItem = BlockItemIds.AIR.item();
+-        private Optional<SoundEvent> pickupSound = Optional.empty();
+-        private @Nullable ParticleOptions dripParticle;
+-        private float explosionResistance;
+-        private boolean randomTicking;
+-        private float drag = 1.0F;
+-        private FogType fogType = FogType.NONE;
+-        private boolean useCameraPositionForFogDetection;
+-        private float fallDistanceMultiplier;
+-        private boolean pathfindable;
+-        private OptionalDouble dripstoneTransferProbability = OptionalDouble.empty();
+-
+-        private Properties() {
+-        }
+-
+-        public static Fluid.Properties of() {
+-            return new Fluid.Properties();
+-        }
+-
+-        public Fluid.Properties bucketItem(ResourceKey<Item> bucketItem) {
+-            this.bucketItem = bucketItem;
+-            return this;
+-        }
+-
+-        public Fluid.Properties soundEvent(SoundEvent pickupSound) {
+-            this.pickupSound = Optional.of(pickupSound);
+-            return this;
+-        }
+-
+-        public Fluid.Properties dripParticle(ParticleOptions dripParticle) {
+-            this.dripParticle = dripParticle;
+-            return this;
+-        }
+-
+-        public Fluid.Properties explosionResistance(float explosionResistance) {
+-            this.explosionResistance = explosionResistance;
+-            return this;
+-        }
+-
+-        public Fluid.Properties randomTicking() {
+-            this.randomTicking = true;
+-            return this;
+-        }
+-
+-        public Fluid.Properties drag(float drag) {
+-            this.drag = drag;
+-            return this;
+-        }
+-
+-        public Fluid.Properties fogType(FogType fogType) {
+-            this.fogType = fogType;
+-            return this;
+-        }
+-
+-        public Fluid.Properties useCameraPositionForFogDetection() {
+-            this.useCameraPositionForFogDetection = true;
+-            return this;
+-        }
+-
+-        public Fluid.Properties fallDistanceMultiplier(float fallDistanceMultiplier) {
+-            this.fallDistanceMultiplier = fallDistanceMultiplier;
+-            return this;
+-        }
+-
+-        public Fluid.Properties dripstoneTransferProbability(double dripstoneTransferProbability) {
+-            this.dripstoneTransferProbability = OptionalDouble.of(dripstoneTransferProbability);
+-            return this;
+-        }
+-
+-        public Fluid.Properties pathfindable() {
+-            this.pathfindable = true;
+-            return this;
+-        }
 +    @Override
 +    public net.neoforged.neoforge.fluids.FluidType getFluidType() {
 +        if (this.neoForgeFluidType == null) {

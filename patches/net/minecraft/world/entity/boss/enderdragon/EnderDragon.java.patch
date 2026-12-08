@@ -31,15 +31,12 @@
      public final EnderDragonPart head;
      private final EnderDragonPart neck;
      private final EnderDragonPart body;
-@@ -87,6 +_,11 @@
+@@ -87,6 +_,8 @@
      private final Node[] nodes = new Node[24];
      private final int[] nodeAdjacency = new int[24];
      private final BinaryHeap openSet = new BinaryHeap();
-+    // Paper start
-+    private final net.minecraft.world.level.Explosion explosionSource; // Paper - reusable source for CraftTNTPrimed.getSource()
-+    private @Nullable BlockPos podium;
-+    // Paper end
-+    private boolean hadRider; // Purpur - Ridables
++    /// Neo: indefinitely holds the last attacking player for LivingExperienceDropEvent
++    private net.minecraft.world.entity.@Nullable EntityReference<Player> unlimitedLastHurtByPlayer = null;
  
      public EnderDragon(EntityType<? extends EnderDragon> type, Level level) {
          super(EntityTypes.ENDER_DRAGON, level);
@@ -141,7 +138,7 @@
      @Override
      public boolean isFlapping() {
          float flap = Mth.cos(this.flapTime * (float) (Math.PI * 2));
-@@ -150,8 +_,50 @@
+@@ -150,8 +_,61 @@
          entityData.define(DATA_PHASE, EnderDragonPhase.HOVERING.getId());
      }
  
@@ -185,6 +182,17 @@
 +        if (this.unlimitedLastHurtByPlayer != null) {
 +            Player p = this.unlimitedLastHurtByPlayer.getEntity(this.level(), Player.class);
 +            if (p == null || p.isRemoved()) {
++                this.unlimitedLastHurtByPlayer = null;
++            }
++        }
++
++        this.processFlappingMovement();
++        if (this.level().isClientSide()) {
++            this.setHealth(this.getHealth());
++        }
++        if (this.unlimitedLastHurtByPlayer != null) {
++            Player player = this.unlimitedLastHurtByPlayer.getEntity(this.level(), Player.class);
++            if (player == null || player.isRemoved()) {
 +                this.unlimitedLastHurtByPlayer = null;
 +            }
 +        }
@@ -385,7 +393,7 @@
          this.gameEvent(GameEvent.ENTITY_DIE);
          if (this.dragonFight != null) {
              this.dragonFight.updateDragon(this);
-@@ -535,17 +_,38 @@
+@@ -535,19 +_,41 @@
          }
  
          int xpCount = 500;
@@ -427,50 +435,20 @@
 +                // CraftBukkit end
              }
          }
++
  
-@@ -558,19 +_,39 @@
-         }
+         Vec3 deathMove = new Vec3(0.0, 0.1F, 0.0);
+         this.move(MoverType.SELF, deathMove);
+@@ -559,7 +_,8 @@
  
          if (this.dragonDeathTime >= 200 && this.level() instanceof ServerLevel level) {
--            if (level.getGameRules().get(GameRules.MOB_DROPS)) {
+             if (level.getGameRules().get(GameRules.MOB_DROPS)) {
 -                ExperienceOrb.award(level, this.position(), Mth.floor(xpCount * 0.2F));
-+            if (true) { // CraftBukkit - SPIGOT-2420: Already checked for the game rule when calculating the xp
 +                int award = net.neoforged.neoforge.event.EventHooks.getExperienceDrop(this, net.minecraft.world.entity.EntityReference.get(this.unlimitedLastHurtByPlayer, level, Player.class), Mth.floor((float) xpCount * 0.2F));
-+                ExperienceOrb.awardWithDirection(level, this.position(), Vec3.ZERO, award, org.bukkit.entity.ExperienceOrb.SpawnReason.ENTITY_DEATH, net.minecraft.world.entity.EntityReference.get(this.lastHurtByPlayer, this.level(), Player.class), this); // Paper
++                ExperienceOrb.award(level, this.position(), award);
              }
  
              if (this.dragonFight != null) {
-                 this.dragonFight.setDragonKilled(this);
-             }
- 
--            this.remove(Entity.RemovalReason.KILLED);
-+            this.remove(Entity.RemovalReason.KILLED, EntityRemoveEvent.Cause.DEATH); // CraftBukkit - add Bukkit remove cause
-             this.gameEvent(GameEvent.ENTITY_DIE);
-         }
-     }
- 
-+    // CraftBukkit start - SPIGOT-2420: Special case, the ender dragon drops 12000 xp for the first kill and 500 xp for every other kill and this over time.
-+    @Override
-+    public int getExpReward(ServerLevel level, Entity entity) {
-+        if (!level.getGameRules().get(GameRules.MOB_DROPS)) {
-+            return 0;
-+        }
-+        return this.getDefaultExpToDrop();
-+    }
-+    // CraftBukkit end
-+
-+    // Paper start - init expToDrop for already dying spawned dragon (like in MC-306798)
-+    private int getDefaultExpToDrop() {
-+        if (this.dragonFight != null && !this.dragonFight.hasPreviouslyKilledDragon()) {
-+            return 12000;
-+        }
-+        return 500;
-+    }
-+    // Paper end - init expToDrop for already dying spawned dragon
-+
-     public int findClosestNode() {
-         if (this.nodes[0] == null) {
-             for (int i = 0; i < 24; i++) {
 @@ -751,6 +_,7 @@
          output.putInt("DragonPhase", this.phaseManager.getCurrentPhase().getPhase().getId());
          output.putInt("DragonDeathTime", this.dragonDeathTime);
@@ -487,7 +465,28 @@
      }
  
      @Override
-@@ -852,13 +_,18 @@
+@@ -780,17 +_,17 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return SoundEvents.ENDER_DRAGON_AMBIENT;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.ENDER_DRAGON_HURT;
+     }
+ 
+     @Override
+-    public float getSoundVolume() {
++    protected float getSoundVolume() {
+         return 5.0F;
+     }
+ 
+@@ -852,8 +_,13 @@
          return this.dragonFight;
      }
  
@@ -499,11 +498,6 @@
 +            return super.addEffect(newEffect, source, cause, fireEvent);
 +        }
 +        // Paper end - Only allow plugins to bypass this requirement
-         return false;
-     }
- 
-     @Override
-     protected boolean canRide(Entity vehicle) {
 +        if (this.level().purpurConfig.enderDragonCanRideVehicles) return this.boardingCooldown <= 0; // Purpur - Configs for if Wither/Ender Dragon can ride vehicles
          return false;
      }

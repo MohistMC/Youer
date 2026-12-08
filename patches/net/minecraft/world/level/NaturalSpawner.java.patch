@@ -20,7 +20,16 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
-@@ -68,14 +_,30 @@
+@@ -60,7 +_,7 @@
+     public static final int SPAWN_DISTANCE_BLOCK = 128;
+     public static final int INSCRIBED_SQUARE_SPAWN_DISTANCE_CHUNK = Mth.floor(8.0F / Mth.SQRT_OF_TWO);
+     private static final int MAGIC_NUMBER = (int)Math.pow(17.0, 2.0);
+-    public static final MobCategory[] SPAWNING_CATEGORIES = Stream.of(MobCategory.values()).filter(c -> c != MobCategory.MISC).toArray(MobCategory[]::new);
++    private static final MobCategory[] SPAWNING_CATEGORIES = Stream.of(MobCategory.values()).filter(c -> c != MobCategory.MISC).toArray(MobCategory[]::new);
+ 
+     private NaturalSpawner() {
+     }
+@@ -68,23 +_,45 @@
      public static NaturalSpawner.SpawnState createState(
          int spawnableChunkCount, ServerLevel level, NaturalSpawner.ChunkGetter chunkGetter, LocalMobCapCalculator localMobCapCalculator
      ) {
@@ -52,24 +61,22 @@
                      BlockPos pos = entity.blockPosition();
                      chunkGetter.query(ChunkPos.pack(pos), chunk -> {
                          MobSpawnSettings naturalMobSpawns = level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos);
-@@ -84,11 +_,16 @@
++                        MobSpawnSettings naturalMobSpawns = level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos);
+                         MobSpawnSettings.MobSpawnCost mobSpawnCost = naturalMobSpawns.getMobSpawnCost(entity.getType());
+                         if (mobSpawnCost != null) {
                              spawnPotential.addCharge(entity.blockPosition(), mobSpawnCost.charge());
                          }
  
 -                        if (entity instanceof Mob) {
 +                        if (localMobCapCalculator != null && entity instanceof Mob) { // Paper - Optional per player mob spawns
-                             localMobCapCalculator.addMob(chunk.getPos(), category);
-                         }
- 
-                         mobCounts.addTo(category, 1);
 +                        // Paper start - Optional per player mob spawns
 +                        if (countMobs) {
 +                            level.getChunkSource().chunkMap.updatePlayerMobTypeMap(entity);
 +                        }
 +                        // Paper end - Optional per player mob spawns
-                     });
-                 }
-             }
+                             localMobCapCalculator.addMob(chunk.getPos(), category);
+                         }
+ 
 @@ -97,11 +_,26 @@
          return new NaturalSpawner.SpawnState(spawnableChunkCount, mobCounts, spawnPotential, localMobCapCalculator);
      }
@@ -267,11 +274,9 @@
          ServerLevel level,
          MobCategory mobCategory,
          StructureManager structureManager,
-@@ -241,21 +_,27 @@
-         BlockPos.MutableBlockPos pos,
+@@ -242,19 +_,25 @@
          double nearestPlayerDistanceSqr
      ) {
-+        // Paper start - PreCreatureSpawnEvent
          EntityType<?> type = currentSpawnData.type();
 -        if (type.getCategory() == MobCategory.MISC) {
 -            return false;
@@ -286,6 +291,7 @@
 -            return !SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, pos, level.random)
 -                ? false
 -                : level.noCollision(type.getSpawnAABB(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
++        // Paper start - PreCreatureSpawnEvent
 +        com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent event = new com.destroystokyo.paper.event.entity.PreCreatureSpawnEvent(
 +                org.bukkit.craftbukkit.util.CraftLocation.toBukkit(pos, level),
 +                org.bukkit.craftbukkit.entity.CraftEntityType.minecraftToBukkit(type), org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.NATURAL
@@ -295,7 +301,6 @@
 +                return PreSpawnStatus.ABORT;
 +            }
 +            return PreSpawnStatus.CANCELLED;
-         }
 +        final boolean success = type.getCategory() != MobCategory.MISC
 +                // Paper end - PreCreatureSpawnEvent
 +                && (type.canSpawnFarFromPlayer() || !(nearestPlayerDistanceSqr > type.getCategory().getDespawnDistance() * type.getCategory().getDespawnDistance()))
@@ -305,9 +310,9 @@
 +                && SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, pos, level.random)
 +                && level.noCollision(type.getSpawnAABB(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
 +        return success ? PreSpawnStatus.SUCCESS : PreSpawnStatus.FAIL; // Paper - PreCreatureSpawnEvent
+         }
      }
  
-     private static @Nullable Mob getMobForSpawn(ServerLevel level, EntityType<?> type) {
 @@ -267,6 +_,7 @@
              LOGGER.warn("Can't spawn entity of type: {}", BuiltInRegistries.ENTITY_TYPE.getKey(type));
          } catch (Exception e) {
@@ -343,15 +348,7 @@
      }
  
      public static boolean isInNetherFortressBounds(BlockPos pos, ServerLevel level, MobCategory category, StructureManager structureManager) {
-@@ -383,6 +_,7 @@
-                                         entity = spawnerData.type().create(level.getLevel(), EntitySpawnReason.NATURAL);
-                                     } catch (Exception e) {
-                                         LOGGER.warn("Failed to create mob", e);
-+                                        com.destroystokyo.paper.exception.ServerInternalException.reportInternalException(e); // Paper - ServerExceptionEvent
-                                         continue;
-                                     }
- 
-@@ -392,12 +_,11 @@
+@@ -392,16 +_,14 @@
  
                                      entity.snapTo(fx, pos.getY(), fz, random.nextFloat() * 360.0F, 0.0F);
                                      if (entity instanceof Mob mob
@@ -366,6 +363,10 @@
                                          success = true;
                                      }
                                  }
+-
+                                 x += random.nextInt(5) - random.nextInt(5);
+ 
+                                 for (z += random.nextInt(5) - random.nextInt(5);
 @@ -507,7 +_,7 @@
              this.spawnPotential.addCharge(pos, charge);
              MobCategory category = type.getCategory();

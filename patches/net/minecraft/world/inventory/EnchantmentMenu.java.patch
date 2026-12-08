@@ -9,11 +9,7 @@
  import java.util.Optional;
  import net.minecraft.advancements.triggers.CriteriaTriggers;
  import net.minecraft.core.BlockPos;
-@@ -28,22 +_,21 @@
- import net.minecraft.world.item.enchantment.EnchantmentInstance;
- import net.minecraft.world.level.block.Blocks;
- import net.minecraft.world.level.block.EnchantingTableBlock;
-+import org.bukkit.craftbukkit.enchantments.CraftEnchantment;
+@@ -31,13 +_,12 @@
  
  public class EnchantmentMenu extends AbstractContainerMenu {
      private static final Identifier EMPTY_SLOT_LAPIS_LAZULI = Identifier.withDefaultNamespace("container/slot/lapis_lazuli");
@@ -24,21 +20,16 @@
 -            EnchantmentMenu.this.slotsChanged(this);
 -        }
 -    };
++import org.bukkit.craftbukkit.enchantments.CraftEnchantment;
 +    private final Container enchantSlots; // Paper - Add missing InventoryHolders - move down
-     private final ContainerLevelAccess access;
-     private final RandomSource random = RandomSource.create();
-     private final DataSlot enchantmentSeed = DataSlot.standalone();
-     public final int[] costs = new int[3];
-     public final int[] enchantClue = new int[]{-1, -1, -1};
-     public final int[] levelClue = new int[]{-1, -1, -1};
 +    // CraftBukkit start
 +    private org.bukkit.craftbukkit.inventory.view.@org.jspecify.annotations.Nullable CraftEnchantmentView view = null;
 +    private final org.bukkit.entity.Player player;
 +    // CraftBukkit end
- 
-     public EnchantmentMenu(int containerId, Inventory inventory) {
-         this(containerId, inventory, ContainerLevelAccess.NULL);
-@@ -51,6 +_,38 @@
+     private final ContainerLevelAccess access;
+     private final RandomSource random = RandomSource.create();
+     private final DataSlot enchantmentSeed = DataSlot.standalone();
+@@ -51,8 +_,40 @@
  
      public EnchantmentMenu(int containerId, Inventory inventory, ContainerLevelAccess access) {
          super(MenuType.ENCHANTMENT, containerId);
@@ -75,13 +66,17 @@
 +        };
 +        // Paper end - Add missing InventoryHolders
          this.access = access;
-         this.addSlot(new Slot(this.enchantSlots, 0, 15, 47) {
+-        this.addSlot(new Slot(this.enchantSlots, 0, 15, 47, Slot.Section.INPUT) {
++        this.addSlot(new Slot(this.enchantSlots, 0, 15, 47) {
              @Override
-@@ -61,7 +_,7 @@
-         this.addSlot(new Slot(this.enchantSlots, 1, 35, 47) {
+             public int getMaxStackSize() {
+                 return 1;
+@@ -61,7 +_,8 @@
+         this.addSlot(new Slot(this.enchantSlots, 1, 35, 47, Slot.Section.INPUT) {
              @Override
              public boolean mayPlace(ItemStack itemStack) {
 -                return itemStack.is(Items.LAPIS_LAZULI);
++                // Neo: TODO - replace with the tag once we have client tags
 +                return itemStack.is(Items.LAPIS_LAZULI); // Neo: TODO - replace with the tag once we have client tags
              }
  
@@ -103,21 +98,8 @@
          this.addStandardInventorySlots(inventory, 8, 84);
          this.addDataSlot(DataSlot.shared(this.costs, 0));
          this.addDataSlot(DataSlot.shared(this.costs, 1));
-@@ -80,32 +_,36 @@
-         this.addDataSlot(DataSlot.shared(this.levelClue, 0));
-         this.addDataSlot(DataSlot.shared(this.levelClue, 1));
-         this.addDataSlot(DataSlot.shared(this.levelClue, 2));
-+        // CraftBukkit start
-+        player = (org.bukkit.entity.Player) inventory.player.getBukkitEntity();
-+        // CraftBukkit end
-     }
- 
-     @Override
-     public void slotsChanged(Container container) {
-         if (container == this.enchantSlots) {
-             ItemStack itemStack = container.getItem(0);
--            if (!itemStack.isEmpty() && itemStack.isEnchantable()) {
-+            if (!itemStack.isEmpty()) { // CraftBukkit - relax condition
+@@ -89,23 +_,25 @@
+             if (!itemStack.isEmpty() && itemStack.isEnchantable()) {
                  this.access.execute((level, pos) -> {
                      IdMap<Holder<Enchantment>> holders = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).asHolderIdMap();
 -                    int bookcases = 0;
@@ -126,6 +108,7 @@
                      for (BlockPos offset : EnchantingTableBlock.BOOKSHELF_OFFSETS) {
                          if (EnchantingTableBlock.isValidBookShelf(level, pos, offset)) {
 -                            bookcases++;
++                            // Neo: add support for modded bookshelfs with custom power bonus
 +                            bookcases += level.getBlockState(pos.offset(offset)).getEnchantPowerBonus(level, pos.offset(offset));
                          }
                      }
@@ -223,123 +206,25 @@
      @Override
      public boolean clickMenuButton(Player player, int buttonId) {
          if (buttonId >= 0 && buttonId < this.costs.length) {
-@@ -139,45 +_,81 @@
-             int enchantmentCost = buttonId + 1;
-             if ((currency.isEmpty() || currency.getCount() < enchantmentCost) && !player.hasInfiniteMaterials()) {
-                 return false;
--            }
--
--            if (this.costs[buttonId] <= 0
-+            } else if (this.costs[buttonId] <= 0
-                 || itemStack.isEmpty()
-                 || (player.experienceLevel < enchantmentCost || player.experienceLevel < this.costs[buttonId]) && !player.hasInfiniteMaterials()) {
-                 return false;
--            }
--
--            this.access.execute((level, pos) -> {
--                ItemStack enchantmentItem = itemStack;
--                List<EnchantmentInstance> newEnchantment = this.getEnchantmentList(level.registryAccess(), enchantmentItem, buttonId, this.costs[buttonId]);
--                if (!newEnchantment.isEmpty()) {
--                    player.onEnchantmentPerformed(enchantmentItem, enchantmentCost);
+@@ -152,14 +_,10 @@
+                 List<EnchantmentInstance> newEnchantment = this.getEnchantmentList(level.registryAccess(), enchantmentItem, buttonId, this.costs[buttonId]);
+                 if (!newEnchantment.isEmpty()) {
+                     player.onEnchantmentPerformed(enchantmentItem, enchantmentCost);
 -                    if (enchantmentItem.is(Items.BOOK)) {
 -                        enchantmentItem = itemStack.transmuteCopy(Items.ENCHANTED_BOOK);
-+            } else {
-+                this.access.execute((level, pos) -> {
-+                    ItemStack enchantmentItem = itemStack;
-+                    List<EnchantmentInstance> newEnchantment = this.getEnchantmentList(level.registryAccess(), itemStack, buttonId, this.costs[buttonId]);
-+                    // CraftBukkit start
-+                    IdMap<Holder<Enchantment>> registry = level.registryAccess().lookupOrThrow(Registries.ENCHANTMENT).asHolderIdMap();
-+                    if (true || !newEnchantment.isEmpty()) {
-+                        // player.onEnchantmentPerformed(enchantmentItem, enchantmentCost); // Moved down
-+                        java.util.Map<org.bukkit.enchantments.Enchantment, Integer> enchants = new java.util.HashMap<>();
-+                        for (EnchantmentInstance instance : newEnchantment) {
-+                            enchants.put(org.bukkit.craftbukkit.enchantments.CraftEnchantment.minecraftHolderToBukkit(instance.enchantment()), instance.level());
-+                        }
-+                        org.bukkit.inventory.ItemStack craftItemStack = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(enchantmentItem);
-+                        Holder<Enchantment> holder = registry.byId(this.enchantClue[buttonId]);
-+                        if (holder == null) return;
-+                        org.bukkit.enchantments.Enchantment hintedEnchantment = org.bukkit.craftbukkit.enchantments.CraftEnchantment.minecraftHolderToBukkit(holder);
-+                        int hintedEnchantmentLevel = this.levelClue[buttonId];
-+                        org.bukkit.event.enchantment.EnchantItemEvent event = new org.bukkit.event.enchantment.EnchantItemEvent((org.bukkit.entity.Player) player.getBukkitEntity(), this.getBukkitView(), this.access.getLocation().getBlock(), craftItemStack, this.costs[buttonId], enchants, hintedEnchantment, hintedEnchantmentLevel, buttonId);
-+                        level.getCraftServer().getPluginManager().callEvent(event);
-+                        int itemLevel = event.getExpLevelCost();
-+                        if (event.isCancelled() || (itemLevel > player.experienceLevel && !player.getAbilities().instabuild) || event.getEnchantsToAdd().isEmpty()) {
-+                            return;
-+                        }
-+                        // CraftBukkit end
-+                        // Paper start
-+                        enchantmentItem = org.bukkit.craftbukkit.inventory.CraftItemStack.getOrCloneOnMutation(craftItemStack, event.getItem());
-+                        if (enchantmentItem != itemStack) {
-+                            this.enchantSlots.setItem(0, enchantmentItem);
-+                        }
-+                        if (enchantmentItem.is(Items.BOOK)) {
-+                            enchantmentItem = enchantmentItem.transmuteCopy(Items.ENCHANTED_BOOK);
-+                            this.enchantSlots.setItem(0, enchantmentItem);
-+                        }
-+                        // Paper end
-+
-+                        var newList = new ArrayList<EnchantmentInstance>();
-+                        for (Map.Entry<org.bukkit.enchantments.Enchantment, Integer> entry : event.getEnchantsToAdd().entrySet()) {
-+                            Holder<net.minecraft.world.item.enchantment.Enchantment> nms = CraftEnchantment.bukkitToMinecraftHolder(entry.getKey());
-+                            if (nms == null) {
-+                                continue;
-+                            }
-+
-+                            EnchantmentInstance enchantmentInstance = new EnchantmentInstance(nms, entry.getValue());
-+                            newList.add(enchantmentInstance);
-+                        }
-+                        // CraftBukkit end
-+                        player.onEnchantmentPerformed(itemStack, enchantmentCost);
-+                        // Neo: Allow items to transform themselves when enchanted, instead of relying on hardcoded transformations for Items.BOOK
-+                        enchantmentItem = itemStack.getItem().applyEnchantments(itemStack, newList);
-                         this.enchantSlots.setItem(0, enchantmentItem);
+-                        this.enchantSlots.setItem(0, enchantmentItem);
 -                    }
 -
 -                    for (EnchantmentInstance enchantment : newEnchantment) {
 -                        enchantmentItem.enchant(enchantment.enchantment(), enchantment.level());
 -                    }
--
--                    currency.consume(enchantmentCost, player);
--                    if (currency.isEmpty()) {
--                        this.enchantSlots.setItem(1, ItemStack.EMPTY);
--                    }
--
--                    player.awardStat(Stats.ENCHANT_ITEM);
--                    if (player instanceof ServerPlayer serverPlayer) {
--                        CriteriaTriggers.ENCHANTED_ITEM.trigger(serverPlayer, enchantmentItem, enchantmentCost);
--                    }
--
--                    this.enchantSlots.setChanged();
--                    this.enchantmentSeed.set(player.getEnchantmentSeed());
--                    this.slotsChanged(this.enchantSlots);
--                    level.playSound(null, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0F, level.getRandom().nextFloat() * 0.1F + 0.9F);
--                }
--            });
--            return true;
-+                        net.neoforged.neoforge.common.CommonHooks.onPlayerEnchantItem(player, enchantmentItem, newList);
-+
-+
-+                        currency.consume(enchantmentCost, player);
-+                        if (currency.isEmpty()) {
-+                            this.enchantSlots.setItem(1, ItemStack.EMPTY);
-+                        }
-+
-+                        player.awardStat(Stats.ENCHANT_ITEM);
-+                        if (player instanceof ServerPlayer) {
-+                            CriteriaTriggers.ENCHANTED_ITEM.trigger((ServerPlayer)player, enchantmentItem, enchantmentCost);
-+                        }
-+
-+                        this.enchantSlots.setChanged();
-+                        this.enchantmentSeed.set(player.getEnchantmentSeed());
-+                        this.slotsChanged(this.enchantSlots);
-+                        level.playSound(null, pos, SoundEvents.ENCHANTMENT_TABLE_USE, SoundSource.BLOCKS, 1.0F, level.getRandom().nextFloat() * 0.1F + 0.9F);
-+                    }
-+                });
-+                return true;
-+            }
-         } else {
-             Util.logAndPauseIfInIde(player.getPlainTextName() + " pressed invalid button id: " + buttonId);
-             return false;
++                    // Neo: Allow items to transform themselves when enchanted, instead of relying on hardcoded transformations for Items.BOOK
++                    enchantmentItem = itemStack.getItem().applyEnchantments(itemStack, newEnchantment);
++                    this.enchantSlots.setItem(0, enchantmentItem);
++                    net.neoforged.neoforge.common.CommonHooks.onPlayerEnchantItem(player, enchantmentItem, newEnchantment);
+ 
+                     currency.consume(enchantmentCost, player);
+                     if (currency.isEmpty()) {
 @@ -199,11 +_,35 @@
          return list;
      }
@@ -376,20 +261,16 @@
      public int getEnchantmentSeed() {
          return this.enchantmentSeed.get();
      }
-@@ -211,11 +_,12 @@
+@@ -211,7 +_,8 @@
      @Override
      public void removed(Player player) {
          super.removed(player);
 -        this.access.execute((level, pos) -> this.clearContainer(player, this.enchantSlots));
 +        this.access.execute((level, pos) -> {if (level.purpurConfig.enchantmentTableLapisPersists) this.getSlot(1).set(ItemStack.EMPTY);this.clearContainer(player, this.enchantSlots);}); // Purpur - Enchantment Table Persists Lapis
++        if (!this.checkReachable) return true; // CraftBukkit
      }
  
      @Override
-     public boolean stillValid(Player player) {
-+        if (!this.checkReachable) return true; // CraftBukkit
-         return stillValid(this.access, player, Blocks.ENCHANTING_TABLE);
-     }
- 
 @@ -234,7 +_,7 @@
                  if (!this.moveItemStackTo(stack, 2, 38, true)) {
                      return ItemStack.EMPTY;

@@ -1,6 +1,6 @@
 --- a/net/minecraft/nbt/CompoundTag.java
 +++ b/net/minecraft/nbt/CompoundTag.java
-@@ -35,7 +_,34 @@
+@@ -34,7 +_,34 @@
              },
              t -> new Dynamic<>(NbtOps.INSTANCE, t.copy())
          );
@@ -36,10 +36,17 @@
      private static final int MAP_ENTRY_SIZE_IN_BYTES = 32;
      public static final TagType<CompoundTag> TYPE = new TagType.VariableSize<CompoundTag>() {
          public CompoundTag load(DataInput input, NbtAccounter accounter) throws IOException {
-@@ -48,13 +_,20 @@
+@@ -47,13 +_,27 @@
              }
          }
  
++        /// Neo: read the tag type and account the bytes occupied by it
++        private static byte readNamedTagType(DataInput input, NbtAccounter accounter) throws IOException {
++            accounter.accountBytes(2);
++            return input.readByte();
++            }
++        }
++
 +        /// Neo: read the tag type and account the bytes occupied by it
 +        private static byte readNamedTagType(DataInput input, NbtAccounter accounter) throws IOException {
 +            accounter.accountBytes(2);
@@ -48,7 +55,7 @@
 +
          private static CompoundTag loadCompound(DataInput input, NbtAccounter accounter) throws IOException {
              accounter.accountBytes(48L);
--            Map<String, Tag> values = Maps.newHashMap();
+-            Map<String, Tag> values = new HashMap<>();
 +            it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<String, Tag> values = new it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<>(8, 0.8f); // Paper - Reduce memory footprint of CompoundTag
  
              byte tagType;
@@ -60,7 +67,11 @@
                  Tag tag = CompoundTag.readNamedTagData(TagTypes.getType(tagType), key, input, accounter);
                  if (values.put(key, tag) == null) {
                      accounter.accountBytes(36L);
-@@ -159,12 +_,21 @@
+@@ -154,18 +_,32 @@
+         @Override
+         public String getPrettyName() {
+             return "TAG_Compound";
+-        }
      };
      private final Map<String, Tag> tags;
  
@@ -71,6 +82,8 @@
  
      public CompoundTag() {
 -        this(new HashMap<>());
+-    }
+-
 +        this(new it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<>(8, 0.8f)); // Paper - Reduce memory footprint of CompoundTag
 +    }
 +
@@ -81,10 +94,18 @@
 +    /// @see HashMap#newHashMap(int)
 +    public CompoundTag(int expectedEntries) {
 +        this(HashMap.newHashMap(expectedEntries));
-     }
- 
++    }
++
++    @Override
++    /// Neo: create a compound tag that is generally suitable to hold the given amount of entries
++    /// without needing to resize the internal map.
++    ///
++    /// @param expectedEntries the expected number of entries that the compound tag will have
++    /// @see HashMap#newHashMap(int)
      @Override
-@@ -221,6 +_,10 @@
+     public void write(DataOutput output) throws IOException {
+         for (String key : this.tags.keySet()) {
+@@ -220,6 +_,10 @@
      }
  
      public @Nullable Tag put(String name, Tag tag) {
@@ -95,7 +116,7 @@
          return this.tags.put(name, tag);
      }
  
-@@ -392,9 +_,16 @@
+@@ -391,9 +_,16 @@
      }
  
      public CompoundTag copy() {
@@ -115,7 +136,7 @@
      }
  
      @Override
-@@ -533,4 +_,29 @@
+@@ -532,4 +_,29 @@
      public <T> Optional<T> read(MapCodec<T> codec, DynamicOps<Tag> ops) {
          return codec.decode(ops, ops.getMap(this).getOrThrow()).resultOrPartial(error -> LOGGER.error("Failed to read value ({}): {}", this, error));
      }

@@ -7,28 +7,25 @@
 +import java.util.concurrent.atomic.AtomicBoolean;
 +import java.util.concurrent.atomic.AtomicInteger;
  import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Holder;
  import net.minecraft.network.syncher.EntityDataAccessor;
- import net.minecraft.network.syncher.EntityDataSerializers;
-@@ -25,6 +_,15 @@
+@@ -28,6 +_,11 @@
  import net.minecraft.world.phys.Vec3;
  import net.minecraft.world.phys.shapes.Shapes;
  import net.minecraft.world.phys.shapes.VoxelShape;
-+
-+// CraftBukkit start
 +import org.bukkit.craftbukkit.event.CraftEventFactory;
 +import org.bukkit.event.entity.EntityRemoveEvent;
-+import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 +import org.bukkit.event.entity.EntityTargetEvent;
++import org.bukkit.event.entity.EntityTargetLivingEntityEvent;
 +import org.bukkit.event.player.PlayerExpCooldownChangeEvent;
-+// CraftBukkit end
-+
  import org.jspecify.annotations.Nullable;
  
  public class ExperienceOrb extends Entity {
-@@ -42,13 +_,58 @@
+@@ -45,17 +_,62 @@
      private int health = 5;
      public int count = 1;
      private @Nullable Player followingPlayer;
+-    private final RandomSource synchronizedRandom = RandomSource.create(0L);
 -
 -    public ExperienceOrb(Level level, double x, double y, double z, int value) {
 -        this(level, new Vec3(x, y, z), Vec3.ZERO, value);
@@ -90,7 +87,11 @@
          this.setPos(pos);
          if (!level.isClientSide()) {
              this.setYRot(this.random.nextFloat() * 360.0F);
-@@ -93,7 +_,7 @@
++            this.setYRot(this.random.nextFloat() * 360.0F);
+             Vec3 randomMovement = new Vec3(
+                 (this.random.nextDouble() * 0.2 - 0.1) * 2.0, this.random.nextDouble() * 0.2 * 2.0, (this.random.nextDouble() * 0.2 - 0.1) * 2.0
+             );
+@@ -97,7 +_,7 @@
      }
  
      @Override
@@ -99,7 +100,7 @@
          return 0.03;
      }
  
-@@ -104,7 +_,7 @@
+@@ -108,7 +_,7 @@
          } else {
              super.tick();
              boolean colliding = !this.level().noCollision(this.getBoundingBox());
@@ -108,7 +109,7 @@
                  this.setUnderwaterMovement();
              } else if (!colliding) {
                  this.applyGravity();
-@@ -134,7 +_,9 @@
+@@ -142,7 +_,9 @@
              this.applyEffectsFromBlocks();
              float friction = this.getAirDrag();
              if (this.onGround()) {
@@ -119,31 +120,25 @@
              }
  
              this.setDeltaMovement(this.getDeltaMovement().scale(friction));
-@@ -144,19 +_,20 @@
+@@ -152,7 +_,7 @@
  
              this.age++;
              if (this.age >= 6000) {
 -                this.discard();
-+                this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
++            this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DEATH); // CraftBukkit - add Bukkit remove cause
              }
          }
      }
- 
-     @Override
--    protected float getAirDrag() {
-+    public float getAirDrag() {
-         return 0.98F;
-     }
- 
-     private void followNearbyPlayer() {
-+        Player prevTarget = this.followingPlayer; // CraftBukkit - store old target
-         if (this.followingPlayer == null || this.followingPlayer.isSpectator() || this.followingPlayer.distanceToSqr(this) > 64.0) {
+@@ -167,7 +_,7 @@
+             || this.followingPlayer.isRemoved()
+             || this.followingPlayer.isSpectator()
+             || this.followingPlayer.distanceToSqr(this) > 64.0) {
 -            Player nearestPlayer = this.level().getNearestPlayer(this, 8.0);
-+            Player nearestPlayer = net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.entity.XpOrbTargetingEvent(this, 8.0)).getFollowingPlayer();
++            Player nearestPlayer = net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.entity.XpOrbTargetingEvent(this, MAX_FOLLOW_DIST)).getFollowingPlayer();
              if (nearestPlayer != null && !nearestPlayer.isSpectator() && !nearestPlayer.isDeadOrDying()) {
                  this.followingPlayer = nearestPlayer;
              } else {
-@@ -164,7 +_,22 @@
+@@ -175,7 +_,22 @@
              }
          }
  
@@ -167,7 +162,7 @@
              Vec3 delta = new Vec3(
                  this.followingPlayer.getX() - this.getX(),
                  this.followingPlayer.getY() + this.followingPlayer.getEyeHeight() / 2.0 - this.getY(),
-@@ -189,23 +_,34 @@
+@@ -200,23 +_,34 @@
          }
      }
  
@@ -204,7 +199,7 @@
          List<ExperienceOrb> orbs = level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class), box, orbx -> canMerge(orbx, id, value));
          if (!orbs.isEmpty()) {
              ExperienceOrb orb = orbs.get(0);
-@@ -222,13 +_,18 @@
+@@ -233,13 +_,18 @@
      }
  
      private static boolean canMerge(ExperienceOrb orb, int id, int value) {
@@ -225,71 +220,27 @@
      }
  
      private void setUnderwaterMovement() {
-@@ -254,7 +_,7 @@
-         this.markHurt();
-         this.health = (int)(this.health - damage);
-         if (this.health <= 0) {
--            this.discard();
-+            this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DEATH); // CraftBukkit - add Bukkit remove cause
-         }
- 
-         return true;
-@@ -280,31 +_,49 @@
+@@ -291,6 +_,9 @@
      public void playerTouch(Player player) {
          if (player instanceof ServerPlayer serverPlayer) {
              if (player.takeXpDelay == 0) {
--                player.takeXpDelay = 2;
-+                if (net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerXpEvent.PickupXp(player, this)).isCanceled()) return;
-+                // Paper start - PlayerPickupExperienceEvent
-+                if (!new com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent(serverPlayer.getBukkitEntity(), (org.bukkit.entity.ExperienceOrb) this.getBukkitEntity()).callEvent()) {
++                if (net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerXpEvent.PickupXp(player, this)).isCanceled()) {
 +                    return;
 +                }
-+                // Paper end - PlayerPickupExperienceEvent
-+                player.takeXpDelay = CraftEventFactory.callPlayerXpCooldownEvent(serverPlayer, this.level().purpurConfig.playerExpPickupDelay, PlayerExpCooldownChangeEvent.ChangeReason.PICKUP_ORB).getNewCooldown(); // CraftBukkit - entityhuman.takeXpDelay = 2;
+                 player.takeXpDelay = 2;
                  player.take(this, 1);
                  int remaining = this.repairPlayerItems(serverPlayer, this.getValue());
-                 if (remaining > 0) {
--                    player.giveExperiencePoints(remaining);
-+                    player.giveExperiencePoints(org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerExpChangeEvent(player, this, remaining).getAmount()); // CraftBukkit - remaining -> event.getAmount() // Paper - supply experience orb
-                 }
- 
-                 this.count--;
-                 if (this.count == 0) {
--                    this.discard();
-+                    this.discard(EntityRemoveEvent.Cause.PICKUP); // CraftBukkit - add Bukkit remove cause
-                 }
-             }
-         }
-     }
- 
-     private int repairPlayerItems(ServerPlayer player, int amount) {
--        Optional<EnchantedItemInUse> selected = EnchantmentHelper.getRandomItemWith(EnchantmentEffectComponents.REPAIR_WITH_XP, player, ItemStack::isDamaged);
-+        Optional<EnchantedItemInUse> selected = level().purpurConfig.useBetterMending ? EnchantmentHelper.getMostDamagedItemWith(EnchantmentEffectComponents.REPAIR_WITH_XP, player) :EnchantmentHelper.getRandomItemWith(// Purpur - Add option to mend the most damaged equipment first
-+                EnchantmentEffectComponents.REPAIR_WITH_XP, player, ItemStack::isDamaged);
+@@ -310,7 +_,8 @@
+         Optional<EnchantedItemInUse> selected = EnchantmentHelper.getRandomItemWith(EnchantmentEffectComponents.REPAIR_WITH_XP, player, ItemStack::isDamaged);
          if (selected.isPresent()) {
              ItemStack itemStack = selected.get().itemStack();
 -            int toRepairFromXpAmount = EnchantmentHelper.modifyDurabilityToRepairFromXp(player.level(), itemStack, amount);
++            // Neo: let the item decide how much mending affects it
 +            int toRepairFromXpAmount = EnchantmentHelper.modifyDurabilityToRepairFromXp(player.level(), itemStack, (int) (amount * itemStack.getXpRepairRatio()));
              int repair = Math.min(toRepairFromXpAmount, itemStack.getDamageValue());
-+            // CraftBukkit start
-+            // Paper start - mending event
-+            final int consumedExperience = repair > 0 ? repair * amount / toRepairFromXpAmount : 0;
-+            org.bukkit.event.player.PlayerItemMendEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerItemMendEvent(player, this, itemStack, selected.get().inSlot(), repair, consumedExperience);
-+            // Paper end - mending event
-+            repair = event.getRepairAmount();
-+            if (event.isCancelled()) {
-+                return amount;
-+            }
-+            // CraftBukkit end
              itemStack.setDamageValue(itemStack.getDamageValue() - repair);
              if (repair > 0) {
-                 int remaining = amount - repair * amount / toRepairFromXpAmount;
-                 if (remaining > 0) {
-+                    this.setValue(remaining); // CraftBukkit - update exp value of orb for PlayerItemMendEvent calls
-                     return this.repairPlayerItems(player, remaining);
-                 }
-             }
-@@ -349,6 +_,24 @@
+@@ -360,6 +_,24 @@
      }
  
      public static int getExperienceValue(int maxValue) {

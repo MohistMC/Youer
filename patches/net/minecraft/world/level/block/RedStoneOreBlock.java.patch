@@ -6,7 +6,7 @@
  import net.minecraft.world.phys.BlockHitResult;
 +import org.bukkit.craftbukkit.event.CraftEventFactory;
  
- public class RedStoneOreBlock extends Block {
+ public class RedStoneOreBlock extends DropExperienceBlock {
      public static final BooleanProperty LIT = RedstoneTorchBlock.LIT;
 @@ -30,14 +_,26 @@
  
@@ -23,21 +23,21 @@
 -            interact(onState, level, pos);
 +            // CraftBukkit start
 +            if (entity instanceof Player player) {
-+                org.bukkit.event.player.PlayerInteractEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerInteractEvent(player, org.bukkit.event.block.Action.PHYSICAL, pos, null, null, null);
++                org.bukkit.event.player.PlayerInteractEvent event = CraftEventFactory.callPlayerInteractEvent(player, org.bukkit.event.block.Action.PHYSICAL, pos, null, null, null);
 +                if (!event.isCancelled()) {
-+                    interact(level.getBlockState(pos), level, pos, entity); // add entity
++                    interact(level.getBlockState(pos), level, pos, entity);
 +                }
 +            } else {
 +                org.bukkit.event.entity.EntityInteractEvent event = new org.bukkit.event.entity.EntityInteractEvent(entity.getBukkitEntity(), org.bukkit.craftbukkit.block.CraftBlock.at(level, pos));
 +                if (event.callEvent()) {
-+                    interact(level.getBlockState(pos), level, pos, entity); // add entity
++                    interact(level.getBlockState(pos), level, pos, entity);
 +                }
 +            }
 +            // CraftBukkit end
          }
  
          super.stepOn(level, pos, onState, entity);
-@@ -50,17 +_,22 @@
+@@ -50,7 +_,7 @@
          if (level.isClientSide()) {
              spawnParticles(level, pos);
          } else {
@@ -45,11 +45,9 @@
 +            interact(state, level, pos, player); // CraftBukkit - add player
          }
  
--        return itemStack.getItem() instanceof BlockItem && new BlockPlaceContext(player, hand, itemStack, hitResult).canPlace()
-+        return (InteractionResult)(itemStack.getItem() instanceof BlockItem && new BlockPlaceContext(player, hand, itemStack, hitResult).canPlace()
-             ? InteractionResult.PASS
--            : InteractionResult.SUCCESS;
-+            : InteractionResult.SUCCESS);
+         return itemStack.getItem() instanceof BlockItem && new BlockPlaceContext(player, hand, itemStack, hitResult).canPlace()
+@@ -58,9 +_,14 @@
+             : InteractionResult.SUCCESS;
      }
  
 -    private static void interact(BlockState state, Level level, BlockPos pos) {
@@ -57,7 +55,7 @@
          spawnParticles(level, pos);
          if (!state.getValue(LIT)) {
 +            // CraftBukkit start
-+            if (!org.bukkit.craftbukkit.event.CraftEventFactory.callEntityChangeBlockEvent(entity, pos, state.setValue(RedStoneOreBlock.LIT, true))) {
++            if (!CraftEventFactory.callEntityChangeBlockEvent(entity, pos, state.setValue(RedStoneOreBlock.LIT, true))) {
 +                return;
 +            }
 +            // CraftBukkit end
@@ -76,21 +74,3 @@
              level.setBlockAndUpdate(pos, state.setValue(LIT, false));
          }
      }
-@@ -80,9 +_,14 @@
-     @Override
-     protected void spawnAfterBreak(BlockState state, ServerLevel level, BlockPos pos, ItemStack tool, boolean dropExperience) {
-         super.spawnAfterBreak(state, level, pos, tool, dropExperience);
--        if (dropExperience) {
--            this.tryDropExperience(level, pos, tool, UniformInt.of(1, 5));
--        }
-+    }
-+
-+    // Neo: Patch-in override for getExpDrop. Original vanilla logic passes UniformInt.of(1, 5) to tryDropExperience.
-+    @Override
-+    public int getExpDrop(BlockState state, net.minecraft.world.level.LevelAccessor level, BlockPos pos,
-+            net.minecraft.world.level.block.entity.@org.jspecify.annotations.Nullable BlockEntity blockEntity,
-+            net.minecraft.world.entity.@org.jspecify.annotations.Nullable Entity breaker, ItemStack tool) {
-+        return UniformInt.of(1, 5).sample(level.getRandom());
-     }
- 
-     @Override

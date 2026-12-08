@@ -1,6 +1,6 @@
 --- a/net/minecraft/stats/ServerRecipeBook.java
 +++ b/net/minecraft/stats/ServerRecipeBook.java
-@@ -22,6 +_,7 @@
+@@ -21,6 +_,7 @@
  import net.minecraft.world.item.crafting.RecipeHolder;
  import net.minecraft.world.item.crafting.display.RecipeDisplayEntry;
  import net.minecraft.world.item.crafting.display.RecipeDisplayId;
@@ -8,7 +8,20 @@
  import org.slf4j.Logger;
  
  public class ServerRecipeBook extends RecipeBook {
-@@ -64,17 +_,21 @@
+@@ -28,7 +_,7 @@
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private final ServerRecipeBook.DisplayResolver displayResolver;
+     @VisibleForTesting
+-    public final Set<ResourceKey<Recipe<?>>> known = Sets.newIdentityHashSet();
++    protected final Set<ResourceKey<Recipe<?>>> known = Sets.newIdentityHashSet();
+     @VisibleForTesting
+     protected final Set<ResourceKey<Recipe<?>>> highlight = Sets.newIdentityHashSet();
+ 
+@@ -59,24 +_,28 @@
+ 
+     public int addRecipes(Collection<RecipeHolder<?>> recipes, ServerPlayer player) {
+         List<ClientboundRecipeBookAddPacket.Entry> recipesToAdd = new ArrayList<>();
+-
          for (RecipeHolder<?> recipe : recipes) {
              ResourceKey<Recipe<?>> id = recipe.id();
              if (!this.known.contains(id) && !recipe.value().isSpecial()) {
@@ -32,7 +45,11 @@
              player.connection.send(new ClientboundRecipeBookAddPacket(recipesToAdd, false));
          }
  
-@@ -92,7 +_,7 @@
++
+         return recipesToAdd.size();
+     }
+ 
+@@ -91,7 +_,7 @@
              }
          }
  
@@ -41,7 +58,7 @@
              player.connection.send(new ClientboundRecipeBookRemovePacket(recipesToRemove));
          }
  
-@@ -104,6 +_,7 @@
+@@ -103,6 +_,7 @@
      ) {
          for (ResourceKey<Recipe<?>> recipe : recipes) {
              if (!validator.test(recipe)) {

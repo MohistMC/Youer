@@ -1,27 +1,17 @@
 --- a/net/minecraft/world/entity/vehicle/minecart/AbstractMinecartContainer.java
 +++ b/net/minecraft/world/entity/vehicle/minecart/AbstractMinecartContainer.java
-@@ -1,5 +_,6 @@
- package net.minecraft.world.entity.vehicle.minecart;
- 
-+import java.util.List;
- import net.minecraft.core.NonNullList;
- import net.minecraft.resources.ResourceKey;
- import net.minecraft.server.level.ServerLevel;
-@@ -20,12 +_,67 @@
- import net.minecraft.world.level.storage.ValueOutput;
- import net.minecraft.world.level.storage.loot.LootTable;
- import net.minecraft.world.phys.Vec3;
-+import org.bukkit.Location;
-+import org.bukkit.craftbukkit.entity.CraftHumanEntity;
-+import org.bukkit.event.entity.EntityRemoveEvent;
-+import org.bukkit.entity.HumanEntity;
-+import org.bukkit.inventory.InventoryHolder;
+@@ -22,9 +_,64 @@
  import org.jspecify.annotations.Nullable;
  
  public abstract class AbstractMinecartContainer extends AbstractMinecart implements ContainerEntity {
 -    private NonNullList<ItemStack> itemStacks = NonNullList.withSize(36, ItemStack.EMPTY);
 -    private @Nullable ResourceKey<LootTable> lootTable;
 -    private long lootTableSeed;
++import org.bukkit.Location;
++import org.bukkit.craftbukkit.entity.CraftHumanEntity;
++import org.bukkit.event.entity.EntityRemoveEvent;
++import org.bukkit.entity.HumanEntity;
++import org.bukkit.inventory.InventoryHolder;
 +    private NonNullList<ItemStack> itemStacks = NonNullList.withSize(this.getContainerSize(), ItemStack.EMPTY);
 +    public @Nullable ResourceKey<LootTable> lootTable;
 +    public long lootTableSeed;
@@ -78,10 +68,11 @@
  
      protected AbstractMinecartContainer(EntityType<?> type, Level level) {
          super(type, level);
-@@ -73,11 +_,18 @@
- 
+@@ -73,7 +_,14 @@
      @Override
      public void remove(Entity.RemovalReason reason) {
+         this.chestVehicleRemoved(this, reason);
+-        super.remove(reason);
 +        // CraftBukkit start - add Bukkit remove cause
 +        this.remove(reason, null);
 +    }
@@ -89,21 +80,19 @@
 +    @Override
 +    public void remove(Entity.RemovalReason reason, EntityRemoveEvent.Cause cause) {
 +        // CraftBukkit end
-         if (!this.level().isClientSide() && reason.shouldDestroy()) {
-             Containers.dropContents(this.level(), this, this);
-         }
- 
--        super.remove(reason);
 +        super.remove(reason, cause); // CraftBukkit - add Bukkit remove cause
      }
  
      @Override
-@@ -94,6 +_,8 @@
+@@ -90,6 +_,11 @@
  
      @Override
      public InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
-+        InteractionResult ret = super.interact(player, hand, location);
-+        if (ret.consumesAction()) return ret;
++        // Neo: enable standard entity interactions on container minecarts
++        InteractionResult result = super.interact(player, hand, location);
++        if (result.consumesAction()) {
++            return result;
++        }
          return this.interactWithContainerVehicle(player);
      }
  

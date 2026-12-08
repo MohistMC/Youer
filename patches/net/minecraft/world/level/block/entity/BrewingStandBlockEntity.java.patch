@@ -22,6 +22,21 @@
  import org.jspecify.annotations.Nullable;
  
  public class BrewingStandBlockEntity extends BaseContainerBlockEntity implements WorldlyContainer {
+@@ -52,11 +_,11 @@
+     private static final int DEFAULT_FUEL_USES = 20;
+     private static final Component DEFAULT_NAME = Component.translatable("container.brewing");
+     private NonNullList<ItemStack> items = NonNullList.withSize(5, ItemStack.EMPTY);
+-    public int brewTime;
+-    public int totalBrewTime;
++    private int brewTime;
++    private int totalBrewTime;
+     private boolean[] lastPotionCount;
+     private Item ingredient;
+-    public int fuel;
++    private int fuel;
+     private int totalFuel;
+     private float speedMultiplier = 1.0F;
+     protected final ContainerData dataAccess = new ContainerData() {
 @@ -93,6 +_,41 @@
              return 4;
          }
@@ -64,38 +79,6 @@
      private final RecipeManager.CachedCheck<BrewingInput, BrewingRecipe> quickCheck = RecipeManager.createCheck(RecipeType.BREWING);
  
      public BrewingStandBlockEntity(BlockPos worldPosition, BlockState blockState) {
-@@ -132,11 +_,22 @@
-         ItemStack fuel = items.get(4);
-         BrewingFuel brewingFuel = fuel.get(DataComponents.BREWING_FUEL);
-         if (entity.fuel <= 0 && brewingFuel != null) {
--            entity.fuel = entity.getUses(level, brewingFuel);
-+            // Paper start - call BrewingStandFuelEvent
-+            org.bukkit.event.inventory.BrewingStandFuelEvent event = new org.bukkit.event.inventory.BrewingStandFuelEvent(
-+                org.bukkit.craftbukkit.block.CraftBlock.at(level, pos),
-+                org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(fuel),
-+                entity.getUses(level, brewingFuel)
-+            );
-+            if (!event.callEvent()) {
-+                return;
-+            }
-+            entity.fuel = event.getFuelPower();
-+            // Paper end - call BrewingStandFuelEvent
-             entity.totalFuel = entity.fuel;
-             entity.speedMultiplier = entity.getSpeedMultiplier(level, brewingFuel);
-             ItemStackTemplate fuelRemainder = fuel.getItem().getCraftingRemainder();
-             ItemStack newFuel = fuel;
-+            if (entity.fuel > 0 && event.isConsuming()) { // Paper - call BrewingStandFuelEvent
-             fuel.shrink(1);
-             if (fuelRemainder != null) {
-                 if (fuel.isEmpty()) {
-@@ -145,6 +_,7 @@
-                     Containers.dropItemStack(level, pos.getX(), pos.getY(), pos.getZ(), fuelRemainder.create());
-                 }
-             }
-+            } // Paper - call BrewingStandFuelEvent
- 
-             items.set(4, newFuel);
-             setChanged(level, pos, selfState);
 @@ -166,8 +_,16 @@
          } else if (brewable && entity.fuel > 0) {
              float speedMutliplier = entity.speedMultiplier > 0.0F ? entity.speedMultiplier : 1.0F;
@@ -115,7 +98,7 @@
              entity.ingredient = ingredient.getItem();
              setChanged(level, pos, selfState);
          }
-@@ -229,14 +_,46 @@
+@@ -229,6 +_,10 @@
          NonNullList<ItemStack> items = entity.getItems();
          ItemStack ingredient = items.get(3);
  
@@ -123,43 +106,14 @@
 +            return;
 +        }
 +
-+        // Paper start - call BrewEvent
-+        org.bukkit.inventory.InventoryHolder owner = entity.getOwner();
-+        java.util.List<org.bukkit.inventory.ItemStack> brewResults = new java.util.ArrayList<>(3);
-+        // Paper end - call BrewEvent
          for (int dest = 0; dest < 3; dest++) {
              ItemStack container = items.get(dest);
              BrewingInput input = new BrewingInput(container, ingredient);
-             Optional<RecipeHolder<BrewingRecipe>> recipe = entity.quickCheck.getRecipeFor(input, level);
--            items.set(dest, recipe.isPresent() ? recipe.get().value().assemble(input) : container);
--        }
--
+@@ -236,7 +_,9 @@
+             items.set(dest, recipe.isPresent() ? recipe.get().value().assemble(input) : container);
+         }
+ 
 -        ItemStackTemplate remainder = ingredient.getItem().getCraftingRemainder();
-+            brewResults.add(dest, org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(recipe.isPresent() ? recipe.get().value().assemble(input) : container)); // Paper - call BrewEvent - store results in map first.
-+        }
-+
-+
-+        // Paper start - call BrewEvent
-+        if (owner != null) {
-+            org.bukkit.event.inventory.BrewEvent event = new org.bukkit.event.inventory.BrewEvent(
-+                org.bukkit.craftbukkit.block.CraftBlock.at(level, pos),
-+                (org.bukkit.inventory.BrewerInventory) owner.getInventory(),
-+                brewResults,
-+                entity.fuel
-+            );
-+            if (!event.callEvent()) {
-+                return;
-+            }
-+
-+            for (int dest = 0; dest < 3; dest++) {
-+                if (dest < brewResults.size()) {
-+                    items.set(dest, org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(brewResults.get(dest)));
-+                } else {
-+                    items.set(dest, ItemStack.EMPTY);
-+                }
-+            }
-+        }
-+        // Paper end - call BrewEvent
 +        net.neoforged.neoforge.event.EventHooks.onPotionBrewed(items);
 +        // Neo: use stack-sensitive remainder getter
 +        ItemStackTemplate remainder = ingredient.getCraftingRemainder();

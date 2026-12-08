@@ -1,14 +1,154 @@
 --- a/net/minecraft/network/chat/FormattedText.java
 +++ b/net/minecraft/network/chat/FormattedText.java
-@@ -86,6 +_,11 @@
-     default String getString() {
+@@ -7,48 +_,31 @@
+ 
+ public interface FormattedText {
+     Optional<Unit> STOP_ITERATION = Optional.of(Unit.INSTANCE);
+-    int DEFAULT_MAX_ITERATION = 65536;
+     FormattedText EMPTY = new FormattedText() {
+         @Override
+-        public <T> Optional<T> visitUnbounded(FormattedText.ContentConsumer<T> output) {
++        public <T> Optional<T> visit(FormattedText.ContentConsumer<T> output) {
+             return Optional.empty();
+         }
+ 
+         @Override
+-        public <T> Optional<T> visitUnbounded(FormattedText.StyledContentConsumer<T> output, Style parentStyle) {
++        public <T> Optional<T> visit(FormattedText.StyledContentConsumer<T> output, Style parentStyle) {
+             return Optional.empty();
+         }
+     };
+ 
+-    <T> Optional<T> visitUnbounded(FormattedText.ContentConsumer<T> output);
+-
+-    <T> Optional<T> visitUnbounded(FormattedText.StyledContentConsumer<T> output, final Style parentStyle);
+-
+-    default <T> Optional<T> visit(FormattedText.ContentConsumer<T> output, T terminator) {
+-        return this.visitUnbounded(output.bounded(65536, terminator));
+-    }
+-
+-    default void visitWithoutResult(FormattedText.ContentConsumer<Unit> ouput) {
+-        this.visit(ouput, Unit.INSTANCE);
+-    }
+-
+-    default <T> Optional<T> visit(FormattedText.StyledContentConsumer<T> output, T terminator, Style parentStyle) {
+-        return this.visitUnbounded(output.bounded(65536, terminator), parentStyle);
+-    }
+-
+-    default void visitWithoutResult(FormattedText.StyledContentConsumer<Unit> ouput, Style parentStyle) {
+-        this.visit(ouput, Unit.INSTANCE, parentStyle);
+-    }
++    <T> Optional<T> visit(final FormattedText.ContentConsumer<T> output);
++
++    <T> Optional<T> visit(final FormattedText.StyledContentConsumer<T> output, final Style parentStyle);
+ 
+     static FormattedText of(String text) {
+         return new FormattedText() {
+             @Override
+-            public <T> Optional<T> visitUnbounded(FormattedText.ContentConsumer<T> output) {
++            public <T> Optional<T> visit(FormattedText.ContentConsumer<T> output) {
+                 return output.accept(text);
+             }
+ 
+             @Override
+-            public <T> Optional<T> visitUnbounded(FormattedText.StyledContentConsumer<T> output, Style parentStyle) {
++            public <T> Optional<T> visit(FormattedText.StyledContentConsumer<T> output, Style parentStyle) {
+                 return output.accept(parentStyle, text);
+             }
+         };
+@@ -57,12 +_,12 @@
+     static FormattedText of(String text, Style style) {
+         return new FormattedText() {
+             @Override
+-            public <T> Optional<T> visitUnbounded(FormattedText.ContentConsumer<T> output) {
++            public <T> Optional<T> visit(FormattedText.ContentConsumer<T> output) {
+                 return output.accept(text);
+             }
+ 
+             @Override
+-            public <T> Optional<T> visitUnbounded(FormattedText.StyledContentConsumer<T> output, Style parentStyle) {
++            public <T> Optional<T> visit(FormattedText.StyledContentConsumer<T> output, Style parentStyle) {
+                 return output.accept(style.applyTo(parentStyle), text);
+             }
+         };
+@@ -75,9 +_,9 @@
+     static FormattedText composite(List<? extends FormattedText> parts) {
+         return new FormattedText() {
+             @Override
+-            public <T> Optional<T> visitUnbounded(FormattedText.ContentConsumer<T> output) {
++            public <T> Optional<T> visit(FormattedText.ContentConsumer<T> output) {
+                 for (FormattedText part : parts) {
+-                    Optional<T> result = part.visitUnbounded(output);
++                    Optional<T> result = part.visit(output);
+                     if (result.isPresent()) {
+                         return result;
+                     }
+@@ -87,9 +_,9 @@
+             }
+ 
+             @Override
+-            public <T> Optional<T> visitUnbounded(FormattedText.StyledContentConsumer<T> output, Style parentStyle) {
++            public <T> Optional<T> visit(FormattedText.StyledContentConsumer<T> output, Style parentStyle) {
+                 for (FormattedText part : parts) {
+-                    Optional<T> result = part.visitUnbounded(output, parentStyle);
++                    Optional<T> result = part.visit(output, parentStyle);
+                     if (result.isPresent()) {
+                         return result;
+                     }
+@@ -100,47 +_,25 @@
+         };
+     }
+ 
+-    default String getString(int limit) {
++    default String getString() {
          StringBuilder builder = new StringBuilder();
-         this.visit(contents -> {
+-        this.visitWithoutResult(contents -> {
+-            int remaining = limit - builder.length();
+-            if (remaining <= 0) {
+-                return STOP_ITERATION;
++        this.visit(contents -> {
 +            // CraftBukkit start
 +            if (builder.length() >= Short.MAX_VALUE) {
 +                throw new IllegalArgumentException("Component string exceeded maximum length");
-+            }
+             }
+-
+-            builder.append(contents.length() <= remaining ? contents : contents.substring(0, remaining));
 +            // CraftBukkit end
-             builder.append(contents);
++            builder.append(contents);
              return Optional.empty();
          });
+         return builder.toString();
+     }
+ 
+     interface ContentConsumer<T> {
+-        Optional<T> accept(String contents);
+-
+-        default FormattedText.ContentConsumer<T> bounded(int limit, T terminator) {
+-            return new FormattedText.ContentConsumer<T>() {
+-                private int count;
+-
+-                @Override
+-                public Optional<T> accept(String contents) {
+-                    return ++this.count > limit ? Optional.of(terminator) : ContentConsumer.this.accept(contents);
+-                }
+-            };
+-        }
++        Optional<T> accept(final String contents);
+     }
+ 
+     interface StyledContentConsumer<T> {
+-        Optional<T> accept(Style style, String contents);
+-
+-        default FormattedText.StyledContentConsumer<T> bounded(int limit, T terminator) {
+-            return new FormattedText.StyledContentConsumer<T>() {
+-                private int count;
+-
+-                @Override
+-                public Optional<T> accept(Style style, String contents) {
+-                    return ++this.count > limit ? Optional.of(terminator) : StyledContentConsumer.this.accept(style, contents);
+-                }
+-            };
+-        }
++        Optional<T> accept(final Style style, final String contents);
+     }
+ }

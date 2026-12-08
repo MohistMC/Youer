@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/network/EventLoopGroupHolder.java
 +++ b/net/minecraft/server/network/EventLoopGroupHolder.java
-@@ -48,19 +_,40 @@
+@@ -48,20 +_,43 @@
              return LocalIoHandler.newFactory();
          }
      };
@@ -40,9 +40,16 @@
 +                }
 +                // Paper end - Unix domain socket support
              }
++        }
++
          }
  
-@@ -78,13 +_,30 @@
+         return NIO;
+@@ -74,17 +_,51 @@
+     private EventLoopGroupHolder(String type, Class<? extends Channel> channelCls, Class<? extends ServerChannel> serverChannelCls) {
+         this.type = type;
+         this.channelCls = channelCls;
+-        this.serverChannelCls = serverChannelCls;
      }
  
      private ThreadFactory createThreadFactory() {
@@ -57,6 +64,24 @@
 +    }
 +
 +    // Neo: Use a separate event group for the server-side which allows us to identify server threads
++    public EventLoopGroup serverEventLoopGroup() {
++        var eventloopgroup = this.serverGroup;
++        if (eventloopgroup == null) {
++            synchronized (this) {
++                eventloopgroup = this.serverGroup;
++                if (eventloopgroup == null) {
++                    var threadFactory = new ThreadFactoryBuilder().setNameFormat("Netty " + this.type + " IO #%d").setThreadFactory(net.neoforged.fml.util.thread.SidedThreadGroups.SERVER).setDaemon(true).build();
++                    eventloopgroup = new MultiThreadIoEventLoopGroup(threadFactory, this.ioHandlerFactory());
++                    this.serverGroup = eventloopgroup;
++                }
++            }
++        }
++
++        return eventloopgroup;
++    }
++
++    public EventLoopGroup eventLoopGroup() {
++    /// Neo: Use a separate event group for the server-side which allows us to identify server threads
 +    public EventLoopGroup serverEventLoopGroup() {
 +        var eventloopgroup = this.serverGroup;
 +        if (eventloopgroup == null) {

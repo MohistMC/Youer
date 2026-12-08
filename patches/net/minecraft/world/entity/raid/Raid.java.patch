@@ -22,8 +22,14 @@
              )
              .apply(i, Raid::new)
      );
-@@ -112,8 +_,8 @@
-     public long ticksActive;
+@@ -108,21 +_,21 @@
+     public static final int RAID_REMOVAL_THRESHOLD_SQR = 12544;
+     private final Map<Integer, Raider> groupToLeaderMap = new HashMap<>();
+     private final Map<Integer, Set<Raider>> groupRaiderMap = new HashMap<>();
+-    public final Set<UUID> heroesOfTheVillage = new HashSet<>();
+-    public long ticksActive;
++    private final Set<UUID> heroesOfTheVillage = new HashSet<>();
++    private long ticksActive;
      private BlockPos center;
      private boolean started;
 -    private float totalHealth;
@@ -33,6 +39,17 @@
      private boolean active;
      private int groupsSpawned;
      private int postRaidTicks;
+     private int raidCooldownTicks;
+     private final RandomSource random = RandomSource.create();
+-    public final ServerBossEvent raidEvent = new ServerBossEvent(
++    private final ServerBossEvent raidEvent = new ServerBossEvent(
+         Mth.createInsecureUUID(this.random), RAID_NAME_COMPONENT, BossEvent.BossBarColor.RED, BossEvent.BossBarOverlay.NOTCHED_10
+     );
+-    public int numGroups;
++    private final int numGroups;
+     private Raid.RaidStatus status;
+     private int celebrationTicks;
+     private Optional<BlockPos> waveSpawnPos = Optional.empty();
 @@ -134,6 +_,7 @@
          this.center = center;
          this.numGroups = this.getNumGroups(difficulty);
@@ -170,55 +187,17 @@
      }
  
      public void joinRaid(ServerLevel level, int groupNumber, Raider raider, @Nullable BlockPos pos, boolean exists) {
-@@ -585,7 +_,7 @@
+@@ -585,8 +_,57 @@
                  raider.finalizeSpawn(level, level.getCurrentDifficultyAt(pos), EntitySpawnReason.EVENT, null);
                  raider.applyRaidBuffs(level, groupNumber, false);
                  raider.setOnGround(true);
 -                level.addFreshEntityWithPassengers(raider);
+-            }
 +                level.addFreshEntityWithPassengers(raider, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.RAID); // CraftBukkit
-             }
-         }
-     }
-@@ -755,6 +_,7 @@
-         int bonusSpawns;
-         switch (type) {
-             case VINDICATOR:
-+            case ILLUSIONER: // Purpur - Ability for Illusioners to spawn during raids
-             case PILLAGER:
-                 if (isEasy) {
-                     bonusSpawns = random.nextInt(2);
-@@ -811,6 +_,12 @@
-         this.heroesOfTheVillage.add(killer.getUUID());
-     }
- 
-+    // CraftBukkit start - a method to get all raiders
-+    public java.util.Collection<Raider> getRaiders() {
-+        return this.groupRaiderMap.values().stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet());
-+    }
-+    // CraftBukkit end
-+
-     private enum RaidStatus implements StringRepresentable {
-         ONGOING("ongoing"),
-         VICTORY("victory"),
-@@ -834,16 +_,65 @@
-         VINDICATOR(EntityTypes.VINDICATOR, new int[]{0, 0, 2, 0, 1, 4, 2, 5}),
-         EVOKER(EntityTypes.EVOKER, new int[]{0, 0, 0, 0, 0, 1, 1, 2}),
-         PILLAGER(EntityTypes.PILLAGER, new int[]{0, 4, 3, 3, 4, 4, 4, 2}),
 +        ILLUSIONER(EntityTypes.ILLUSIONER, new int[]{0, 0, 1, 0, 1, 1, 0, 1}), // Purpur - Ability for Illusioners to spawn during raids
-         WITCH(EntityTypes.WITCH, new int[]{0, 0, 0, 0, 3, 0, 0, 1}),
-         RAVAGER(EntityTypes.RAVAGER, new int[]{0, 0, 0, 1, 0, 1, 0, 2});
- 
-         private static final Raid.RaiderType[] VALUES = values();
 +        @Deprecated // Neo: null for custom types, use the supplier instead
-         private final EntityType<? extends Raider> entityType;
-         private final int[] spawnsPerWaveBeforeBonus;
 +        final java.util.function.Supplier<EntityType<? extends Raider>> entityTypeSupplier;
- 
 +        @net.neoforged.fml.common.asm.enumextension.ReservedConstructor
-         RaiderType(EntityType<? extends Raider> entityType, int[] spawnsPerWaveBeforeBonus) {
-             this.entityType = entityType;
-             this.spawnsPerWaveBeforeBonus = spawnsPerWaveBeforeBonus;
--        }
 +            this.entityTypeSupplier = () -> entityType;
 +        }
 +
@@ -265,5 +244,57 @@
 +            };
 +        }
 +        // CraftBukkit end
+         }
+     }
+ 
+@@ -755,6 +_,7 @@
+         int bonusSpawns;
+         switch (type) {
+             case VINDICATOR:
++            case ILLUSIONER: // Purpur - Ability for Illusioners to spawn during raids
+             case PILLAGER:
+                 if (isEasy) {
+                     bonusSpawns = random.nextInt(2);
+@@ -811,6 +_,12 @@
+         this.heroesOfTheVillage.add(killer.getUUID());
+     }
+ 
++    // CraftBukkit start - a method to get all raiders
++    public java.util.Collection<Raider> getRaiders() {
++        return this.groupRaiderMap.values().stream().flatMap(Set::stream).collect(java.util.stream.Collectors.toSet());
++    }
++    // CraftBukkit end
++
+     private enum RaidStatus implements StringRepresentable {
+         ONGOING("ongoing"),
+         VICTORY("victory"),
+@@ -838,12 +_,29 @@
+         RAVAGER(EntityTypes.RAVAGER, new int[]{0, 0, 0, 1, 0, 1, 0, 2});
+ 
+         private static final Raid.RaiderType[] VALUES = values();
++        /// @deprecated Neo: null for custom types, use the supplier instead
++        @Deprecated
+         private final EntityType<? extends Raider> entityType;
+         private final int[] spawnsPerWaveBeforeBonus;
++        /// Neo: holds a supplier of the entity type
++        final java.util.function.Supplier<EntityType<? extends Raider>> entityTypeSupplier;
+ 
++        @net.neoforged.fml.common.asm.enumextension.ReservedConstructor
+         RaiderType(EntityType<? extends Raider> entityType, int[] spawnsPerWaveBeforeBonus) {
+             this.entityType = entityType;
+             this.spawnsPerWaveBeforeBonus = spawnsPerWaveBeforeBonus;
++            this.entityTypeSupplier = () -> entityType;
++        }
++
++        /// Neo: constructor for modded raider types
++        RaiderType(java.util.function.Supplier<EntityType<? extends Raider>> entityTypeSupplier, int[] spawnsPerWave) {
++            this.entityType = null;
++            this.spawnsPerWaveBeforeBonus = spawnsPerWave;
++            this.entityTypeSupplier = entityTypeSupplier;
++        }
++
++        public static net.neoforged.fml.common.asm.enumextension.ExtensionInfo getExtensionInfo() {
++            return net.neoforged.fml.common.asm.enumextension.ExtensionInfo.nonExtended(Raid.RaiderType.class);
+         }
      }
  }

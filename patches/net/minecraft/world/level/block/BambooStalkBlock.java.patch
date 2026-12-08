@@ -1,10 +1,52 @@
 --- a/net/minecraft/world/level/block/BambooStalkBlock.java
 +++ b/net/minecraft/world/level/block/BambooStalkBlock.java
-@@ -80,7 +_,8 @@
-         }
+@@ -47,15 +_,16 @@
+     }
+ 
+     @Override
+-    protected boolean propagatesSkylightDown(BlockState state) {
+-        return true;
+-    }
+-
+-    @Override
+-    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+-        VoxelShape shape = state.getValue(LEAVES) == BambooLeaves.LARGE ? SHAPE_LARGE : SHAPE_SMALL;
+-        return shape.move(state.getOffset(pos));
+-    }
++    protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
++        if (state.getValue(STAGE) == 0) {
++            if (level.isEmptyBlock(pos.above()) && level.getRawBrightness(pos.above(), 0) >= 9) {
++                int height = this.getHeightBelowUpToMax(level, pos) + 1;
++                if (height < level.paperConfig().maxGrowthHeight.bamboo.max && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextFloat() < (level.spigotConfig.bambooModifier / (100.0F * 3)) )) {
++                    this.growBamboo(state, level, pos, random, height);
++                    net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, pos, state);
++                }
++            }
++        }
+ 
+     @Override
+     protected boolean isPathfindable(BlockState state, PathComputationType type) {
+@@ -72,15 +_,19 @@
+         return false;
+     }
+ 
++
+     @Override
+-    public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
+-        FluidState fluidState = context.getClickedFluidState();
+-        if (!fluidState.isEmpty()) {
+-            return null;
+-        }
++    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++        var soilDecision = level.getBlockState(pos.below()).canSustainPlant(level, pos.below(), Direction.UP, state);
++        if (!soilDecision.isDefault()) return soilDecision.isTrue();
++        return level.getBlockState(pos.below()).is(BlockTags.SUPPORTS_BAMBOO);
++    }
++
  
          BlockState belowState = context.getLevel().getBlockState(context.getClickedPos().below());
 -        if (belowState.is(BlockTags.SUPPORTS_BAMBOO)) {
++        // Neo: let the block decide whether it can sustain this plant
 +        var soilDecision = belowState.canSustainPlant(context.getLevel(), context.getClickedPos().below(), net.minecraft.core.Direction.UP, this.defaultBlockState());
 +        if (soilDecision.isDefault() ? belowState.is(BlockTags.SUPPORTS_BAMBOO) : soilDecision.isTrue()) {
              if (belowState.is(Blocks.BAMBOO_SAPLING)) {
@@ -18,18 +60,21 @@
 +            if (level.isEmptyBlock(pos.above()) && level.getRawBrightness(pos.above(), 0) >= 9) {
                  int height = this.getHeightBelowUpToMax(level, pos) + 1;
 -                if (height < 16) {
-+                if (height < level.paperConfig().maxGrowthHeight.bamboo.max && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextFloat() < (level.spigotConfig.bambooModifier / (100.0F * 3)) )) {
++                if (height < 16 && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextInt(3) == 0)) {
                      this.growBamboo(state, level, pos, random, height);
 +                    net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, pos, state);
                  }
              }
          }
-@@ -123,6 +_,8 @@
+@@ -123,6 +_,11 @@
  
      @Override
      protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++        // Neo: let the block decide whether it can sustain this plant
 +        var soilDecision = level.getBlockState(pos.below()).canSustainPlant(level, pos.below(), Direction.UP, state);
-+        if (!soilDecision.isDefault()) return soilDecision.isTrue();
++        if (!soilDecision.isDefault()) {
++            return soilDecision.isTrue();
++        }
          return level.getBlockState(pos.below()).is(BlockTags.SUPPORTS_BAMBOO);
      }
  
@@ -51,7 +96,7 @@
                  return;
              }
  
-@@ -188,27 +_,39 @@
+@@ -188,39 +_,51 @@
          BlockPos twoBelowPos = pos.below(2);
          BlockState twoBelowState = level.getBlockState(twoBelowPos);
          BambooLeaves leaves = BambooLeaves.NONE;
@@ -95,7 +140,9 @@
              height++;
          }
  
-@@ -218,7 +_,7 @@
+         return height;
+     }
+-
      protected int getHeightBelowUpToMax(BlockGetter level, BlockPos pos) {
          int height = 0;
  
@@ -103,4 +150,7 @@
 +        while (height < ((Level) level).paperConfig().maxGrowthHeight.bamboo.max && level.getBlockState(pos.below(height + 1)).is(Blocks.BAMBOO)) {
              height++;
          }
++
  
+         return height;
+     }

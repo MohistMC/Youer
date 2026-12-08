@@ -1,182 +1,36 @@
 --- a/net/minecraft/world/entity/animal/equine/Llama.java
 +++ b/net/minecraft/world/entity/animal/equine/Llama.java
-@@ -75,18 +_,127 @@
-         .scale(0.5F);
-     private boolean didSpit;
-     private @Nullable Llama caravanHead;
--    private @Nullable Llama caravanTail;
-+    @Nullable
-+    public Llama caravanTail;
-+    public boolean shouldJoinCaravan = true; // Purpur - Llama API
- 
-     public Llama(EntityType<? extends Llama> type, Level level) {
-         super(type, level);
-         this.getNavigation().setRequiredPathLength(40.0F);
--    }
-+        this.maxDomestication = 30; // Paper - Missing entity API; configure max temper instead of a hardcoded value
-+        // Purpur start - Ridables
-+        this.moveControl = new org.purpurmc.purpur.controller.MoveControllerWASD(this) {
-+            @Override
-+            public void tick() {
-+                if (entity.getRider() != null && entity.isControllable() && isSaddled()) {
-+                    purpurTick(entity.getRider());
-+                } else {
-+                    vanillaTick();
-+                }
-+            }
-+        };
-+        this.lookControl = new org.purpurmc.purpur.controller.LookControllerWASD(this) {
-+            @Override
-+            public void tick() {
-+                if (entity.getRider() != null && entity.isControllable() && isSaddled()) {
-+                    purpurTick(entity.getRider());
-+                } else {
-+                    vanillaTick();
-+                }
-+            }
-+        };
-+        // Purpur end - Ridables
-+    }
-+
-+    // Purpur start - Ridables
-+    @Override
-+    public boolean isRidable() {
-+        return level().purpurConfig.llamaRidable;
-+    }
-+
-+    @Override
-+    public boolean dismountsUnderwater() {
-+        return level().purpurConfig.useDismountsUnderwaterTag ? super.dismountsUnderwater() : !level().purpurConfig.llamaRidableInWater;
-+    }
-+
-+    @Override
-+    public boolean isControllable() {
-+        return level().purpurConfig.llamaControllable;
-+    }
-+
-+    @Override
-+    public boolean isSaddled() {
-+        return super.isWearingBodyArmor() || this.isTamed();
-+    }
-+
-+    @Nullable
-+    @Override
-+    public LivingEntity getControllingPassenger() {
-+        Entity firstPassenger = this.getFirstPassenger();
-+        return !this.isNoAi() && firstPassenger instanceof net.minecraft.world.entity.Mob mob && firstPassenger.canControlVehicle() ? mob : null;
-+    }
-+    // Purpur end - Ridables
-+
-+    // Purpur start - Configurable entity base attributes
-+    @Override
-+    public float generateMaxHealth(RandomSource random) {
-+        return (float) generateMaxHealth(this.level().purpurConfig.llamaMaxHealthMin, this.level().purpurConfig.llamaMaxHealthMax);
-+    }
-+
-+    @Override
-+    public double generateJumpStrength(RandomSource random) {
-+        return generateJumpStrength(this.level().purpurConfig.llamaJumpStrengthMin, this.level().purpurConfig.llamaJumpStrengthMax);
-+    }
-+
-+    @Override
-+    public double generateSpeed(RandomSource random) {
-+        return generateSpeed(this.level().purpurConfig.llamaMovementSpeedMin, this.level().purpurConfig.llamaMovementSpeedMax);
-+    }
-+    // Purpur end - Configurable entity base attributes
-+
-+    // Purpur start - Make entity breeding times configurable
-+    @Override
-+    public int getPurpurBreedTime() {
-+        return this.level().purpurConfig.llamaBreedingTicks;
-+    }
-+    // Purpur end - Make entity breeding times configurable
-+
-+    // Purpur start - Toggle for water sensitive mob damage
-+    @Override
-+    public boolean isSensitiveToWater() {
-+        return this.level().purpurConfig.llamaTakeDamageFromWater;
-+    }
-+    // Purpur end - Toggle for water sensitive mob damage
-+
-+    // Purpur start - Mobs always drop experience
-+    @Override
-+    protected boolean isAlwaysExperienceDropper() {
-+        return this.level().purpurConfig.llamaAlwaysDropExp;
-+    }
-+    // Purpur end - Mobs always drop experience
-+
-+    // Purpur start - Breedable mobs can have multiple babies
-+    @Override
-+    protected boolean willHaveAnotherBaby() {
-+        return (this.level().purpurConfig.llamaBreedingChance > 0.0D) && (this.level().purpurConfig.llamaBreedingChance >= this.random.nextDouble());
-+    }
-+
-+    @Override
-+    protected int getBreedingMinOffspring() {
-+        return this.level().purpurConfig.llamaBreedingMinOffspring;
-+    }
-+
-+    @Override
-+    protected int getBreedingMaxOffspring() {
-+        return this.level().purpurConfig.llamaBreedingMaxOffspring;
-+    }
-+    // Purpur end - Breedable mobs can have multiple babies
- 
-     public boolean isTraderLlama() {
-         return false;
+@@ -143,7 +_,7 @@
+         return Llama.Variant.byId(this.entityData.get(DATA_VARIANT_ID));
      }
  
--    private void setStrength(int strength) {
-+    public void setStrength(int strength) { // Paper - public
-         this.entityData.set(DATA_STRENGTH_ID, Math.max(1, Math.min(5, strength)));
+-    public void setVariant(Llama.Variant variant) {
++    private void setVariant(Llama.Variant variant) {
+         this.entityData.set(DATA_VARIANT_ID, variant.id);
      }
  
-@@ -104,6 +_,7 @@
-         super.addAdditionalSaveData(output);
-         output.store("Variant", Llama.Variant.LEGACY_CODEC, this.getVariant());
-         output.putInt("Strength", this.getStrength());
-+        output.putBoolean("Purpur.ShouldJoinCaravan", shouldJoinCaravan); // Purpur - Llama API
+@@ -265,17 +_,17 @@
      }
  
      @Override
-@@ -111,11 +_,13 @@
-         this.setStrength(input.getIntOr("Strength", 0));
-         super.readAdditionalSaveData(input);
-         this.setVariant(input.read("Variant", Llama.Variant.LEGACY_CODEC).orElse(Llama.Variant.DEFAULT));
-+        this.shouldJoinCaravan = input.getBooleanOr("Purpur.ShouldJoinCaravan", true); // Purpur - Llama API
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return SoundEvents.LLAMA_AMBIENT;
      }
  
      @Override
-     protected void registerGoals() {
-         this.goalSelector.addGoal(0, new FloatGoal(this));
-+        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.LlamaHasRider(this)); // Purpur - Ridables
-         this.goalSelector.addGoal(1, new RunAroundLikeCrazyGoal(this, 1.2));
-         this.goalSelector.addGoal(2, new LlamaFollowCaravanGoal(this, 2.1F));
-         this.goalSelector.addGoal(3, new RangedAttackGoal(this, 1.25, 40, 20.0F));
-@@ -126,6 +_,7 @@
-         this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 0.7));
-         this.goalSelector.addGoal(8, new LookAtPlayerGoal(this, Player.class, 6.0F));
-         this.goalSelector.addGoal(9, new RandomLookAroundGoal(this));
-+        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.LlamaHasRider(this)); // Purpur - Ridables
-         this.targetSelector.addGoal(1, new Llama.LlamaHurtByTargetGoal(this));
-         this.targetSelector.addGoal(2, new Llama.LlamaAttackWolfGoal(this));
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.LLAMA_HURT;
      }
-@@ -191,12 +_,12 @@
-             heal = 10.0F;
-             if (this.isTamed() && this.getAge() == 0 && this.canFallInLove()) {
-                 itemUsed = true;
--                this.setInLove(player);
-+                this.setInLove(player, itemStack.copy()); // Paper - Fix EntityBreedEvent copying
-             }
-         }
  
-         if (this.getHealth() < this.getMaxHealth() && heal > 0.0F) {
--            this.heal(heal);
-+            this.heal(heal, org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason.EATING); // Paper - Add missing regain reason
-             itemUsed = true;
-         }
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.LLAMA_DEATH;
+     }
  
-@@ -308,7 +_,7 @@
+@@ -306,7 +_,7 @@
  
      @Override
      public int getMaxTemper() {
@@ -185,19 +39,3 @@
      }
  
      @Override
-@@ -386,6 +_,7 @@
- 
-     public void leaveCaravan() {
-         if (this.caravanHead != null) {
-+            new org.purpurmc.purpur.event.entity.LlamaLeaveCaravanEvent((org.bukkit.entity.Llama) getBukkitEntity()).callEvent(); // Purpur - Llama API
-             this.caravanHead.caravanTail = null;
-         }
- 
-@@ -393,6 +_,7 @@
-     }
- 
-     public void joinCaravan(Llama tail) {
-+        if (!this.level().purpurConfig.llamaJoinCaravans || !shouldJoinCaravan || !new org.purpurmc.purpur.event.entity.LlamaJoinCaravanEvent((org.bukkit.entity.Llama) getBukkitEntity(), (org.bukkit.entity.Llama) tail.getBukkitEntity()).callEvent()) return; // Purpur - Llama API // Purpur - Config to disable Llama caravans
-         this.caravanHead = tail;
-         this.caravanHead.caravanTail = this;
-     }

@@ -1,16 +1,18 @@
 --- a/net/minecraft/server/Bootstrap.java
 +++ b/net/minecraft/server/Bootstrap.java
-@@ -44,6 +_,7 @@
+@@ -43,6 +_,7 @@
+ 
+     public static void bootStrap() {
          if (!isBootstrapped) {
++            io.papermc.paper.plugin.entrypoint.LaunchEntryPointHandler.enterBootstrappers(); // Paper - Entrypoint for bootstrapping
              isBootstrapped = true;
              Instant start = Instant.now();
-+            io.papermc.paper.plugin.entrypoint.LaunchEntryPointHandler.enterBootstrappers(); // Paper - Entrypoint for bootstrapping
-             if (BuiltInRegistries.REGISTRY.keySet().isEmpty()) {
-                 throw new IllegalStateException("Unable to load registries");
+             SystemReport.setVersionDetails(SharedConstants.getCurrentVersion().name(), SharedConstants.getCurrentVersion().id(), "MC_DEBUG_");
+@@ -56,10 +_,91 @@
              }
-@@ -56,11 +_,88 @@
+ 
              EntitySelectorOptions.bootStrap();
-             DispenseItemBehavior.bootStrap();
++            //  Used in CraftLegacy
              CauldronInteractions.bootStrap();
 -            BuiltInRegistries.bootStrap();
 +            // Paper start
@@ -18,13 +20,9 @@
 +                io.papermc.paper.world.worldgen.OptionallyFlatBedrockCondition.bootstrap(); // Paper - Flat bedrock generator settings
 +            });
 +            // Paper end
-             CreativeModeTabs.validate();
 +            if (false) // Neo: skip validation until after param event
-             LootContextParamSets.validate();
 +            net.neoforged.neoforge.registries.GameData.vanillaSnapshot();
 +            if (false) // skip redirectOutputToLog, Forge already redirects stdout and stderr output to log so that they print with more context
-             wrapStreams();
-             bootstrapDuration.set(Duration.between(start, Instant.now()).toMillis());
 +            // CraftBukkit start
 +            // TODO Check what of this is needed, maybe report it to Mojira. if deemed relevant, move to the respective classes
 +            //  Used in CraftLegacy
@@ -95,10 +93,15 @@
 +
 +            net.minecraft.util.datafix.fixes.ItemSpawnEggFix.ID_TO_ENTITY[23] = "Arrow";
 +            // CraftBukkit end
+             CreativeModeTabs.validate();
++            if (false) // Neo: skip validation until after param event
+             LootContextParamSets.validate();
++            net.neoforged.neoforge.registries.RegistryManager.takeVanillaSnapshot();
++            if (false) // Neo: skip wrapStreams(), we already redirect stdout and stderr output to log so that they print with more context
+             wrapStreams();
+             bootstrapDuration.set(Duration.between(start, Instant.now()).toMillis());
          }
-     }
- 
-@@ -121,7 +_,6 @@
+@@ -122,7 +_,6 @@
              Commands.validate();
          }
  

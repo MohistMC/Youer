@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/LiquidBlock.java
 +++ b/net/minecraft/world/level/block/LiquidBlock.java
-@@ -129,8 +_,8 @@
+@@ -130,8 +_,8 @@
  
      @Override
      protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
@@ -11,7 +11,7 @@
          }
  
          if (shouldBubbleColumnOccupy(state)) {
-@@ -147,6 +_,27 @@
+@@ -148,6 +_,27 @@
          }
      }
  
@@ -39,7 +39,7 @@
      @Override
      protected BlockState updateShape(
          BlockState state,
-@@ -158,7 +_,7 @@
+@@ -159,7 +_,7 @@
          BlockState neighbourState,
          RandomSource random
      ) {
@@ -48,27 +48,25 @@
              ticks.scheduleTick(pos, state.getFluidState().getType(), this.fluid.getTickDelay(level));
          }
  
-@@ -175,8 +_,8 @@
+@@ -176,7 +_,7 @@
  
      @Override
      protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, @Nullable Orientation orientation, boolean movedByPiston) {
 -        if (this.shouldSpreadLiquid(level, pos, state)) {
--            level.scheduleTick(pos, state.getFluidState().getType(), this.fluid.getTickDelay(level));
-+        if (level.purpurConfig.tickFluids && !net.neoforged.neoforge.fluids.FluidInteractionRegistry.canInteract(level, pos)) {
-+            level.scheduleTick(pos, state.getFluidState().getType(), this.getFlowSpeed(level, pos)); // Paper - Configurable speed for water flowing over lava
++        if (!net.neoforged.neoforge.fluids.FluidInteractionRegistry.canInteract(level, pos)) {
+             level.scheduleTick(pos, state.getFluidState().getType(), this.fluid.getTickDelay(level));
          }
  
-         if (shouldBubbleColumnOccupy(state)) {
-@@ -191,6 +_,8 @@
+@@ -192,6 +_,8 @@
          }
      }
  
 +    /// @deprecated Neo: Use [net.neoforged.neoforge.fluids.FluidInteractionRegistry#canInteract] instead
 +    @Deprecated
      private boolean shouldSpreadLiquid(Level level, BlockPos pos, BlockState state) {
-         if (this.fluid.is(FluidTags.LAVA)) {
+         if (this.fluid == Fluids.LAVA) {
              boolean isOverSoulSoil = level.getBlockState(pos.below()).is(Blocks.SOUL_SOIL);
-@@ -199,14 +_,20 @@
+@@ -200,14 +_,20 @@
                  BlockPos neighbourPos = pos.relative(direction.getOpposite());
                  if (level.getFluidState(neighbourPos).is(FluidTags.WATER)) {
                      Block convertToBlock = level.getFluidState(pos).isSource() ? Blocks.OBSIDIAN : Blocks.COBBLESTONE;
@@ -93,3 +91,15 @@
                      return false;
                  }
              }
+@@ -238,8 +_,10 @@
+     @Override
+     public ItemStack pickupBlock(@Nullable LivingEntity user, LevelAccessor level, BlockPos pos, BlockState state) {
+         if (state.getValue(LEVEL) == 0) {
++            // Neo: let the fluid control the bucket stack
++            ItemStack bucket = this.fluid.getBucket(level, pos, level.getFluidState(pos));
+             level.setBlock(pos, Blocks.AIR.defaultBlockState(), 11);
+-            return new ItemStack(level.registryAccess().getOrThrow(this.fluid.getBucket()));
++            return bucket;
+         } else {
+             return ItemStack.EMPTY;
+         }

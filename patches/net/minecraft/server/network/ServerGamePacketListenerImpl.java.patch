@@ -1,13 +1,11 @@
 --- a/net/minecraft/server/network/ServerGamePacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerGamePacketListenerImpl.java
-@@ -2,14 +_,20 @@
+@@ -1,13 +_,19 @@
+ package net.minecraft.server.network;
  
- import com.google.common.collect.Lists;
  import com.google.common.primitives.Floats;
 +import com.mohistmc.youer.feature.ban.bans.BanItem;
  import com.mojang.authlib.GameProfile;
- import com.mojang.brigadier.CommandDispatcher;
- import com.mojang.brigadier.ParseResults;
 +import com.mojang.brigadier.StringReader;
 +import com.mojang.brigadier.suggestion.Suggestions;
 +import com.mojang.datafixers.util.Pair;
@@ -17,11 +15,12 @@
  import it.unimi.dsi.fastutil.ints.Int2ObjectMap.Entry;
  import it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap;
  import java.net.SocketAddress;
+ import java.util.ArrayList;
 +import java.util.Arrays;
  import java.util.Collections;
  import java.util.EnumSet;
  import java.util.HashMap;
-@@ -23,6 +_,7 @@
+@@ -21,6 +_,7 @@
  import java.util.concurrent.TimeUnit;
  import java.util.function.BiFunction;
  import java.util.function.Consumer;
@@ -79,8 +78,8 @@
 +import net.minecraft.world.inventory.Slot;
  import net.minecraft.world.item.BlockItem;
  import net.minecraft.world.item.BucketItem;
- import net.minecraft.world.item.Item;
-@@ -194,6 +_,7 @@
+ import net.minecraft.world.item.FireChargeItem;
+@@ -196,6 +_,7 @@
  import net.minecraft.world.item.crafting.RecipeHolder;
  import net.minecraft.world.item.crafting.RecipeManager;
  import net.minecraft.world.level.BaseCommandBlock;
@@ -88,7 +87,7 @@
  import net.minecraft.world.level.GameType;
  import net.minecraft.world.level.Level;
  import net.minecraft.world.level.LevelReader;
-@@ -215,10 +_,46 @@
+@@ -217,10 +_,46 @@
  import net.minecraft.world.level.storage.TagValueOutput;
  import net.minecraft.world.phys.AABB;
  import net.minecraft.world.phys.BlockHitResult;
@@ -135,7 +134,7 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
-@@ -246,6 +_,8 @@
+@@ -248,6 +_,8 @@
      private final TickThrottler dropSpamThrottler = new TickThrottler(20, 1480);
      private final TickThrottler chatSpamThrottler;
      private final TickThrottler commandSpamThrottler;
@@ -144,7 +143,7 @@
      private double firstGoodX;
      private double firstGoodY;
      private double firstGoodZ;
-@@ -270,7 +_,23 @@
+@@ -272,7 +_,23 @@
      private int knownMovePacketCount;
      private boolean receivedMovementThisTick;
      private boolean receivedPositionThisTick;
@@ -168,7 +167,7 @@
      private SignedMessageChain.Decoder signedMessageDecoder;
      private final LastSeenMessagesValidator lastSeenMessages = new LastSeenMessagesValidator(20);
      private int nextChatIndex;
-@@ -282,6 +_,9 @@
+@@ -284,6 +_,9 @@
      private int lastSupportedBlocksSend;
      private final ServerCommandSuggestionsProvider commandSuggestionsProvider;
      private int vehiclePositionLastResetAt;
@@ -178,7 +177,7 @@
  
      public ServerGamePacketListenerImpl(MinecraftServer server, Connection connection, ServerPlayer player, CommonListenerCookie cookie) {
          super(server, connection, cookie);
-@@ -293,9 +_,37 @@
+@@ -295,9 +_,37 @@
          player.connection = this;
          player.getTextFilter().join();
          this.signedMessageDecoder = SignedMessageChain.Decoder.unsigned(player.getUUID(), server::enforceSecureProfile);
@@ -219,17 +218,13 @@
  
      @Override
      public void tick() {
-@@ -310,11 +_,19 @@
-             this.commandSpamThrottler.tick();
-             this.dropSpamThrottler.tick();
-             this.commandSuggestionsProvider.tick();
-+            this.tabSpamThrottler.tick(); // Paper - configurable tab spam limits
-+            this.recipeSpamPackets.tick(); // Paper - auto recipe limit
-             if (this.player.getLastActionTime() > 0L
+@@ -316,7 +_,15 @@
                  && this.server.playerIdleTimeout() > 0
                  && Util.getMillis() - this.player.getLastActionTime() > TimeUnit.MINUTES.toMillis(this.server.playerIdleTimeout())
                  && !this.player.wonGame) {
 -                this.disconnect(Component.translatable("multiplayer.disconnect.idling"));
++            this.tabSpamThrottler.tick(); // Paper - configurable tab spam limits
++            this.recipeSpamPackets.tick(); // Paper - auto recipe limit
 +                // Purpur start - AFK API
 +                this.player.setAfk(true);
 +                if (!this.player.level().purpurConfig.idleTimeoutKick || (!Boolean.parseBoolean(System.getenv("PURPUR_FORCE_IDLE_KICK")) && kickPermissionCache.getUnchecked(this.player.getBukkitEntity()))) {
@@ -240,7 +235,7 @@
              }
          }
      }
-@@ -330,8 +_,8 @@
+@@ -332,8 +_,8 @@
          this.knownMovePacketCount = this.receivedMovePacketCount;
          if (this.clientIsFloating && !this.player.isSleeping() && !this.player.isPassenger() && !this.player.isDeadOrDying()) {
              if (++this.aboveGroundTickCount > this.getMaximumFlyingTicks(this.player)) {
@@ -251,7 +246,7 @@
                  return true;
              }
          } else {
-@@ -349,8 +_,8 @@
+@@ -351,8 +_,8 @@
              this.vehicleLastGoodZ = this.lastVehicle.getZ();
              if (this.clientVehicleIsFloating && this.lastVehicle.getControllingPassenger() == this.player) {
                  if (++this.aboveGroundVehicleTickCount > this.getMaximumFlyingTicks(this.lastVehicle)) {
@@ -262,7 +257,7 @@
                      return true;
                  }
              } else {
-@@ -363,6 +_,12 @@
+@@ -365,6 +_,12 @@
              this.aboveGroundVehicleTickCount = 0;
          }
  
@@ -275,10 +270,12 @@
          return false;
      }
  
-@@ -429,11 +_,36 @@
-     @Override
-     public void handlePlayerInput(ServerboundPlayerInputPacket packet) {
-         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
+@@ -434,8 +_,33 @@
+         this.player.setLastClientInput(packet.input());
+         if (this.hasClientLoaded()) {
+             this.player.resetLastActionTime();
+-            this.player.setShiftKeyDown(packet.input().shift());
+-        }
 +        // CraftBukkit start
 +        if (!packet.input().equals(this.player.getLastClientInput())) {
 +            PlayerInputEvent event = new PlayerInputEvent(this.player.getBukkitEntity(), new org.bukkit.craftbukkit.CraftInput(packet.input()));
@@ -299,11 +296,6 @@
 +            }
 +        }
 +        // Paper end - PlayerToggleSneakEvent
-         this.player.setLastClientInput(packet.input());
-         if (this.hasClientLoaded()) {
-             this.player.resetLastActionTime();
--            this.player.setShiftKeyDown(packet.input().shift());
--        }
 +            // this.player.setShiftKeyDown(packet.input().shift()); // Paper - move up and only set if event is not cancelled.
 +        }
 +        // Paper start - Add option to make parrots stay
@@ -314,21 +306,17 @@
      }
  
      private static boolean containsInvalidValues(double x, double y, double z, float yRot, float xRot) {
-@@ -454,11 +_,23 @@
+@@ -456,7 +_,19 @@
          PositionAndRotation movingTo = packet.movingTo();
          Vec3 movingToPos = movingTo.position();
          if (containsInvalidValues(movingToPos.x(), movingToPos.y(), movingToPos.z(), movingTo.yRot(), movingTo.xRot())) {
 -            this.disconnect(Component.translatable("multiplayer.disconnect.invalid_vehicle_movement"));
 +            this.disconnect(Component.translatable("multiplayer.disconnect.invalid_vehicle_movement"), org.bukkit.event.player.PlayerKickEvent.Cause.INVALID_VEHICLE_MOVEMENT); // Paper - kick event cause
-         } else if (!this.updateAwaitingTeleport() && this.hasClientLoaded()) {
-             Entity vehicle = this.player.getRootVehicle();
 +            // Paper start - Don't allow vehicle movement from players while teleporting
 +            if (this.awaitingPositionFromClient != null || this.player.isImmobile() || vehicle.isRemoved()) {
 +                return;
 +            }
 +            // Paper end - Don't allow vehicle movement from players while teleporting
-             if (vehicle != this.player && vehicle.getControllingPassenger() == this.player && vehicle == this.lastVehicle) {
-                 ServerLevel level = this.player.level();
 +                // CraftBukkit - store current player position
 +                float startYRot = this.player.getYRot();
 +                float startXRot = this.player.getXRot();
@@ -336,10 +324,10 @@
 +                double startY = this.player.getY();
 +                double startZ = this.player.getZ();
 +                // CraftBukkit end
-                 double oldX = vehicle.getX();
-                 double oldY = vehicle.getY();
-                 double oldZ = vehicle.getZ();
-@@ -472,7 +_,51 @@
+         } else if (!this.updateAwaitingTeleport() && this.hasClientLoaded()) {
+             Entity vehicle = this.player.getRootVehicle();
+             if (vehicle != this.player && vehicle.getControllingPassenger() == this.player && vehicle == this.lastVehicle) {
+@@ -474,7 +_,51 @@
                  double zDist = targetZ - this.vehicleFirstGoodZ;
                  double expectedDist = vehicle.getDeltaMovement().lengthSqr();
                  double movedDist = xDist * xDist + yDist * yDist + zDist * zDist;
@@ -392,7 +380,7 @@
                      LOGGER.warn(
                          "{} (vehicle of {}) moved too quickly! {},{},{}", vehicle.getPlainTextName(), this.player.getPlainTextName(), xDist, yDist, zDist
                      );
-@@ -490,6 +_,7 @@
+@@ -492,6 +_,7 @@
                  }
  
                  vehicle.move(MoverType.PLAYER, new Vec3(xDist, yDist, zDist));
@@ -400,7 +388,7 @@
                  double oyDist = yDist;
                  xDist = targetX - vehicle.getX();
                  yDist = targetY - vehicle.getY();
-@@ -500,25 +_,90 @@
+@@ -502,25 +_,96 @@
                  zDist = targetZ - vehicle.getZ();
                  movedDist = xDist * xDist + yDist * yDist + zDist * zDist;
                  boolean fail = false;
@@ -487,16 +475,25 @@
                  Vec3 clientDeltaMovement = new Vec3(vehicle.getX() - oldX, vehicle.getY() - oldY, vehicle.getZ() - oldZ);
                  this.handlePlayerKnownMovement(clientDeltaMovement);
                  vehicle.setOnGroundWithMovement(packet.onGround(), clientDeltaMovement);
-                 vehicle.doCheckFallDamage(clientDeltaMovement.x, clientDeltaMovement.y, clientDeltaMovement.z, packet.onGround());
-                 this.player.checkMovementStatistics(clientDeltaMovement.x, clientDeltaMovement.y, clientDeltaMovement.z);
+-                vehicle.updateFallDistanceAndCheckFallDamageForClientControlledEntity(clientDeltaMovement, packet.onGround());
+-                this.player.checkMovementStatistics(clientDeltaMovement.x, clientDeltaMovement.y, clientDeltaMovement.z);
++                vehicle.doCheckFallDamage(clientDeltaMovement.x, clientDeltaMovement.y, clientDeltaMovement.z, packet.onGround());
++                this.player.checkMovementStatistics(clientDeltaMovement.x, clientDeltaMovement.y, clientDeltaMovement.z);
 +                this.player.checkRidingStatistics(clientDeltaMovement.x, clientDeltaMovement.y, clientDeltaMovement.z); // Neo: check riding stats too as vanilla checks them in rideTick based on the assumption that Entity#rideTick will move the entity, which we break
++                this.clientVehicleIsFloating = oyDist >= -0.03125
++                    && !vehicleRestsOnSomething
++                    && !this.server.allowFlight()
++                this.player.checkMovementStatistics(clientDeltaMovement.x, clientDeltaMovement.y, clientDeltaMovement.z);
++                // Neo: check riding stats too as vanilla checks them in rideTick based on the assumption that Entity#rideTick will move the entity, which we break
++                this.player.checkRidingStatistics(clientDeltaMovement.x, clientDeltaMovement.y, clientDeltaMovement.z);
                  this.clientVehicleIsFloating = oyDist >= -0.03125
                      && !vehicleRestsOnSomething
                      && !this.server.allowFlight()
-@@ -540,17 +_,59 @@
+@@ -542,6 +_,24 @@
          }
      }
  
++    /// Neo: resync the player with the given vehicle
 +    private void resyncPlayerWithVehicle(Entity vehicle) {
 +        Vec3 oldPos = this.player.position();
 +        float yRot = this.player.getYRot();
@@ -515,49 +512,9 @@
 +    }
 +
      private boolean noBlocksAround(Entity entity) {
--        AABB box = entity.getBoundingBox().inflate(0.0625).expandTowards(0.0, -0.55, 0.0);
--        return entity.level().findBlocksIn(box).filterState(BlockBehaviour.BlockStateBase::isAir).allMatched();
-+        // Paper start - stop using streams, this is already a known fixed problem in Entity#move
-+        final AABB box = entity.getBoundingBox().inflate(0.0625).expandTowards(0.0, -0.55, 0.0);
-+        final int minX = Mth.floor(box.minX);
-+        final int minY = Mth.floor(box.minY);
-+        final int minZ = Mth.floor(box.minZ);
-+        final int maxX = Mth.floor(box.maxX);
-+        final int maxY = Mth.floor(box.maxY);
-+        final int maxZ = Mth.floor(box.maxZ);
-+
-+        final Level level = entity.level();
-+        final BlockPos.MutableBlockPos pos = new BlockPos.MutableBlockPos();
-+
-+        for (int y = minY; y <= maxY; ++y) {
-+            for (int z = minZ; z <= maxZ; ++z) {
-+                for (int x = minX; x <= maxX; ++x) {
-+                    pos.set(x, y, z);
-+                    final BlockState blockState = level.getBlockStateIfLoaded(pos);
-+                    if (blockState != null && !blockState.isAir()) {
-+                        return false;
-+                    }
-+                }
-+            }
-+        }
-+
-+        return true;
-+        // Paper end - stop using streams, this is already a known fixed problem in Entity#move
-     }
- 
-     @Override
-     public void handleAcceptTeleportPacket(ServerboundAcceptTeleportationPacket packet) {
-         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
-         if (packet.id() == this.awaitingTeleport) {
--            if (this.awaitingPositionFromClient == null || containsInvalidValues(packet.x(), packet.y(), packet.z(), packet.yRot(), packet.xRot())) {
--                this.disconnect(Component.translatable("multiplayer.disconnect.invalid_player_movement"));
-+            if (this.awaitingPositionFromClient == null) {
-+                ServerGamePacketListenerImpl.LOGGER.warn("Disconnected on accept teleport packet. Was not expecting position data from client at this time"); // Purpur - Add more logger output for invalid movement kicks
-+                this.disconnect(Component.translatable("multiplayer.disconnect.invalid_player_movement"), org.bukkit.event.player.PlayerKickEvent.Cause.INVALID_PLAYER_MOVEMENT); // Paper - kick event cause
-                 return;
-             }
- 
-@@ -567,14 +_,14 @@
+         AABB box = entity.getBoundingBox().inflate(0.0625).expandTowards(0.0, -0.55, 0.0);
+         return entity.level().findBlocksIn(box).filterState(BlockBehaviour.BlockStateBase::isAir).allMatched();
+@@ -569,14 +_,14 @@
              this.lastGoodZ = this.awaitingPositionFromClient.z;
              this.player.hasChangedDimension();
              this.awaitingPositionFromClient = null;
@@ -574,7 +531,11 @@
      }
  
      @Override
-@@ -589,12 +_,14 @@
+@@ -587,19 +_,21 @@
+             this.player.getRecipeBook().removeHighlight(entry.parent().id());
+         }
+     }
+-
      @Override
      public void handleBundleItemSelectedPacket(ServerboundSelectBundleItemPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
@@ -589,7 +550,11 @@
          this.player.getRecipeBook().setBookSetting(packet.getBookType(), packet.isOpen(), packet.isFiltering());
      }
  
-@@ -610,18 +_,98 @@
++
+     @Override
+     public void handleSeenAdvancements(ServerboundSeenAdvancementsPacket packet) {
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
+@@ -612,18 +_,98 @@
          }
      }
  
@@ -690,42 +655,24 @@
              this.player.sendSystemMessage(Component.translatable("advMode.notAllowed"));
          } else {
              BaseCommandBlock commandBlock = null;
-@@ -682,7 +_,7 @@
-     @Override
-     public void handleSetCommandMinecart(ServerboundSetCommandMinecartPacket packet) {
-         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
--        if (!this.player.canUseGameMasterBlocks()) {
-+        if (!this.player.canUseGameMasterBlocks() && (!this.player.isCreative() || !this.player.getBukkitEntity().hasPermission("minecraft.commandblock"))) { // Paper - command block permission
-             this.player.sendSystemMessage(Component.translatable("advMode.notAllowed"));
-         } else {
-             BaseCommandBlock commandBlock = packet.getCommandBlock(this.player.level());
-@@ -716,13 +_,13 @@
+@@ -718,13 +_,14 @@
              if (level.isLoaded(pos)) {
                  BlockState blockState = level.getBlockState(pos);
                  boolean includeData = this.player.hasInfiniteMaterials() && packet.includeData();
 -                ItemStack itemStack = blockState.getCloneItemStack(level, pos, includeData);
-+                ItemStack itemStack = blockState.getCloneItemStack(pos, level, includeData, player);
++                // Neo: add player context
++                ItemStack itemStack = blockState.getCloneItemStack(pos, level, includeData, this.player);
                  if (!itemStack.isEmpty()) {
--                    if (includeData) {
-+                    if (includeData && this.player.getBukkitEntity().hasPermission("minecraft.nbt.copy")) { // Spigot
+                     if (includeData) {
                          addBlockDataToItem(blockState, level, pos, itemStack);
                      }
  
 -                    this.tryPickItem(itemStack);
-+                    this.tryPickItem(itemStack, pos, null, packet.includeData()); // Paper - Extend PlayerPickItemEvent API
++                this.tryPickItem(itemStack, null, entity, packet.includeData()); // Paper - Extend PlayerPickItemEvent API
                  }
              }
          }
-@@ -749,7 +_,7 @@
-         if (entity != null && this.player.isWithinEntityInteractionRange(entity, 3.0)) {
-             ItemStack itemStack = entity.getPickResult();
-             if (itemStack != null && !itemStack.isEmpty()) {
--                this.tryPickItem(itemStack);
-+                this.tryPickItem(itemStack, null, entity, packet.includeData()); // Paper - Extend PlayerPickItemEvent API
-             }
- 
-             if (packet.includeData() && this.player.canUseGameMasterBlocks() && entity instanceof Avatar avatar) {
-@@ -758,22 +_,36 @@
+@@ -760,22 +_,36 @@
          }
      }
  
@@ -768,7 +715,7 @@
          }
      }
  
-@@ -800,7 +_,7 @@
+@@ -802,7 +_,7 @@
              }
  
              if (!menu.updateEffects(packet.primary(), packet.secondary())) {
@@ -777,7 +724,7 @@
                  LOGGER.warn("Player {} tried to set invalid beacon effects", this.player);
              }
          }
-@@ -809,7 +_,7 @@
+@@ -811,7 +_,7 @@
      @Override
      public void handleSetGameRule(ServerboundSetGameRulePacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
@@ -786,7 +733,7 @@
              LOGGER.warn("Player {} tried to set game rule values without required permissions", this.player.getGameProfile().name());
          } else {
              GameRules gameRules = this.player.level().getGameRules();
-@@ -827,7 +_,7 @@
+@@ -829,7 +_,7 @@
  
      private <T> void setGameRuleValue(GameRules gameRules, GameRule<T> rule, String value) {
          rule.deserialize(value).result().ifPresent(parsedValue -> {
@@ -795,7 +742,7 @@
              this.broadcastGameRuleChangeToOperators(rule, (T)parsedValue);
          });
      }
-@@ -986,6 +_,13 @@
+@@ -988,6 +_,13 @@
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
          int selection = packet.getItem();
          if (this.player.containerMenu instanceof MerchantMenu menu) {
@@ -809,7 +756,7 @@
              if (!menu.stillValid(this.player)) {
                  LOGGER.debug("Player {} interacted with invalid menu {}", this.player, menu);
                  return;
-@@ -998,37 +_,106 @@
+@@ -1000,37 +_,106 @@
  
      @Override
      public void handleEditBook(ServerboundEditBookPacket packet) {
@@ -865,7 +812,8 @@
 +        // CraftBukkit end
          int slot = packet.slot();
          if (Inventory.isHotbarSlot(slot) || slot == 40) {
-             List<String> contents = Lists.newArrayList();
+-            List<String> contents = new ArrayList<>();
++            List<String> contents = Lists.newArrayList();
              Optional<String> title = packet.title();
              title.ifPresent(contents::add);
              contents.addAll(packet.pages());
@@ -922,7 +870,7 @@
          }
      }
  
-@@ -1036,6 +_,16 @@
+@@ -1038,6 +_,16 @@
          return this.player.isTextFilteringEnabled() ? Filterable.passThrough(text.filteredOrEmpty()) : Filterable.from(text);
      }
  
@@ -939,7 +887,7 @@
      @Override
      public void handleEntityTagQuery(ServerboundEntityTagQueryPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
-@@ -1075,7 +_,15 @@
+@@ -1077,7 +_,15 @@
      @Override
      public void handleMovePlayer(ServerboundMovePlayerPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
@@ -956,20 +904,22 @@
              this.disconnect(Component.translatable("multiplayer.disconnect.invalid_player_movement"));
          } else {
              if (packet.hasPosition()) {
-@@ -1124,7 +_,12 @@
+@@ -1126,13 +_,28 @@
          if (this.player.isPassenger()) {
              this.player.absSnapTo(this.player.getX(), this.player.getY(), this.player.getZ(), targetYRot, targetXRot);
              this.player.level().getChunkSource().move(this.player);
 +            this.allowedPlayerTicks = 20; // CraftBukkit
          } else {
+-            Vec3 start = this.player.position();
+-            double xDist = targetX - this.firstGoodX;
+-            double yDist = targetY - this.firstGoodY;
 +            // CraftBukkit - Make sure the move is valid but then reset it for plugins to modify
 +            float startYRot = this.player.getYRot();
 +            float startXRot = this.player.getXRot();
 +            // CraftBukkit end
-             double startX = this.player.getX();
-             double startY = this.player.getY();
-             double startZ = this.player.getZ();
-@@ -1133,6 +_,16 @@
++            double startX = this.player.getX();
++            double startY = this.player.getY();
++            double startZ = this.player.getZ();
              double zDist = targetZ - this.firstGoodZ;
              double expectedDist = this.player.getDeltaMovement().lengthSqr();
              double movedDist = xDist * xDist + yDist * yDist + zDist * zDist;
@@ -1071,20 +1021,6 @@
                  }
  
                  boolean playerStandsOnSomething = this.player.verticalCollisionBelow;
-@@ -1173,6 +_,13 @@
-                 }
- 
-                 this.player.move(MoverType.PLAYER, new Vec3(xDist, yDist, zDist));
-+                this.player.onGround = isOnGround; // CraftBukkit - SPIGOT-5810, SPIGOT-5835, SPIGOT-6828: reset by this.player.move
-+                final boolean didCollide = targetX != this.player.getX() || targetY != this.player.getY() || targetZ != this.player.getZ(); // Paper - needed here as the difference in Y can be reset - also note: this is only a guess at whether collisions took place, floating point errors can make this true when it shouldn't be...
-+                // Paper start - prevent position desync
-+                if (this.awaitingPositionFromClient != null) {
-+                    return; // ... thanks Mojang for letting move calls teleport across dimensions.
-+                }
-+                // Paper end - prevent position desync
-                 double oyDist = yDist;
-                 xDist = targetX - this.player.getX();
-                 yDist = targetY - this.player.getY();
 @@ -1184,26 +_,104 @@
                  movedDist = xDist * xDist + yDist * yDist + zDist * zDist;
                  boolean fail = false;
@@ -1200,27 +1136,29 @@
                          && !this.player.hasEffect(MobEffects.LEVITATION)
                          && !isFallFlying
                          && !isAutoSpinAttack
-@@ -1226,12 +_,18 @@
+@@ -1226,19 +_,36 @@
                          this.player.tryResetCurrentImpulseContext();
                      }
  
+-                    this.player.checkMovementStatistics(clientDeltaMovement.x, clientDeltaMovement.y, clientDeltaMovement.z);
 +                    // Purpur start - Dont run with scissors!
 +                    if (this.player.level().purpurConfig.dontRunWithScissors && this.player.isSprinting() && !(this.player.level().purpurConfig.ignoreScissorsInWater && this.player.isInWater()) && !(this.player.level().purpurConfig.ignoreScissorsInLava && this.player.isInLava()) && (isScissors(this.player.getItemInHand(InteractionHand.MAIN_HAND)) || isScissors(this.player.getItemInHand(InteractionHand.OFF_HAND))) && (int) (Math.random() * 10) == 0) {
 +                        this.player.hurtServer(this.player.level(), this.player.damageSources().scissors(), (float) this.player.level().purpurConfig.scissorsRunningDamage);
 +                        if (!org.purpurmc.purpur.PurpurConfig.dontRunWithScissors.isBlank()) this.player.sendActionBarMessage(org.purpurmc.purpur.PurpurConfig.dontRunWithScissors);
 +                    }
 +                    // Purpur end - Dont run with scissors!
-                     this.player.checkMovementStatistics(this.player.getX() - startX, this.player.getY() - startY, this.player.getZ() - startZ);
++                    this.player.checkMovementStatistics(this.player.getX() - startX, this.player.getY() - startY, this.player.getZ() - startZ);
                      this.lastGoodX = this.player.getX();
                      this.lastGoodY = this.player.getY();
                      this.lastGoodZ = this.player.getZ();
                  } else {
--                    this.teleport(startX, startY, startZ, targetYRot, targetXRot);
+-                    this.teleport(start.x, start.y, start.z, targetYRot, targetXRot);
+-                    this.player.updateFallDistanceAndCheckFallDamageForClientControlledEntity(this.player.position().subtract(start), isOnGround);
 +                    this.internalTeleport(startX, startY, startZ, targetYRot, targetXRot); // CraftBukkit - SPIGOT-1807: Don't call teleport event, when the client thinks the player is falling, because the chunks are not loaded on the client yet.
-                     this.player.doCheckFallDamage(this.player.getX() - startX, this.player.getY() - startY, this.player.getZ() - startZ, isOnGround);
++                    this.player.doCheckFallDamage(this.player.getX() - startX, this.player.getY() - startY, this.player.getZ() - startZ, isOnGround);
                      this.player.removeLatestMovementRecording();
                  }
-@@ -1239,6 +_,17 @@
+             }
          }
      }
  
@@ -1256,14 +1194,6 @@
                  this.awaitingTeleportTime = this.tickCount;
                  this.teleport(
                      this.awaitingPositionFromClient.x,
-@@ -1292,6 +_,7 @@
-                     this.player.getXRot()
-                 );
-             }
-+            this.allowedPlayerTicks = 20; // CraftBukkit
- 
-             return true;
-         } else {
 @@ -1300,6 +_,40 @@
          }
      }
@@ -1305,7 +1235,7 @@
      private boolean isEntityCollidingWithAnythingNew(LevelReader level, Entity entity, AABB oldAABB, double newX, double newY, double newZ) {
          AABB newAABB = entity.getBoundingBox().move(newX - entity.getX(), newY - entity.getY(), newZ - entity.getZ());
          Iterable<VoxelShape> newCollisions = level.getPreMoveCollisions(entity, newAABB.deflate(1.0E-5F), oldAABB.getBottomCenter());
-@@ -1315,10 +_,77 @@
+@@ -1315,7 +_,74 @@
      }
  
      public void teleport(double x, double y, double z, float yRot, float xRot) {
@@ -1317,9 +1247,6 @@
 +    public boolean teleport(double d0, double d1, double d2, float f, float f1, PlayerTeleportEvent.TeleportCause cause) {
 +        return this.teleport(new PositionMoveRotation(new Vec3(d0, d1, d2), Vec3.ZERO, f, f1), Collections.emptySet(), cause);
 +        // CraftBukkit end
-     }
- 
-     public void teleport(PositionMoveRotation destination, Set<Relative> relatives) {
 +        // CraftBukkit start
 +        this.teleport(destination, relatives, PlayerTeleportEvent.TeleportCause.UNKNOWN);
 +    }
@@ -1381,9 +1308,9 @@
 +
 +        this.justTeleported = true;
 +        // CraftBukkit end
-         this.awaitingTeleportTime = this.tickCount;
-         if (++this.awaitingTeleport == Integer.MAX_VALUE) {
-             this.awaitingTeleport = 0;
+     }
+ 
+     public void teleport(PositionMoveRotation destination, Set<Relative> relatives) {
 @@ -1326,12 +_,20 @@
  
          this.player.teleportSetPosition(destination, relatives);
@@ -1405,109 +1332,23 @@
          if (this.hasClientLoaded()) {
              BlockPos pos = packet.getPos();
              this.player.resetLastActionTime();
-@@ -1355,34 +_,99 @@
-                     }
+@@ -1354,9 +_,12 @@
+                     break;
                  case SWAP_ITEM_WITH_OFFHAND:
                      if (!this.player.isSpectator()) {
-+                        var event = net.neoforged.neoforge.common.CommonHooks.onLivingSwapHandItems(this.player);
-+                        if (event.isCanceled()) return;
-                         ItemStack swap = this.player.getItemInHand(InteractionHand.OFF_HAND);
+-                        ItemStack swap = this.player.getItemInHand(InteractionHand.OFF_HAND);
 -                        this.player.setItemInHand(InteractionHand.OFF_HAND, this.player.getItemInHand(InteractionHand.MAIN_HAND));
 -                        this.player.setItemInHand(InteractionHand.MAIN_HAND, swap);
-+                        // CraftBukkit start - inspiration taken from DispenserRegistry (See SpigotCraft#394)
-+                        org.bukkit.inventory.ItemStack mainHand = CraftItemStack.asBukkitMirror(swap);
-+                        org.bukkit.inventory.ItemStack offHand = CraftItemStack.asBukkitMirror(this.player.getItemInHand(InteractionHand.MAIN_HAND));
-+                        PlayerSwapHandItemsEvent swapItemsEvent = new PlayerSwapHandItemsEvent(this.getCraftPlayer(), mainHand.clone(), offHand.clone());
-+                        this.cserver.getPluginManager().callEvent(swapItemsEvent);
-+                        if (swapItemsEvent.isCancelled()) {
++                        var event = net.neoforged.neoforge.common.CommonHooks.onLivingSwapHandItems(this.player);
++                        if (event.isCanceled()) {
 +                            return;
 +                        }
-+                        if (swapItemsEvent.getOffHandItem().equals(offHand)) {
-+                            this.player.setItemInHand(InteractionHand.OFF_HAND, this.player.getItemInHand(InteractionHand.MAIN_HAND));
-+                        } else {
-+                            this.player.setItemInHand(InteractionHand.OFF_HAND, CraftItemStack.asNMSCopy(swapItemsEvent.getOffHandItem()));
-+                        }
-+                        if (swapItemsEvent.getMainHandItem().equals(mainHand)) {
-+                            this.player.setItemInHand(InteractionHand.MAIN_HAND, swap);
-+                        } else {
-+                            this.player.setItemInHand(InteractionHand.MAIN_HAND, CraftItemStack.asNMSCopy(swapItemsEvent.getMainHandItem()));
-+                        }
-+                        // CraftBukkit end
++                        this.player.setItemInHand(InteractionHand.OFF_HAND, event.getItemSwappedToOffHand());
++                        this.player.setItemInHand(InteractionHand.MAIN_HAND, event.getItemSwappedToMainHand());
                          this.player.stopUsingItem();
-+                        if (io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.updateEquipmentOnPlayerActions) this.player.detectEquipmentUpdates(); // Paper - Force update attributes.
                      }
- 
-                     return;
-                 case DROP_ITEM:
-                     if (!this.player.isSpectator()) {
-+                        // limit how quickly items can be dropped
-+                        // If the ticks aren't the same then the count starts from 0 and we update the lastDropTick.
-+                        if (this.lastDropTick != MinecraftServer.currentTick) {
-+                            this.dropCount = 0;
-+                            this.lastDropTick = MinecraftServer.currentTick;
-+                        } else {
-+                            // Else we increment the drop count and check the amount.
-+                            this.dropCount++;
-+                            if (this.dropCount >= 20) {
-+                                ServerGamePacketListenerImpl.LOGGER.warn(this.player.getScoreboardName() + " dropped their items too quickly!");
-+                                this.disconnect(Component.literal("You dropped your items too quickly (Hacking?)"), org.bukkit.event.player.PlayerKickEvent.Cause.ILLEGAL_ACTION); // Paper - kick event cause
-+                                return;
-+                            }
-+                        }
-+                        // CraftBukkit end
-                         this.player.drop(false);
-+                        if (io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.updateEquipmentOnPlayerActions) this.player.detectEquipmentUpdates(); // Paper - Force update attributes.
-                     }
- 
-                     return;
-                 case DROP_ALL_ITEMS:
-                     if (!this.player.isSpectator()) {
-                         this.player.drop(true);
-+                        if (io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.updateEquipmentOnPlayerActions) this.player.detectEquipmentUpdates(); // Paper - Force update attributes.
-                     }
- 
-                     return;
-                 case RELEASE_USE_ITEM:
-                     this.player.releaseUsingItem();
-+                    if (io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.updateEquipmentOnPlayerActions) this.player.detectEquipmentUpdates(); // Paper - Force update attributes.
-                     return;
-                 case START_DESTROY_BLOCK:
-                 case CHANGE_DESTROY_DIRECTION:
-                 case ABORT_DESTROY_BLOCK:
-                 case STOP_DESTROY_BLOCK:
-+                    // Paper start - Don't allow digging into unloaded chunks
-+                    if (this.player.level().getChunkIfLoadedImmediately(pos.getX() >> 4, pos.getZ() >> 4) == null || !this.player.isWithinBlockInteractionRange(pos, 1.0)) {
-+                        this.player.connection.ackBlockChangesUpTo(packet.getSequence());
-+                        return;
-+                    }
-+                    // Paper end - Don't allow digging into unloaded chunks
-+                    // Paper start - Send block entities after destroy prediction
-+                    this.player.gameMode.capturedBlockEntity = false;
-+                    this.player.gameMode.captureSentBlockEntities = true;
-+                    // Paper end - Send block entities after destroy prediction
-                     this.player.gameMode.handleBlockBreakAction(pos, action, packet.getDirection(), this.player.level().getMaxY(), packet.getSequence());
-                     this.ackBlockChangesUpTo(packet.getSequence());
-+                    // Paper start - Send block entities after destroy prediction
-+                    this.player.gameMode.captureSentBlockEntities = false;
-+                    // If a block entity was modified speedup the block change ack to avoid the block entity
-+                    // being overridden.
-+                    if (this.player.gameMode.capturedBlockEntity) {
-+                        // manually tick
-+                        this.send(new ClientboundBlockChangedAckPacket(this.ackBlockChangesUpTo));
-+                        this.player.connection.ackBlockChangesUpTo = -1;
-+
-+                        this.player.gameMode.capturedBlockEntity = false;
-+                        BlockEntity blockEntity = this.player.level().getBlockEntity(pos);
-+                        if (blockEntity != null) {
-+                            this.player.connection.send(blockEntity.getUpdatePacket());
-+                        }
-+                    }
-+                    // Paper end - Send block entities after destroy prediction
-+                    if (io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.updateEquipmentOnPlayerActions) this.player.detectEquipmentUpdates(); // Paper - Force update attributes.
-                     return;
-                 default:
-                     throw new IllegalArgumentException("Invalid player action");
-@@ -1400,9 +_,36 @@
+                     break;
+@@ -1404,9 +_,36 @@
              && !player.getCooldowns().isOnCooldown(itemStack);
      }
  
@@ -1544,7 +1385,7 @@
          if (this.hasClientLoaded()) {
              this.ackBlockChangesUpTo(packet.sequence());
              ServerLevel level = this.player.level();
-@@ -1411,6 +_,11 @@
+@@ -1415,6 +_,11 @@
              if (itemStack.isItemEnabled(level.enabledFeatures())) {
                  BlockHitResult blockHit = packet.hitResult();
                  Vec3 location = blockHit.getLocation();
@@ -1556,7 +1397,7 @@
                  BlockPos pos = blockHit.getBlockPos();
                  if (this.player.isWithinBlockInteractionRange(pos, 1.0)) {
                      Vec3 distance = location.subtract(Vec3.atCenterOf(pos));
-@@ -1426,18 +_,22 @@
+@@ -1430,18 +_,22 @@
                              this.player.sendBuildLimitMessage(false, minY);
                          } else {
                              SwingAnimation swingAnimation = itemStack.getInteractAnimation();
@@ -1584,7 +1425,7 @@
                                      this.player.sendBuildLimitMessage(true, maxY);
                                  } else if (interactionResult instanceof InteractionResult.Success success && success.shouldSwing()) {
                                      this.player
-@@ -1450,24 +_,28 @@
+@@ -1454,24 +_,28 @@
                                      } else if (direction == Direction.DOWN && pos.getY() <= minY) {
                                          this.player.sendBuildLimitMessage(false, minY);
                                      }
@@ -1624,16 +1465,7 @@
                      }
                  }
              }
-@@ -1477,6 +_,8 @@
-     @Override
-     public void handleUseItem(ServerboundUseItemPacket packet) {
-         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
-+        if (this.player.isImmobile()) return; // CraftBukkit
-+        if (!checkLimit(packet.timestamp())) return; // Spigot - check limit
-         if (this.hasClientLoaded()) {
-             this.ackBlockChangesUpTo(packet.sequence());
-             ServerLevel level = this.player.level();
-@@ -1491,6 +_,44 @@
+@@ -1495,6 +_,44 @@
                      this.player.absSnapRotationTo(targetYRot, targetXRot);
                  }
  
@@ -1678,7 +1510,7 @@
                  if (this.player.gameMode.useItem(this.player, level, itemStack, hand) instanceof InteractionResult.Success success && success.shouldSwing()) {
                      this.player.swingAndResetAttackStrength(hand, swingAnimation, success.swingSource() != InteractionResult.SwingSource.PREDICTED);
                  }
-@@ -1501,11 +_,11 @@
+@@ -1505,11 +_,11 @@
      @Override
      public void handleTeleportToEntityPacket(ServerboundTeleportToEntityPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
@@ -1692,7 +1524,11 @@
                      return;
                  }
              }
-@@ -1523,18 +_,46 @@
+@@ -1523,25 +_,53 @@
+             boat.setPaddleState(packet.getLeft(), packet.getRight());
+         }
+     }
+-
      @Override
      public void onDisconnect(DisconnectionDetails details) {
          LOGGER.info("{} lost connection: {}", this.player.getPlainTextName(), details.reason().getString());
@@ -1741,38 +1577,36 @@
          this.player.getTextFilter().leave();
      }
  
-@@ -1549,13 +_,30 @@
++
+     public void ackBlockChangesUpTo(int packetSequenceNr) {
+         if (packetSequenceNr < 0) {
+             throw new IllegalArgumentException("Expected packet sequence nr >= 0");
+@@ -1553,13 +_,24 @@
      @Override
      public void handleSetCarriedItem(ServerboundSetCarriedItemPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
-+        if (this.player.isImmobile()) return; // CraftBukkit
++
 +        if (net.neoforged.neoforge.event.EventHooks.onSwitchHotbarSlotPre(this.player, this.player.getInventory().getSelectedSlot(), packet.getSlot())) {
 +            return;
 +        }
++
          if (packet.getSlot() >= 0 && packet.getSlot() < Inventory.getSelectionSize()) {
-+            if (packet.getSlot() == this.player.getInventory().getSelectedSlot()) { return; } // Paper - don't fire itemheldevent when there wasn't a slot change
-+            PlayerItemHeldEvent event = new PlayerItemHeldEvent(this.getCraftPlayer(), this.player.getInventory().getSelectedSlot(), packet.getSlot());
-+            this.cserver.getPluginManager().callEvent(event);
-+            if (event.isCancelled()) {
-+                this.send(new ClientboundSetHeldSlotPacket(this.player.getInventory().getSelectedSlot()));
-+                this.player.resetLastActionTime();
-+                return;
-+            }
-+            // CraftBukkit end
              if (this.player.getInventory().getSelectedSlot() != packet.getSlot() && this.player.getUsedItemHand() == InteractionHand.MAIN_HAND) {
                  this.player.stopUsingItem();
              }
  
 +            int cachedOldSlotIndex = this.player.getInventory().getSelectedSlot();
++
              this.player.getInventory().setSelectedSlot(packet.getSlot());
              this.player.resetLastActionTime();
++
 +            if (cachedOldSlotIndex != packet.getSlot()) {
 +                net.neoforged.neoforge.event.EventHooks.onSwitchHotbarSlotPost(this.player, cachedOldSlotIndex, packet.getSlot());
 +            }
          } else {
              LOGGER.warn("{} tried to set an invalid carried item", this.player.getPlainTextName());
          }
-@@ -1563,6 +_,12 @@
+@@ -1567,6 +_,12 @@
  
      @Override
      public void handleChat(ServerboundChatPacket packet) {
@@ -1785,60 +1619,21 @@
          Optional<LastSeenMessages> unpackedLastSeen = this.unpackAndApplyLastSeen(packet.lastSeenMessages());
          if (!unpackedLastSeen.isEmpty()) {
              this.tryHandleChat(packet.message(), false, () -> {
-@@ -1574,25 +_,45 @@
-                     return;
+@@ -1579,8 +_,12 @@
                  }
  
--                CompletableFuture<FilteredText> filteredFuture = this.filterTextPacket(signedMessage.signedContent());
+                 CompletableFuture<FilteredText> filteredFuture = this.filterTextPacket(signedMessage.signedContent());
 -                Component decorated = this.server.getChatDecorator().decorate(this.player, signedMessage.decoratedContent());
--                this.chatMessageChain.append(filteredFuture, filtered -> {
--                    PlayerChatMessage filteredMessage = signedMessage.withUnsignedContent(decorated).filter(filtered.mask());
-+                CompletableFuture<FilteredText> filteredFuture = this.filterTextPacket(signedMessage.signedContent()).thenApplyAsync(Function.identity(), this.server.chatExecutor); // CraftBukkit - async chat
-+                CompletableFuture<Component> decorated = net.neoforged.neoforge.common.CommonHooks.getServerChatSubmittedDecorator().decorate(this.player, signedMessage.decoratedContent()); // Paper - Adventure
-+                this.chatMessageChain.append(CompletableFuture.allOf(filteredFuture, decorated), filtered -> {
-+                    if (decorated.join() == null) return; // Forge: ServerChatEvent was canceled if this is null.
-+                    PlayerChatMessage filteredMessage = signedMessage.withUnsignedContent(decorated.join()).filter(filteredFuture.join().mask());
++                Component decorated = net.neoforged.neoforge.common.CommonHooks.getServerChatSubmittedDecorator().decorate(this.player, signedMessage.decoratedContent());
+                 this.chatMessageChain.append(filteredFuture, filtered -> {
++                    if (decorated == null) {
++                        // Neo: ServerChatEvent was canceled if this is null.
++                        return;
++                    }
+                     PlayerChatMessage filteredMessage = signedMessage.withUnsignedContent(decorated).filter(filtered.mask());
                      this.broadcastChatMessage(filteredMessage);
                  });
--            });
-+            }, false); // CraftBukkit - async chat
-         }
-     }
- 
-     @Override
-     public void handleChatCommand(ServerboundChatCommandPacket packet) {
-         this.tryHandleChat(packet.command(), true, () -> {
-+            // CraftBukkit start - SPIGOT-7346: Prevent disconnected players from executing commands
-+            if (player.hasDisconnected()) {
-+                return;
-+            }
-+            // CraftBukkit end
-             this.performUnsignedChatCommand(packet.command());
--            this.detectCommandRateSpam();
--        });
-+            this.detectCommandRateSpam(packet.command()); // Spigot - spam exclusions
-+        }, true); // CraftBukkit - sync commands
-     }
- 
-+    // CraftBukkit start
-     private void performUnsignedChatCommand(String command) {
-+        String prefixedCommand = "/" + command;
-+        if (org.spigotmc.SpigotConfig.logCommands) { // Paper - Add missing SpigotConfig logCommands check
-+            LOGGER.info("{} issued server command: {}", this.player.getScoreboardName(), prefixedCommand);
-+        }
-+
-+        PlayerCommandPreprocessEvent event = new PlayerCommandPreprocessEvent(this.getCraftPlayer(), prefixedCommand, new org.bukkit.craftbukkit.util.LazyPlayerSet(this.server));
-+        this.cserver.getPluginManager().callEvent(event);
-+
-+        if (event.isCancelled()) {
-+            return;
-+        }
-+        command = event.getMessage().substring(1);
-+        // CraftBukkit end
-         ParseResults<CommandSourceStack> parsed = this.parseCommand(command);
-         if (this.server.enforceSecureProfile() && SignableCommand.hasSignableArguments(parsed)) {
-             LOGGER.error(
-@@ -1609,26 +_,55 @@
+@@ -1613,26 +_,55 @@
          Optional<LastSeenMessages> unpackedLastSeen = this.unpackAndApplyLastSeen(packet.lastSeenMessages());
          if (!unpackedLastSeen.isEmpty()) {
              this.tryHandleChat(packet.command(), true, () -> {
@@ -1856,6 +1651,7 @@
      }
  
      private void performSignedChatCommand(ServerboundChatCommandSignedPacket packet, LastSeenMessages lastSeenMessages) {
+-        ParseBox.Result command = this.parseCommand(packet.command());
 +        // CraftBukkit start
 +        String commandString = "/" + packet.command();
 +        if (org.spigotmc.SpigotConfig.logCommands) { // Paper - Add missing SpigotConfig logCommands check
@@ -1866,12 +1662,13 @@
 +        this.cserver.getPluginManager().callEvent(event);
 +        commandString = event.getMessage().substring(1);
 +
-         ParseResults<CommandSourceStack> command = this.parseCommand(packet.command());
++        ParseResults<CommandSourceStack> command = this.parseCommand(packet.command());
  
          Map<String, PlayerChatMessage> signedArguments;
          try {
+-            signedArguments = this.collectSignedArguments(packet, command.signables(), lastSeenMessages);
 +            // Paper - Always parse the original command to add to the chat chain
-             signedArguments = this.collectSignedArguments(packet, SignableCommand.of(command), lastSeenMessages);
++            signedArguments = this.collectSignedArguments(packet, SignableCommand.of(command), lastSeenMessages);
          } catch (SignedMessageChain.DecodeException e) {
              this.handleMessageDecodeFailure(e);
              return;
@@ -1891,38 +1688,14 @@
 +        // Paper end - Fix cancellation and message changing
 +
          CommandSigningContext signingContext = new CommandSigningContext.SignedArguments(signedArguments);
-         command = Commands.mapSource(command, source -> source.withSigningContext(signingContext, this.chatMessageChain));
--        this.server.getCommands().performCommand(command, packet.command());
+-        CommandSourceStack executionContext = this.player.createCommandSourceStack().withSigningContext(signingContext, this.chatMessageChain);
+-        Commands.performCommand(executionContext, command, packet.command());
++        command = Commands.mapSource(command, source -> source.withSigningContext(signingContext, this.chatMessageChain));
 +        this.server.getCommands().performCommand(command, commandString); // CraftBukkit
      }
  
      private void handleMessageDecodeFailure(SignedMessageChain.DecodeException e) {
-@@ -1692,14 +_,20 @@
-         return commands.parse(command, this.player.createCommandSourceStack());
-     }
- 
--    private void tryHandleChat(String message, boolean isCommand, Runnable chatHandler) {
-+    private void tryHandleChat(String message, boolean isCommand, Runnable chatHandler, boolean sync) { // CraftBukkit
-         if (isChatMessageIllegal(message)) {
--            this.disconnect(Component.translatable("multiplayer.disconnect.illegal_characters"));
--        } else if (!isCommand && this.player.getChatVisibility() == ChatVisiblity.HIDDEN) {
-+            this.disconnectAsync(Component.translatable("multiplayer.disconnect.illegal_characters"), org.bukkit.event.player.PlayerKickEvent.Cause.ILLEGAL_CHARACTERS); // Paper - add proper async disconnect
-+        } else if (this.player.isRemoved() || (!isCommand && this.player.getChatVisibility() == ChatVisiblity.HIDDEN)) { // CraftBukkit - dead men tell no tales
-             this.send(new ClientboundSystemChatPacket(Component.translatable("chat.disabled.options").withStyle(ChatFormatting.RED), false));
-         } else {
-             this.player.resetLastActionTime();
--            this.server.execute(chatHandler);
-+            // CraftBukkit start
-+            if (sync) {
-+                this.server.execute(chatHandler);
-+            } else {
-+                chatHandler.run();
-+            }
-+            // CraftBukkit end
-         }
-     }
- 
-@@ -1710,7 +_,7 @@
+@@ -1713,7 +_,7 @@
                  LastSeenMessages result = this.lastSeenMessages.applyUpdate(update);
                  var10000 = Optional.of(result);
              } catch (LastSeenMessagesValidator.ValidationException e) {
@@ -1931,7 +1704,16 @@
                  this.disconnect(CHAT_VALIDATION_FAILED);
                  return Optional.empty();
              }
-@@ -1729,31 +_,96 @@
+@@ -1722,7 +_,7 @@
+         }
+     }
+ 
+-    public static boolean isChatMessageIllegal(String message) {
++    private static boolean isChatMessageIllegal(String message) {
+         for (int i = 0; i < message.length(); i++) {
+             if (!StringUtil.isAllowedChatCharacter(message.charAt(i))) {
+                 return true;
+@@ -1732,31 +_,96 @@
          return false;
      }
  
@@ -2047,7 +1829,7 @@
      }
  
      @Override
-@@ -1762,7 +_,7 @@
+@@ -1765,7 +_,7 @@
              try {
                  this.lastSeenMessages.applyOffset(packet.offset());
              } catch (LastSeenMessagesValidator.ValidationException e) {
@@ -2056,7 +1838,7 @@
                  this.disconnect(CHAT_VALIDATION_FAILED);
              }
          }
-@@ -1771,7 +_,32 @@
+@@ -1774,7 +_,32 @@
      @Override
      public void handlePunch(ServerboundPunchPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
@@ -2089,7 +1871,7 @@
          SwingAnimation swingAnimation = this.player.getItemInHand(InteractionHand.MAIN_HAND).getAttackAnimation();
          this.player.swing(InteractionHand.MAIN_HAND, swingAnimation, false);
          this.player.resetAttackStrengthTicker();
-@@ -1781,6 +_,21 @@
+@@ -1784,6 +_,21 @@
      public void handlePlayerCommand(ServerboundPlayerCommandPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
          if (this.hasClientLoaded()) {
@@ -2111,7 +1893,7 @@
              this.player.resetLastActionTime();
              switch (packet.getAction()) {
                  case START_SPRINTING:
-@@ -1825,29 +_,38 @@
+@@ -1828,29 +_,38 @@
      }
  
      public void sendPlayerChatMessage(PlayerChatMessage message, ChatType.Bound chatType) {
@@ -2172,7 +1954,7 @@
              }
          }
      }
-@@ -1860,6 +_,17 @@
+@@ -1863,6 +_,17 @@
          return this.connection.getRemoteAddress();
      }
  
@@ -2190,7 +1972,7 @@
      public void switchToConfig() {
          this.waitingForSwitchToConfig = true;
          this.removePlayerFromWorld();
-@@ -1875,20 +_,28 @@
+@@ -1878,20 +_,28 @@
      @Override
      public void handleAttack(ServerboundAttackPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
@@ -2222,7 +2004,7 @@
                              LOGGER.warn("Player {} tried to attack an invalid entity", this.player.getPlainTextName());
                          } else if (mainHandItem.isItemEnabled(level.enabledFeatures())) {
                              if (!this.player.cannotAttackWithItem(mainHandItem, 5)) {
-@@ -1898,15 +_,29 @@
+@@ -1901,15 +_,29 @@
                      }
                  }
              }
@@ -2252,7 +2034,7 @@
              this.player.resetLastActionTime();
              this.player.setShiftKeyDown(packet.usingSecondaryAction());
              if (target != null && level.getWorldBorder().isWithinBounds(target.blockPosition())) {
-@@ -1917,6 +_,58 @@
+@@ -1920,6 +_,58 @@
                      ItemStack tool = this.player.getItemInHand(hand);
                      if (tool.isItemEnabled(level.enabledFeatures())) {
                          ItemStack usedItemStack = tool.copy();
@@ -2311,20 +2093,7 @@
                          if (this.player.interactOn(target, hand, location) instanceof InteractionResult.Success success) {
                              ItemStack awardedForStack = success.wasItemInteraction() ? usedItemStack : ItemStack.EMPTY;
                              CriteriaTriggers.PLAYER_INTERACTED_WITH_ENTITY.trigger(this.player, awardedForStack, target);
-@@ -1928,6 +_,12 @@
-                     }
-                 }
-             }
-+            // Paper start - PlayerUseUnknownEntityEvent
-+            else if (target == null) {
-+                CraftEventFactory.callPlayerUseUnknownEntityEvent(ServerGamePacketListenerImpl.this.player, packet.entityId(), false, packet.hand(), packet.location());
-+            }
-+            // Paper end - PlayerUseUnknownEntityEvent
-+            if (io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.updateEquipmentOnPlayerActions) this.player.detectEquipmentUpdates(); // Paper - Force update attributes.
-         }
-     }
- 
-@@ -1940,7 +_,7 @@
+@@ -1943,7 +_,7 @@
                  ServerLevel level = this.player.level();
                  Entity target = level.getEntityOrPart(packet.spectateEntityId().getAsInt());
                  if (target != null && level.getWorldBorder().isWithinBounds(target.blockPosition())) {
@@ -2333,7 +2102,7 @@
                          if (target.isPickable()) {
                              this.player.setCamera(target);
                          }
-@@ -1959,7 +_,7 @@
+@@ -1962,7 +_,7 @@
              case PERFORM_RESPAWN:
                  if (this.player.wonGame) {
                      this.player.wonGame = false;
@@ -2342,7 +2111,7 @@
                      this.resetPosition();
                      this.restartClientLoadTimerAfterRespawn();
                      CriteriaTriggers.CHANGED_DIMENSION.trigger(this.player, Level.END, Level.OVERWORLD);
-@@ -1968,11 +_,11 @@
+@@ -1971,11 +_,11 @@
                          return;
                      }
  
@@ -2356,37 +2125,29 @@
                      }
                  }
                  break;
-@@ -2001,16 +_,27 @@
- 
-     @Override
-     public void handleContainerClose(ServerboundContainerClosePacket packet) {
+@@ -2012,8 +_,19 @@
+     public void handleContainerClick(ServerboundContainerClickPacket packet) {
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
+         this.player.resetLastActionTime();
+-        if (this.player.containerMenu.containerId == packet.containerId()) {
+-            if (this.player.isSpectator() || this.player.isDeadOrDying()) {
 +        // Paper start - Inventory close reason
 +        this.handleContainerClose(packet, org.bukkit.event.inventory.InventoryCloseEvent.Reason.PLAYER);
 +    }
 +
 +    public void handleContainerClose(ServerboundContainerClosePacket packet, org.bukkit.event.inventory.InventoryCloseEvent.Reason reason) {
 +        // Paper end - Inventory close reason
-         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
 +
 +        if (this.player.isImmobile()) return; // CraftBukkit
 +        CraftEventFactory.handleInventoryCloseEvent(this.player, reason); // CraftBukkit // Paper
-         this.player.doCloseContainer();
-     }
- 
-     @Override
-     public void handleContainerClick(ServerboundContainerClickPacket packet) {
-         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
 +        if (this.player.isImmobile()) return; // CraftBukkit
-         this.player.resetLastActionTime();
--        if (this.player.containerMenu.containerId == packet.containerId()) {
--            if (this.player.isSpectator() || this.player.isDeadOrDying()) {
 +        if (this.player.containerMenu.containerId == packet.containerId() && this.player.containerMenu.stillValid(this.player)) { // CraftBukkit
 +            boolean cancelled = this.player.isSpectator(); // CraftBukkit - see below if
 +            if (cancelled || this.player.isDeadOrDying()) { // CraftBukkit
                  this.player.containerMenu.sendAllDataToRemote();
              } else if (!this.player.containerMenu.stillValid(this.player)) {
                  LOGGER.debug("Player {} interacted with invalid menu {}", this.player, this.player.containerMenu);
-@@ -2026,7 +_,299 @@
+@@ -2029,7 +_,299 @@
                  } else {
                      boolean fullResyncNeeded = packet.stateId() != this.player.containerMenu.getStateId();
                      this.player.containerMenu.suppressRemoteUpdates();
@@ -2687,7 +2448,7 @@
  
                      for (Entry<HashedStack> e : Int2ObjectMaps.fastIterable(packet.changedSlots())) {
                          this.player.containerMenu.setRemoteSlotUnsafe(e.getIntKey(), e.getValue());
-@@ -2039,6 +_,8 @@
+@@ -2042,6 +_,8 @@
                      } else {
                          this.player.containerMenu.broadcastChanges();
                      }
@@ -2696,7 +2457,7 @@
                  }
              }
          }
-@@ -2046,6 +_,14 @@
+@@ -2049,6 +_,14 @@
  
      @Override
      public void handlePlaceRecipe(ServerboundPlaceRecipePacket packet) {
@@ -2711,10 +2472,11 @@
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
          this.player.resetLastActionTime();
          if (!this.player.isSpectator() && this.player.containerMenu.containerId == packet.containerId()) {
-@@ -2062,9 +_,44 @@
-                                 return;
+@@ -2066,7 +_,42 @@
                              }
  
+                             RecipeBookMenu.PostPlaceAction postPlaceAction = recipeBookMenu.handlePlacement(
+-                                packet.useMaxItems(), this.player.isCreative(), recipe, this.player.level(), this.player.getInventory()
 +                            // Paper start - Add PlayerRecipeBookClickEvent
 +                            NamespacedKey recipeName = org.bukkit.craftbukkit.util.CraftNamespacedKey.fromMinecraft(recipe.id().identifier());
 +                            boolean makeAll = packet.useMaxItems();
@@ -2749,31 +2511,12 @@
 +                                return;
 +                            }
 +
-                             RecipeBookMenu.PostPlaceAction postPlaceAction = recipeBookMenu.handlePlacement(
--                                packet.useMaxItems(), this.player.isCreative(), recipe, this.player.level(), this.player.getInventory()
 +                                    makeAll, this.player.isCreative(), recipe, this.player.level(), this.player.getInventory()
-                             );
 +                            // CraftBukkit end
+                             );
                              if (postPlaceAction == RecipeBookMenu.PostPlaceAction.PLACE_GHOST_RECIPE) {
                                  this.send(new ClientboundPlaceGhostRecipePacket(this.player.containerMenu.containerId, displayInfo.display().display()));
-                             }
-@@ -2078,6 +_,7 @@
-     @Override
-     public void handleContainerButtonClick(ServerboundContainerButtonClickPacket packet) {
-         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
-+        if (this.player.isImmobile()) return; // CraftBukkit
-         this.player.resetLastActionTime();
-         if (this.player.containerMenu.containerId == packet.containerId() && !this.player.isSpectator()) {
-             if (!this.player.containerMenu.stillValid(this.player)) {
-@@ -2087,6 +_,7 @@
-                 if (clickAccepted) {
-                     this.player.containerMenu.broadcastChanges();
-                 }
-+                if (io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.updateEquipmentOnPlayerActions) this.player.detectEquipmentUpdates(); // Paper - Force update attributes.
-             }
-         }
-     }
-@@ -2103,10 +_,48 @@
+@@ -2106,10 +_,48 @@
  
              boolean validSlot = packet.slotNum() >= 1 && packet.slotNum() <= 45;
              boolean validData = itemStack.isEmpty() || itemStack.getCount() <= itemStack.getMaxStackSize();
@@ -2822,7 +2565,7 @@
              } else if (drop && validData) {
                  if (this.dropSpamThrottler.isUnderThreshold()) {
                      this.dropSpamThrottler.increment();
-@@ -2120,15 +_,34 @@
+@@ -2123,7 +_,26 @@
  
      @Override
      public void handleSignUpdate(ServerboundSignUpdatePacket packet) {
@@ -2836,15 +2579,7 @@
 +        };
 +        List<String> lines = packet.lines().stream().map(lineLimiter).map(ChatFormatting::stripFormatting).collect(Collectors.toList());
 +        // Paper end - limit client sign length
-         this.filterTextPacket(lines).thenAcceptAsync(filteredLines -> this.updateSignText(packet, (List<FilteredText>)filteredLines), this.server);
-     }
- 
-     private void updateSignText(ServerboundSignUpdatePacket packet, List<FilteredText> lines) {
 +        if (this.player.isImmobile()) return; // CraftBukkit
-         this.player.resetLastActionTime();
-         ServerLevel level = this.player.level();
-         BlockPos pos = packet.pos();
-         if (level.hasChunkAt(pos)) {
 +            // Paper start - Add API for client-side signs
 +            if (!new io.papermc.paper.event.packet.UncheckedSignChangeEvent(
 +                    this.player.getBukkitEntity(),
@@ -2855,10 +2590,10 @@
 +                return;
 +            }
 +            // Paper end - Add API for client-side signs
-             if (!(level.getBlockEntity(pos) instanceof SignBlockEntity sign)) {
-                 return;
-             }
-@@ -2140,14 +_,34 @@
+         this.filterTextPacket(lines).thenAcceptAsync(filteredLines -> this.updateSignText(packet, (List<FilteredText>)filteredLines), this.server);
+     }
+ 
+@@ -2143,14 +_,37 @@
      @Override
      public void handlePlayerAbilities(ServerboundPlayerAbilitiesPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
@@ -2891,10 +2626,13 @@
          this.player.updateOptions(packet.information());
 +        this.connection.channel.attr(io.papermc.paper.adventure.PaperAdventure.LOCALE_ATTRIBUTE).set(net.kyori.adventure.translation.Translator.parseLocale(packet.information().language())); // Paper
 +        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.ClientInformationUpdatedEvent(this.player, oldInfo, packet.information()));
++        if (this.player.isModelPartShown(PlayerModelPart.HAT) != wasHatShown) {
++            this.server.getPlayerList().broadcastAll(new ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_HAT, this.player));
++        }
          if (this.player.isModelPartShown(PlayerModelPart.HAT) != wasHatShown) {
              this.server.getPlayerList().broadcastAll(new ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_HAT, this.player));
          }
-@@ -2163,21 +_,21 @@
+@@ -2166,21 +_,21 @@
                  packet.difficulty().getDisplayName()
              );
          } else {
@@ -2919,7 +2657,7 @@
          }
      }
  
-@@ -2208,8 +_,8 @@
+@@ -2211,8 +_,8 @@
  
                      this.resetPlayerChatState(newChatSession.validate(this.player.getGameProfile(), profileKeySignatureValidator));
                  } catch (ProfilePublicKey.ValidationException e) {
@@ -2930,7 +2668,7 @@
                  }
              }
          }
-@@ -2221,11 +_,13 @@
+@@ -2224,13 +_,16 @@
              throw new IllegalStateException("Client acknowledged config, but none was requested");
          }
  
@@ -2947,8 +2685,11 @@
 +        new io.papermc.paper.event.connection.configuration.PlayerConnectionReconfigureEvent(listener.paperConnection).callEvent(); // Paper
      }
  
++    @Override
      @Override
-@@ -2242,27 +_,32 @@
+     public void handleChunkBatchReceived(ServerboundChunkBatchReceivedPacket packet) {
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
+@@ -2245,29 +_,35 @@
  
      private void resetPlayerChatState(RemoteChatSession chatSession) {
          this.chatSession = chatSession;
@@ -2971,6 +2712,8 @@
  
      @Override
      public void handleCustomPayload(ServerboundCustomPayloadPacket packet) {
+-        PacketUtils.ensureRunningOnSameThread(packet, this, this.server.packetProcessor());
+-        super.handleCustomPayload(packet);
 +        super.handleCustomPayload(packet); // Neo: Call super to invoke modded payload handling.
      }
  
@@ -2978,10 +2721,13 @@
      public void handleClientTickEnd(ServerboundClientTickEndPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
 +        this.tickEndEvent.callEvent(); // Paper - add client tick end event
++        if (!this.receivedMovementThisTick) {
++            this.player.setKnownMovement(Vec3.ZERO);
++        }
          if (!this.receivedMovementThisTick) {
              this.player.setKnownMovement(Vec3.ZERO);
          }
-@@ -2300,12 +_,23 @@
+@@ -2305,12 +_,23 @@
      }
  
      public void tickClientLoadTimeout() {
@@ -3009,7 +2755,12 @@
          this.clientLoadedTimeoutTimer = 0;
      }
  
-@@ -2317,4 +_,80 @@
+@@ -2318,8 +_,84 @@
+         this.waitingForRespawn = true;
+     }
+ 
+-    public void restartClientLoadTimerAfterRespawn() {
++    private void restartClientLoadTimerAfterRespawn() {
          this.waitingForRespawn = false;
          this.clientLoadedTimeoutTimer = 60;
      }

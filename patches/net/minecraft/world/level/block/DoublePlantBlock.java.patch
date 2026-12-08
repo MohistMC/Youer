@@ -1,14 +1,17 @@
 --- a/net/minecraft/world/level/block/DoublePlantBlock.java
 +++ b/net/minecraft/world/level/block/DoublePlantBlock.java
-@@ -75,6 +_,7 @@
+@@ -75,6 +_,10 @@
          }
  
          BlockState belowState = level.getBlockState(pos.below());
-+        if (state.getBlock() != this) return super.canSurvive(state, level, pos); // Neo: This function is called during world gen and placement, before this block is set, so if we are not 'here' then assume it's the pre-check.
++        if (state.getBlock() != this) {
++            // Neo: This function is called during world gen and placement, before this block is set, so if we are not 'here' then assume it's the pre-check.
++            return super.canSurvive(state, level, pos);
++        }
          return belowState.is(this) && belowState.getValue(HALF) == DoubleBlockHalf.LOWER;
      }
  
-@@ -102,13 +_,16 @@
+@@ -102,10 +_,13 @@
      }
  
      @Override
@@ -18,18 +21,15 @@
 -        super.playerDestroy(level, player, pos, Blocks.AIR.defaultBlockState(), blockEntity, destroyedWith);
 +    public void playerDestroy(ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity, ItemStack destroyedWith, boolean includeDrops, boolean dropExp) { // Paper - fix drops not preventing stats/food exhaustion
 +        super.playerDestroy(level, player, pos, Blocks.AIR.defaultBlockState(), blockEntity, destroyedWith, includeDrops, dropExp); // Paper - fix drops not preventing stats/food exhaustion;
-     }
- 
-     protected static void preventDropFromBottomPart(Level level, BlockPos pos, BlockState state, Player player) {
 +        // CraftBukkit start
 +        if (((net.minecraft.server.level.ServerLevel)level).hasPhysicsEvent && org.bukkit.craftbukkit.event.CraftEventFactory.callBlockPhysicsEvent(level, pos).isCancelled()) { // Paper
 +            return;
 +        }
 +        // CraftBukkit end
-         DoubleBlockHalf part = state.getValue(HALF);
-         if (part == DoubleBlockHalf.UPPER) {
-             BlockPos bottomPos = pos.below();
-@@ -129,5 +_,21 @@
+     }
+ 
+     protected static void preventDropFromBottomPart(Level level, BlockPos pos, BlockState state, Player player) {
+@@ -131,5 +_,22 @@
      @Override
      protected long getSeed(BlockState state, BlockPos pos) {
          return Mth.getSeed(pos.getX(), pos.below(state.getValue(HALF) == DoubleBlockHalf.LOWER ? 0 : 1).getY(), pos.getZ());
@@ -46,8 +46,9 @@
 +        BlockPos neighborPos = pos.relative(thisHalf.getDirectionToOther());
 +        BlockState neighborState = level.getBlockState(neighborPos);
 +        BlockState expectedState = state.setValue(HALF, thisHalf.getOtherHalf());
-+        if (neighborState != expectedState)
++        if (neighborState != expectedState) {
 +            return net.neoforged.neoforge.common.util.BlockRelocability.Yes.INSTANCE;
++        }
 +        return new net.neoforged.neoforge.common.util.BlockRelocability.Multiblock(java.util.Set.of(pos, neighborPos));
      }
  }

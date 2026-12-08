@@ -7,50 +7,46 @@
  import com.google.common.collect.Iterables;
  import com.mojang.datafixers.DataFixer;
  import com.mojang.logging.LogUtils;
-@@ -12,7 +_,6 @@
+@@ -12,7 +_,12 @@
  import java.nio.file.Files;
  import java.nio.file.Path;
  import java.util.ArrayList;
 -import java.util.HashMap;
++import java.nio.file.Files;
++import java.nio.file.Path;
++import java.util.ArrayList;
++import java.util.List;
++import java.util.Map;
++import java.util.Optional;
  import java.util.List;
  import java.util.Map;
  import java.util.Optional;
-@@ -40,19 +_,33 @@
- 
+@@ -41,14 +_,23 @@
  public class SavedDataStorage implements AutoCloseable {
      private static final Logger LOGGER = LogUtils.getLogger();
+     public static final int LEGACY_DATA_VERSION = 1343;
 -    public final Map<SavedDataType<?>, Optional<SavedData>> cache = new HashMap<>();
-+    public final Map<SavedDataType<?>, Optional<SavedData>> cache = new java.util.concurrent.ConcurrentHashMap<>(); // Paper - Unload unused map data
++    private final Map<SavedDataType<?>, Optional<SavedData>> cache = new HashMap<>();
      private final DataFixer fixerUpper;
-     private final HolderLookup.Provider registries;
+     private final HolderGetter.Provider registries;
      private final Path dataFolder;
      private CompletableFuture<?> pendingWriteFuture = CompletableFuture.completedFuture(null);
      private boolean closed;
 +    /// Neo: holds the level owning this data storage
-+    private net.minecraft.server.level.@org.jspecify.annotations.Nullable ServerLevel level;
++    private final net.minecraft.server.level.@org.jspecify.annotations.Nullable ServerLevel level;
  
-+    /// @deprecated Neo: Use [#SavedDataStorage(net.minecraft.server.level.ServerLevel, Path, DataFixer, HolderLookup.Provider)] instead
++    /// @deprecated Neo: Use [#SavedDataStorage(net.minecraft.server.level.ServerLevel, Path, DataFixer, HolderGetter.Provider)] instead
 +    @Deprecated
-     public SavedDataStorage(Path dataFolder, DataFixer fixerUpper, HolderLookup.Provider registries) {
+     public SavedDataStorage(Path dataFolder, DataFixer fixerUpper, HolderGetter.Provider registries) {
 +        this(null, dataFolder, fixerUpper, registries);
 +    }
 +
-+    public SavedDataStorage(net.minecraft.server.level.@org.jspecify.annotations.Nullable ServerLevel level, Path dataFolder, DataFixer fixerUpper, HolderLookup.Provider registries) {
++    public SavedDataStorage(net.minecraft.server.level.@org.jspecify.annotations.Nullable ServerLevel level, Path dataFolder, DataFixer fixerUpper, HolderGetter.Provider registries) {
 +        this.level = level;
          this.fixerUpper = fixerUpper;
          this.dataFolder = dataFolder;
          this.registries = registries;
-     }
- 
-+    // Youer: Allow setting the level after construction (e.g. after ServerLevel is created)
-+    public void setLevel(net.minecraft.server.level.@org.jspecify.annotations.Nullable ServerLevel level) {
-+        this.level = level;
-+    }
-+
-     private Path getDataFile(Identifier id) {
-         Path path = id.withSuffix(".dat").resolveAgainst(this.dataFolder);
-         if (!path.toAbsolutePath().startsWith(this.dataFolder.toAbsolutePath())) {
-@@ -68,7 +_,8 @@
+@@ -69,7 +_,8 @@
              return data;
          }
  
@@ -60,7 +56,7 @@
          this.set(type, newData);
          return newData;
      }
-@@ -89,9 +_,10 @@
+@@ -90,12 +_,14 @@
              if (Files.exists(file)) {
                  CompoundTag tag = this.readTagFromDisk(file, type.dataFixType(), SharedConstants.getCurrentVersion().dataVersion().version());
                  RegistryOps<Tag> ops = this.registries.createSerializationContext(NbtOps.INSTANCE);
@@ -73,7 +69,11 @@
                      .orElse(null);
              }
          } catch (Exception e) {
-@@ -106,7 +_,8 @@
++        } catch (Exception e) {
+             LOGGER.error("Error loading saved data: {}", type, e);
+         }
+ 
+@@ -107,7 +_,8 @@
          data.setDirty();
      }
  
@@ -83,12 +83,23 @@
          try (
              InputStream in = Files.newInputStream(dataFile);
              PushbackInputStream inputStream = new PushbackInputStream(new FastBufferedInputStream(in), 2);
-@@ -115,13 +_,24 @@
+@@ -116,13 +_,35 @@
              if (this.isGzip(inputStream)) {
                  tag = NbtIo.readCompressed(inputStream, NbtAccounter.unlimitedHeap());
              } else {
 -                try (DataInputStream dis = new DataInputStream(inputStream)) {
 +                try (DataInputStream dis = new FastNBTParser.NbtInputStream(inputStream)) {
++            // Neo: bail early if not data fix type is provided
++            if (type == null) {
++                return tag;
++            }
++
++        } finally {
++            // Neo: delete any temporary files so that we don't inflate disk space unnecessarily.
++            this.pendingWriteFuture = this.pendingWriteFuture.thenRunAsync(
++                () -> net.neoforged.neoforge.common.IOUtilities.tryCleanupTempFiles(this.dataFolder, dataFile.getFileName().toString()),
++                Util.ioPool()
++            );
                      tag = NbtIo.read(dis);
                  }
              }
@@ -109,7 +120,7 @@
          }
      }
  
-@@ -155,7 +_,7 @@
+@@ -156,7 +_,7 @@
  
          int threads = Util.maxAllowedExecutorThreads();
          int taskCount = tagsToSave.size();
@@ -118,7 +129,7 @@
              this.pendingWriteFuture = this.pendingWriteFuture.thenCompose(ignored -> {
                  List<CompletableFuture<?>> tasks = new ArrayList<>(threads);
                  int bucketSize = Mth.positiveCeilDiv(taskCount, threads);
-@@ -176,7 +_,7 @@
+@@ -177,7 +_,7 @@
                      ignored -> CompletableFuture.allOf(
                          tagsToSave.entrySet()
                              .stream()
@@ -127,7 +138,7 @@
                              .toArray(CompletableFuture[]::new)
                      )
                  );
-@@ -196,7 +_,8 @@
+@@ -197,7 +_,8 @@
      }
  
      private <T extends SavedData> CompoundTag encodeUnchecked(SavedDataType<T> type, SavedData data, RegistryOps<Tag> ops) {
@@ -137,7 +148,7 @@
          CompoundTag tag = new CompoundTag();
          tag.put("data", codec.encodeStart(ops, (T)data).getOrThrow());
          NbtUtils.addCurrentDataVersion(tag);
-@@ -208,10 +_,18 @@
+@@ -209,10 +_,18 @@
  
          try {
              FileUtil.createDirectoriesSafe(path.getParent());

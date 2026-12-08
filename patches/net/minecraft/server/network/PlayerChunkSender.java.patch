@@ -1,6 +1,10 @@
 --- a/net/minecraft/server/network/PlayerChunkSender.java
 +++ b/net/minecraft/server/network/PlayerChunkSender.java
-@@ -44,6 +_,11 @@
+@@ -40,12 +_,17 @@
+     public void markChunkPendingToSend(LevelChunk chunk) {
+         this.pendingChunks.add(chunk.getPos().pack());
+     }
+-
      public void dropChunk(ServerPlayer player, ChunkPos pos) {
          if (!this.pendingChunks.remove(pos.pack()) && player.isAlive()) {
              player.connection.send(new ClientboundForgetLevelChunkPacket(pos));
@@ -11,22 +15,30 @@
 +            // Paper end - PlayerChunkUnloadEvent
          }
      }
++
  
-@@ -73,14 +_,23 @@
+     public void sendNextChunks(ServerPlayer player) {
+         if (this.unacknowledgedBatches < this.maxUnacknowledgedBatches) {
+@@ -73,14 +_,27 @@
          }
      }
  
 -    private static void sendChunk(ServerGamePacketListenerImpl connection, ServerLevel level, LevelChunk chunk) {
+-        connection.send(new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null));
 +    public static void sendChunk(ServerGamePacketListenerImpl connection, ServerLevel level, LevelChunk chunk) {
 +        // Paper start - Anti-Xray
 +        final boolean shouldModify = level.chunkPacketBlockController.shouldModify(connection.player, chunk);
-         connection.send(new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null));
 +        // Paper end - Anti-Xray
 +        // Paper start - PlayerChunkLoadEvent
 +        if (io.papermc.paper.event.packet.PlayerChunkLoadEvent.getHandlerList().getRegisteredListeners().length > 0) {
 +            new io.papermc.paper.event.packet.PlayerChunkLoadEvent(new org.bukkit.craftbukkit.CraftChunk(chunk), connection.getPlayer().getBukkitEntity()).callEvent();
 +        }
 +        // Paper end - PlayerChunkLoadEvent
++        net.neoforged.neoforge.event.EventHooks.fireChunkSent(connection.player, chunk, level);
++        // Neo: send the auxiliary light data in a bundle packet together with the chunk data
++        connection.send(chunk.getAuxLightManager(chunk.getPos()).sendLightDataTo(
++                new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null)
++        ));
          ChunkPos pos = chunk.getPos();
          if (SharedConstants.DEBUG_VERBOSE_SERVER_EVENTS) {
              LOGGER.debug("SEN {}", pos);

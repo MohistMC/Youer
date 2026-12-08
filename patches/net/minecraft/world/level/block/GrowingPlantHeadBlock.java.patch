@@ -1,66 +1,23 @@
 --- a/net/minecraft/world/level/block/GrowingPlantHeadBlock.java
 +++ b/net/minecraft/world/level/block/GrowingPlantHeadBlock.java
-@@ -30,34 +_,53 @@
- 
-     @Override
-     public BlockState getStateForPlacement(RandomSource random) {
--        return this.defaultBlockState().setValue(AGE, random.nextInt(25));
-+        return this.defaultBlockState().setValue(AGE, getMaxGrowthAge() == 0 ? 0 : random.nextInt(getMaxGrowthAge())); // Purpur - kelp, cave, weeping, and twisting configurable max growth age
-     }
- 
-     @Override
-     protected boolean isRandomlyTicking(BlockState state) {
--        return state.getValue(AGE) < 25;
-+        return state.getValue(AGE) < getMaxGrowthAge(); // Purpur - kelp, cave, weeping, and twisting configurable max growth age
-     }
+@@ -40,10 +_,11 @@
  
      @Override
      protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
 -        if (state.getValue(AGE) < 25 && random.nextDouble() < this.growPerTickProbability) {
-+        // Spigot start
-+        int modifier = 100;
-+        if (this == Blocks.KELP) {
-+            modifier = level.spigotConfig.kelpModifier;
-+        } else if (this == Blocks.TWISTING_VINES) {
-+            modifier = level.spigotConfig.twistingVinesModifier;
-+        } else if (this == Blocks.WEEPING_VINES) {
-+            modifier = level.spigotConfig.weepingVinesModifier;
-+        } else if (this == Blocks.CAVE_VINES) {
-+            modifier = level.spigotConfig.caveVinesModifier;
-+        }
-+        if (state.getValue(AGE) < getMaxGrowthAge() && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos.relative(this.growthDirection), state, random.nextDouble() < ((modifier / 100.0) * this.growPerTickProbability))) { // Spigot - SPIGOT-7159: Better modifier resolution
-+            // Spigot end
++        if (state.getValue(AGE) < 25 && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos.relative(this.growthDirection), state, random.nextDouble() < this.growPerTickProbability)) {
              BlockPos growthPos = pos.relative(this.growthDirection);
              if (this.canGrowInto(level.getBlockState(growthPos))) {
--                level.setBlockAndUpdate(growthPos, this.getGrowIntoState(state, level.getRandom()));
-+                org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockSpreadEvent(level, pos, growthPos, this.getGrowIntoState(state, level.getRandom(), level), Block.UPDATE_ALL); // CraftBukkit // Paper - Fix Spigot growth modifiers
+                 level.setBlockAndUpdate(growthPos, this.getGrowIntoState(state, level.getRandom()));
 +                net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, growthPos, level.getBlockState(growthPos));
              }
          }
      }
-+
-+    // Paper start - Fix Spigot growth modifiers
-+    protected BlockState getGrowIntoState(BlockState state, RandomSource random, @org.jspecify.annotations.Nullable Level level) {
-+        return this.getGrowIntoState(state, random);
-+    }
-+    // Paper end - Fix Spigot growth modifiers
- 
-     protected BlockState getGrowIntoState(BlockState growFromState, RandomSource random) {
-         return growFromState.cycle(AGE);
+@@ -112,19 +_,19 @@
+     public boolean isBonemealSuccess(Level level, RandomSource random, BlockPos pos, BlockState state, BonemealSource source) {
+         return true;
      }
- 
-     public BlockState getMaxAgeState(BlockState fromState) {
--        return fromState.setValue(AGE, 25);
-+        return fromState.setValue(AGE, getMaxGrowthAge()); // Purpur - kelp, cave, weeping, and twisting configurable max growth age
-     }
- 
-     public boolean isMaxAge(BlockState state) {
--        return state.getValue(AGE) == 25;
-+        return state.getValue(AGE) >= getMaxGrowthAge(); // Purpur - kelp, cave, weeping, and twisting configurable max growth age
-     }
- 
-     protected BlockState updateBodyAfterConvertedFromHead(BlockState headState, BlockState bodyState) {
-@@ -116,13 +_,13 @@
+-
      @Override
      public void performBonemeal(ServerLevel level, RandomSource random, BlockPos pos, BlockState state, BonemealSource source) {
          BlockPos forwardPos = pos.relative(this.growthDirection);
@@ -75,6 +32,9 @@
 +            nextAge = Math.min(nextAge + 1, getMaxGrowthAge()); // Purpur - kelp, cave, weeping, and twisting configurable max growth age
          }
      }
++
+ 
+     protected abstract int getBlocksToGrowWhenBonemealed(final RandomSource random);
  
 @@ -134,4 +_,8 @@
      protected GrowingPlantHeadBlock getHeadBlock() {

@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/TntBlock.java
 +++ b/net/minecraft/world/level/block/TntBlock.java
-@@ -32,6 +_,11 @@
+@@ -34,9 +_,16 @@
  import net.minecraft.world.phys.BlockHitResult;
  import org.jspecify.annotations.Nullable;
  
@@ -12,29 +12,32 @@
  public class TntBlock extends Block {
      public static final BooleanProperty UNSTABLE = BlockStateProperties.UNSTABLE;
  
-@@ -43,7 +_,9 @@
++    public static final BooleanProperty UNSTABLE = BlockStateProperties.UNSTABLE;
++
+     public TntBlock(BlockBehaviour.Properties properties) {
+         super(properties);
+         this.registerDefaultState(this.defaultBlockState().setValue(UNSTABLE, false));
+@@ -45,7 +_,8 @@
      @Override
      protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
          if (!oldState.is(state.getBlock())) {
 -            if (level.hasNeighborSignal(pos) && prime(level, pos)) {
-+            if (level.hasNeighborSignal(pos)
-+                && org.bukkit.craftbukkit.event.CraftEventFactory.callTNTPrimeEvent(level, pos, PrimeCause.REDSTONE, null, null) // CraftBukkit - TNTPrimeEvent
-+                && onCaughtFire(state, level, pos, null, null, ItemStack.EMPTY)) {
++            // Neo: allow subclasses to override TNT priming
++            if (level.hasNeighborSignal(pos) && this.onCaughtFire(state, level, pos, null, null, ItemStack.EMPTY)) {
                  level.removeBlock(pos, false);
              }
          }
-@@ -51,7 +_,9 @@
+@@ -53,7 +_,8 @@
  
      @Override
      protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, @Nullable Orientation orientation, boolean movedByPiston) {
 -        if (level.hasNeighborSignal(pos) && prime(level, pos)) {
-+        if (level.hasNeighborSignal(pos)
-+            && org.bukkit.craftbukkit.event.CraftEventFactory.callTNTPrimeEvent(level, pos, PrimeCause.REDSTONE, null, null) // CraftBukkit - TNTPrimeEvent
-+            && onCaughtFire(state, level, pos, null, null, ItemStack.EMPTY)) {
++        // Neo: allow subclasses to override TNT priming
++        if (level.hasNeighborSignal(pos) && this.onCaughtFire(state, level, pos, null, null, ItemStack.EMPTY)) {
              level.removeBlock(pos, false);
          }
      }
-@@ -59,7 +_,11 @@
+@@ -61,9 +_,14 @@
      @Override
      public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
          if (!level.isClientSide() && !player.getAbilities().instabuild && state.getValue(UNSTABLE)) {
@@ -46,8 +49,11 @@
 +            // CraftBukkit end
          }
  
++        return super.playerWillDestroy(level, pos, state, player);
          return super.playerWillDestroy(level, pos, state, player);
-@@ -74,10 +_,14 @@
+     }
+ 
+@@ -76,10 +_,14 @@
          }
      }
  
@@ -62,28 +68,23 @@
      public static boolean prime(Level level, BlockPos pos, @Nullable LivingEntity source, ItemStack itemStack) {
          if (!(level instanceof ServerLevel serverLevel && serverLevel.getGameRules().get(GameRules.TNT_EXPLODES))) {
              return false;
-@@ -102,7 +_,10 @@
+@@ -104,7 +_,8 @@
              return super.useItemOn(itemStack, state, level, pos, player, hand, hitResult);
          }
  
 -        if (prime(level, pos, player, itemStack)) {
-+        // CraftBukkit start - TNTPrimeEvent
-+        if (org.bukkit.craftbukkit.event.CraftEventFactory.callTNTPrimeEvent(level, pos, PrimeCause.PLAYER, player, null)
-+            && onCaughtFire(state, level, pos, hitResult.getDirection(), player, itemStack)) {
-+        // CraftBukkit end
++        // Neo: allow subclasses to override TNT priming
++        if (this.onCaughtFire(state, level, pos, hitResult.getDirection(), player, itemStack)) {
              level.setBlock(pos, Blocks.AIR.defaultBlockState(), 11);
              Item item = itemStack.getItem();
              if (itemStack.is(Items.FLINT_AND_STEEL)) {
-@@ -127,9 +_,15 @@
+@@ -131,9 +_,12 @@
              Entity owner = projectile.getOwner();
              if (projectile.isOnFire()
                  && projectile.mayInteract(serverLevel, pos)
 -                && prime(
-+                // CraftBukkit start - TNTPrimeEvent
-+                && org.bukkit.craftbukkit.event.CraftEventFactory.callEntityChangeBlockEvent(projectile, pos, state.getFluidState().createLegacyBlock())
-+                && org.bukkit.craftbukkit.event.CraftEventFactory.callTNTPrimeEvent(level, pos, PrimeCause.PROJECTILE, projectile, null)
-+                // CraftBukkit end
-+                && onCaughtFire(
++                // Neo: allow subclasses to override TNT priming
++                && this.onCaughtFire(
 +                    state,
                      level,
                      pos,
@@ -91,7 +92,7 @@
                      owner instanceof LivingEntity livingEntity ? livingEntity : null,
                      projectile instanceof AbstractArrow arr ? arr.getPickupItemStackOrigin() : ItemStack.EMPTY
                  )) {
-@@ -146,5 +_,11 @@
+@@ -150,5 +_,11 @@
      @Override
      protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
          builder.add(UNSTABLE);

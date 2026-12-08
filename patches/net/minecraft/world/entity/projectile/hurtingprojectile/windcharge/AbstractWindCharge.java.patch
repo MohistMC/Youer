@@ -1,14 +1,19 @@
 --- a/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/AbstractWindCharge.java
 +++ b/net/minecraft/world/entity/projectile/hurtingprojectile/windcharge/AbstractWindCharge.java
-@@ -24,6 +_,7 @@
+@@ -22,6 +_,7 @@
+ import net.minecraft.world.phys.AABB;
+ import net.minecraft.world.phys.BlockHitResult;
  import net.minecraft.world.phys.EntityHitResult;
++import org.bukkit.event.entity.EntityRemoveEvent;
  import net.minecraft.world.phys.HitResult;
  import net.minecraft.world.phys.Vec3;
-+import org.bukkit.event.entity.EntityRemoveEvent;
  import org.jspecify.annotations.Nullable;
+@@ -86,14 +_,15 @@
+             }
  
- public abstract class AbstractWindCharge extends AbstractHurtingProjectile implements ItemSupplier {
-@@ -90,7 +_,7 @@
+             this.explode(this.position());
++            this.discard(EntityRemoveEvent.Cause.OUT_OF_WORLD); // CraftBukkit - add Bukkit remove cause
+         }
      }
  
      @Override
@@ -16,7 +21,11 @@
 +    public void push(final double xa, final double ya, final double za, @Nullable final Entity pushingEntity) { // Paper - Add EntityKnockbackByEntityEvent and EntityPushedByEntityAttackEvent
      }
  
-     public abstract void explode(final Vec3 position);
+-    public abstract void explode(final Vec3 position);
++    protected abstract void explode(final Vec3 position);
+ 
+     @Override
+     protected void onHitBlock(BlockHitResult hitResult) {
 @@ -103,7 +_,7 @@
              Vec3 scaledNormal = Vec3.atLowerCornerOf(collisionNormal).multiply(0.25, 0.25, 0.25);
              Vec3 explosionPos = hitResult.getLocation().add(scaledNormal);
@@ -35,12 +44,3 @@
          }
      }
  
-@@ -144,7 +_,7 @@
-     public void tick() {
-         if (!this.level().isClientSide() && this.getBlockY() > this.level().getMaxY() + 30) {
-             this.explode(this.position());
--            this.discard();
-+            this.discard(EntityRemoveEvent.Cause.OUT_OF_WORLD); // CraftBukkit - add Bukkit remove cause
-         } else {
-             super.tick();
-         }

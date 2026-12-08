@@ -1,26 +1,18 @@
 --- a/net/minecraft/world/level/storage/PrimaryLevelData.java
 +++ b/net/minecraft/world/level/storage/PrimaryLevelData.java
-@@ -24,6 +_,7 @@
- import net.minecraft.world.level.LevelHeightAccessor;
- import net.minecraft.world.level.LevelSettings;
- import net.minecraft.world.level.WorldDataConfiguration;
-+import org.bukkit.Bukkit;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
- 
-@@ -37,6 +_,8 @@
+@@ -33,7 +_,7 @@
+     protected static final String OLD_PLAYER = "Player";
+     protected static final String SINGLEPLAYER_UUID = "singleplayer_uuid";
+     protected static final String OLD_WORLD_GEN_SETTINGS = "WorldGenSettings";
+-    public LevelSettings settings;
++    private LevelSettings settings;
      private final PrimaryLevelData.SpecialWorldProperty specialWorldProperty;
      private final Lifecycle worldGenSettingsLifecycle;
      private LevelData.RespawnData respawnData;
-+    public static final String PAPER_RESPAWN_DIMENSION = "paperSpawnDimension"; // Paper
-+    public net.minecraft.resources.ResourceKey<net.minecraft.world.level.Level> respawnDimension = net.minecraft.world.level.Level.OVERWORLD; // Paper
-     private long gameTime;
-     private final @Nullable UUID singlePlayerUUID;
-     private final int version;
 @@ -45,6 +_,8 @@
      private boolean wasModded;
      private final Set<String> removedFeatureFlags;
-     private List<Integer> versionHistory;
+     private final List<Integer> versionHistory;
 +    /// Neo: indicates whether the experimental warning was previously acknowledged
 +    private boolean confirmedExperimentalWarning = false;
  
@@ -35,10 +27,10 @@
              input.get("singleplayer_uuid").flatMap(UUIDUtil.CODEC::parse).result().orElse(null),
              input.get("WasModded").asBoolean(false),
              input.get("spawn").read(LevelData.RespawnData.CODEC).result().orElse(LevelData.RespawnData.DEFAULT),
-@@ -104,12 +_,19 @@
+@@ -104,11 +_,15 @@
              levelVersion.levelDataVersion(),
              input.get("initialized").asBoolean(true),
-             input.get("ServerBrands").asStream().flatMap(b -> b.asString().result().stream()).collect(Collectors.toCollection(Sets::newLinkedHashSet)),
+             input.get("ServerBrands").asStream().flatMap(b -> b.asString().result().stream()).collect(Collectors.toCollection(LinkedHashSet::new)),
 -            input.get("removed_features").asStream().flatMap(b -> b.asString().result().stream()).collect(Collectors.toSet()),
 +            // Neo: Append removed modded feature flags
 +            updateRemovedFeatureFlags(input.get("removed_features").asStream().flatMap(b -> b.asString().result().stream()), input.get("enabled_features").asStream().flatMap(features -> features.asString().result().stream())).collect(Collectors.toSet()),
@@ -46,51 +38,30 @@
              specialWorldProperty,
              worldGenSettingsLifecycle,
              input.get("version_history").orElseEmptyList().asList(d -> d.asInt(-1))
--        );
-+        ).withConfirmedWarning(worldGenSettingsLifecycle != Lifecycle.stable() && input.get("confirmedExperimentalSettings").asBoolean(false));
-+        // Paper start
-+        result.respawnDimension = input.get(PAPER_RESPAWN_DIMENSION)
-+                .read(net.minecraft.world.level.Level.RESOURCE_KEY_CODEC)
-+                .result()
-+                .orElse(result.respawnData.dimension());
-+        return result;
++        ).withConfirmedWarning(
++            // Neo: append experimental warning confirmation state
++            worldGenSettingsLifecycle != Lifecycle.stable() && input.get("confirmedExperimentalSettings").asBoolean(false)
+         );
      }
  
-     @Override
-@@ -135,6 +_,7 @@
-         NbtUtils.addCurrentDataVersion(tag);
-         tag.putInt("GameType", this.settings.gameType().getId());
-         tag.store("spawn", LevelData.RespawnData.CODEC, this.respawnData);
-+        tag.store(PAPER_RESPAWN_DIMENSION, net.minecraft.world.level.Level.RESOURCE_KEY_CODEC, this.respawnDimension); // Paper
-         tag.putLong("Time", this.gameTime);
-         writeLastPlayed(tag);
-         tag.putString("LevelName", this.settings.levelName());
 @@ -147,6 +_,10 @@
          }
  
          tag.store(WorldDataConfiguration.MAP_CODEC, this.settings.dataConfiguration());
-+        tag.putString("Bukkit.Version", Bukkit.getName() + "/" + Bukkit.getVersion() + "/" + Bukkit.getBukkitVersion()); // CraftBukkit
++
 +        // Neo: serialize the world's lifecycle and experimental warning confirmation
 +        tag.putString("forgeLifecycle", net.neoforged.neoforge.common.CommonHooks.encodeLifecycle(this.settings.lifecycle()));
 +        tag.putBoolean("confirmedExperimentalSettings", this.confirmedExperimentalWarning);
      }
  
      public static void writeLastPlayed(CompoundTag tag) {
-@@ -342,6 +_,35 @@
+@@ -342,6 +_,27 @@
      @Override
      public LevelSettings getLevelSettings() {
          return this.settings.copy();
 +    }
 +
-+    // CraftBukkit start - Check if the name stored in NBT is the correct one
-+    public void checkName(String name) {
-+        if (!this.settings.levelName().equals(name)) {
-+            this.settings = this.settings.withLevelName(name);
-+        }
-+    }
-+    // CraftBukkit end
-+
-+	/// Neo: {@return whether the experimental warning was previously acknowledged}
++    /// Neo: {@return whether the experimental warning was previously acknowledged}
 +    public boolean hasConfirmedExperimentalWarning() {
 +        return this.confirmedExperimentalWarning;
 +    }

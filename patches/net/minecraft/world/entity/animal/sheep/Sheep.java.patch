@@ -107,65 +107,28 @@
                  this.gameEvent(GameEvent.SHEAR, player);
                  itemStack.hurtAndBreak(1, player, hand.asEquipmentSlot());
                  return InteractionResult.SUCCESS_SERVER;
-@@ -161,27 +_,39 @@
+@@ -216,17 +_,17 @@
      }
  
      @Override
--    public void shear(ServerLevel level, SoundSource soundSource, ItemStack tool) {
-+    public void shear(final ServerLevel level, final SoundSource soundSource, final ItemStack tool) {
-+        // Paper start - custom shear drops
-+        this.shear(level, soundSource, tool, this.generateDefaultDrops(level, tool));
-+    }
-+
-+    @Override
-+    public java.util.List<ItemStack> generateDefaultDrops(final ServerLevel level, final ItemStack tool) {
-+        final java.util.List<ItemStack> drops = new it.unimi.dsi.fastutil.objects.ObjectArrayList<>();
-+        this.dropFromShearingLootTable(level, BuiltInLootTables.SHEAR_SHEEP, tool, (ignored, stack) -> {
-+            for (int i = 0; i < stack.getCount(); ++i) drops.add(stack.copyWithCount(1));
-+        });
-+        return drops;
-+    }
-+
-+    @Override
-+    public void shear(final ServerLevel level, final SoundSource soundSource, final ItemStack tool, final java.util.List<ItemStack> drops) {
-+        // Paper end - custom shear drops
-         level.playSound(null, this, SoundEvents.SHEEP_SHEAR, soundSource, 1.0F, 1.0F);
--        this.dropFromShearingLootTable(
--            level,
--            BuiltInLootTables.SHEAR_SHEEP,
--            tool,
--            (l, drop) -> {
--                for (int i = 0; i < drop.getCount(); i++) {
--                    ItemEntity entity = this.spawnAtLocation(l, drop.copyWithCount(1), 1.0F);
--                    if (entity != null) {
--                        entity.setDeltaMovement(
--                            entity.getDeltaMovement()
--                                .add(
--                                    (this.random.nextFloat() - this.random.nextFloat()) * 0.1F,
--                                    this.random.nextFloat() * 0.05F,
--                                    (this.random.nextFloat() - this.random.nextFloat()) * 0.1F
--                                )
--                        );
-+        drops.forEach(itemStack -> { // Paper - custom drops - loop in generated default drops
-+                    { // Paper - custom drops - loop in generated default drops
-+                        ItemEntity entity = this.spawnAtLocation(level, itemStack, 1.0F); // Paper - custom drops - copy already done above
-+                        if (entity != null) {
-+                            entity.setDeltaMovement(
-+                                    entity.getDeltaMovement()
-+                                            .add(
-+                                                    (this.random.nextFloat() - this.random.nextFloat()) * 0.1F,
-+                                                    this.random.nextFloat() * 0.05F,
-+                                                    (this.random.nextFloat() - this.random.nextFloat()) * 0.1F
-+                                            )
-+                            );
-+                        }
-                     }
-                 }
--            }
-         );
-         this.setSheared(true);
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return SoundEvents.SHEEP_AMBIENT;
      }
-@@ -291,6 +_,12 @@
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.SHEEP_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.SHEEP_DEATH;
+     }
+ 
+@@ -301,6 +_,12 @@
  
      @Override
      public void ate() {

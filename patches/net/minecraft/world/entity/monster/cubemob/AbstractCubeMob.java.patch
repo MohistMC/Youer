@@ -1,73 +1,5 @@
 --- a/net/minecraft/world/entity/monster/cubemob/AbstractCubeMob.java
 +++ b/net/minecraft/world/entity/monster/cubemob/AbstractCubeMob.java
-@@ -49,6 +_,8 @@
-     public float squish;
-     public float oSquish;
-     private boolean wasOnGround = false;
-+    private boolean canWander = true; // Paper - Slime pathfinder events
-+    protected boolean actualJump; // Purpur - Ridables
- 
-     protected AbstractCubeMob(EntityType<? extends AbstractCubeMob> type, Level level) {
-         super(type, level);
-@@ -58,6 +_,10 @@
- 
-     @Override
-     protected void registerGoals() {
-+        // Purpur start - Ridables
-+        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this));
-+        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this));
-+        // Purpur end - Ridables
-         this.goalSelector.addGoal(1, new AbstractCubeMob.CubeMobFloatGoal(this));
-         this.goalSelector.addGoal(4, new AbstractCubeMob.CubeMobRandomDirectionGoal(this));
-         this.goalSelector.addGoal(5, new AbstractCubeMob.CubeMobKeepOnJumpingGoal(this));
-@@ -69,6 +_,31 @@
- 
-     protected abstract void addTargetingGoals();
- 
-+    // Purpur start - Configurable entity base attributes
-+    protected abstract String getMaxHealthEquation();
-+
-+    protected abstract String getAttackDamageEquation();
-+
-+    protected abstract java.util.Map<Integer, Double> getMaxHealthCache();
-+
-+    protected abstract java.util.Map<Integer, Double> getAttackDamageCache();
-+
-+    protected double getFromCache(java.util.function.Supplier<String> equation, java.util.function.Supplier<java.util.Map<Integer, Double>> cache, java.util.function.Supplier<Double> defaultValue) {
-+        int size = getSize();
-+        Double value = cache.get().get(size);
-+        if (value == null) {
-+            try {
-+                value = ((Number) scriptEngine.eval("let size = " + size + "; " + equation.get())).doubleValue();
-+            } catch (javax.script.ScriptException e) {
-+                e.printStackTrace();
-+                value = defaultValue.get();
-+            }
-+            cache.get().put(size, value);
-+        }
-+        return value;
-+    }
-+    // Purpur end - Configurable entity base attributes
-+
-     @Override
-     protected void defineSynchedData(SynchedEntityData.Builder entityData) {
-         super.defineSynchedData(entityData);
-@@ -101,6 +_,7 @@
-         super.addAdditionalSaveData(output);
-         output.putInt("Size", this.getSize() - 1);
-         output.putBoolean("wasOnGround", this.wasOnGround);
-+        output.putBoolean("Paper.canWander", this.canWander); // Paper
-     }
- 
-     @Override
-@@ -108,6 +_,7 @@
-         this.setSize(input.getIntOr("Size", 0) + 1, false);
-         super.readAdditionalSaveData(input);
-         this.wasOnGround = input.getBooleanOr("wasOnGround", false);
-+        this.canWander = input.getBooleanOr("Paper.canWander", true); // Paper
-     }
- 
-     public boolean isTiny() {
 @@ -125,6 +_,8 @@
              float size = this.getDimensions(this.getPose()).width() * 2.0F;
              float radius = size / 2.0F;
@@ -86,79 +18,36 @@
          int size = this.getSize();
          if (!this.level().isClientSide() && size > 1 && this.isDeadOrDying()) {
              float width = this.getDimensions(this.getPose()).width();
-@@ -191,20 +_,51 @@
-             int halfSize = size / 2;
+@@ -192,15 +_,28 @@
              int count = this.getSplitCount();
              PlayerTeam team = this.getTeam();
-+            // CraftBukkit start
-+            org.bukkit.event.entity.SlimeSplitEvent event = new org.bukkit.event.entity.SlimeSplitEvent((org.bukkit.entity.AbstractCubeMob) this.getBukkitEntity(), count);
-+            if (event.callEvent() && event.getCount() > 0) {
-+                count = event.getCount();
-+            } else {
-+                super.remove(reason, eventCause); // CraftBukkit - add Bukkit remove cause
-+                return;
-+            }
-+
-+            java.util.List<LivingEntity> cubeMobs = new java.util.ArrayList<>(count);
-+            // CraftBukkit end
-+
-+            var children = new java.util.ArrayList<net.minecraft.world.entity.Mob>(); // Neo: Children list for MobSplitEvent.
-+            this.preventConversionSpawns = true;
  
++            // Neo: Children list for MobSplitEvent.
++            var children = new java.util.ArrayList<net.minecraft.world.entity.Mob>();
++            this.preventConversionSpawns = true;
++
              for (int i = 0; i < count; i++) {
                  float xd = (i % 2 - 0.5F) * xzCubeSpawnOffset;
                  float zd = (i / 2 - 0.5F) * xzCubeSpawnOffset;
--                this.convertTo(
-+                AbstractCubeMob converted = this.convertTo( // CraftBukkit
++                AbstractCubeMob child =
+                 this.convertTo(
                      this.getType(),
                      new ConversionParams(ConversionType.SPLIT_ON_DEATH, false, false, team),
                      EntitySpawnReason.TRIGGERED,
--                    cubeMob -> this.setUpSplitCube(cubeMob, halfSize, xd, zd)
-+                    cubeMob -> { this.setUpSplitCube(cubeMob, halfSize, xd, zd); } // Paper - fix convertTo method not being resolved
-+                // CraftBukkit start
-+                    , null, null
+                     cubeMob -> this.setUpSplitCube(cubeMob, halfSize, xd, zd)
                  );
--            }
-+                if (converted != null) {
-+                    cubeMobs.add(converted);
++                if (child != null) {
++                    children.add(child);
 +                }
-+                // CraftBukkit end
 +            }
 +            this.preventConversionSpawns = false;
 +
-+            // CraftBukkit start
-+            if (cubeMobs.isEmpty() || org.bukkit.craftbukkit.event.CraftEventFactory.callEntityTransformEvent(this, cubeMobs, org.bukkit.event.entity.EntityTransformEvent.TransformReason.SPLIT).isCancelled()) { // check for empty converted entities or cancel event
-+                super.remove(reason, eventCause); // add Bukkit remove cause
-+                return;
-+            }
-+            for (LivingEntity cubeMob : cubeMobs) {
-+                this.level().addFreshEntity(cubeMob, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.SLIME_SPLIT);
-+            }
-+            // CraftBukkit end
++            if (!net.neoforged.neoforge.event.EventHooks.onMobSplit(this, children).isCanceled()) {
++                children.forEach(this.level()::addFreshEntity);
+             }
          }
  
--        super.remove(reason);
-+        super.remove(reason, eventCause); // CraftBukkit - add Bukkit remove cause
-     }
- 
-     protected void setUpSplitCube(AbstractCubeMob cubeMob, int halfSize, float xd, float zd) {
-@@ -263,11 +_,30 @@
-         return this.getType().getDimensions().scale(this.getSize());
-     }
- 
-+    // Paper start - Slime pathfinder events
-+    public boolean canWander() {
-+        return this.canWander;
-+    }
-+
-+    public void setWander(boolean canWander) {
-+        this.canWander = canWander;
-+    }
-+    // Paper end - Slime pathfinder events
-+
-+
-     @Override
-     public void jumpFromGround() {
+@@ -268,6 +_,14 @@
          Vec3 movement = this.getDeltaMovement();
          this.setDeltaMovement(movement.x, this.getJumpPower(), movement.z);
          this.needsSync = true;
@@ -181,19 +70,6 @@
 +    public float getSoundVolume() {
          return 0.4F * this.getSize();
      }
- 
-@@ -297,10 +_,10 @@
-     protected abstract SoundEvent getJumpSound();
- 
-     @Override
--    protected abstract SoundEvent getHurtSound(final DamageSource source);
-+    public abstract SoundEvent getHurtSound(final DamageSource source);
- 
-     @Override
--    protected abstract SoundEvent getDeathSound();
-+    public abstract SoundEvent getDeathSound();
- 
-     protected abstract SoundEvent getSquishSound();
  
 @@ -340,11 +_,16 @@
          @Override
@@ -239,20 +115,6 @@
          }
  
          @Override
-@@ -379,6 +_,13 @@
-                 cubeMobMoveControl.setDirection(this.cubeMob.getYRot(), this.cubeMob.canDealDamage());
-             }
-         }
-+
-+        // Paper start - Slime pathfinder events; clear timer and target when goal resets
-+        public void stop() {
-+            this.growTiredTimer = 0;
-+            this.cubeMob.setTarget(null);
-+        }
-+        // Paper end - Slime pathfinder events
-     }
- 
-     private static class CubeMobFloatGoal extends Goal {
 @@ -392,7 +_,7 @@
  
          @Override
@@ -280,39 +142,7 @@
          private float yRot;
          private int jumpDelay;
          private boolean isAggressive;
-@@ -449,21 +_,34 @@
-         }
- 
-         public void setWantedMovement(double speedModifier) {
--            this.speedModifier = speedModifier;
-+            this.setSpeedModifier(speedModifier); // Purpur - Ridables
-             this.operation = MoveControl.Operation.MOVE_TO;
-         }
- 
-         @Override
-         public void tick() {
--            this.mob.setYRot(this.rotlerp(this.mob.getYRot(), this.yRot, 90.0F));
--            this.mob.yHeadRot = this.mob.getYRot();
--            this.mob.yBodyRot = this.mob.getYRot();
--            if (this.operation != MoveControl.Operation.MOVE_TO) {
-+            // Purpur start - Ridables
-+            if (this.mob.getRider() != null && this.mob.isControllable()) {
-+                purpurTick(this.mob.getRider());
-+                if (this.mob.getForwardMot() != 0 || this.mob.getStrafeMot() != 0) {
-+                    if (jumpDelay > 10) {
-+                        jumpDelay = 6;
-+                    }
-+                } else {
-+                    jumpDelay = 20;
-+                }
-+            } else {
-+                this.mob.setYRot(this.rotlerp(this.mob.getYRot(), this.yRot, 90.0F));
-+                this.mob.yHeadRot = this.mob.getYRot();
-+                this.mob.yBodyRot = this.mob.getYRot();
-+            }
-+            // Purpur end - Ridables
-+            if ((this.mob.getRider() == null || !this.mob.isControllable()) && this.operation != MoveControl.Operation.MOVE_TO) { // Purpur - Ridables
-                 this.mob.setZza(0.0F);
+@@ -463,7 +_,7 @@
              } else {
                  this.operation = MoveControl.Operation.WAIT;
                  if (this.mob.onGround()) {
@@ -321,15 +151,6 @@
                      if (this.jumpDelay-- <= 0) {
                          this.jumpDelay = this.mob.getJumpDelay();
                          if (this.isAggressive) {
-@@ -480,7 +_,7 @@
-                         this.mob.setSpeed(0.0F);
-                     }
-                 } else {
--                    this.mob.setSpeed((float)(this.speedModifier * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED)));
-+                    this.mob.setSpeed((float)(this.getSpeedModifier() * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED) * (this.mob.getRider() != null && this.mob.isControllable() && (this.mob.getRider().getForwardMot() != 0 || this.mob.getRider().getStrafeMot() != 0) ? 2.0D : 1.0D))); // Purpur - Ridables
-                 }
-             }
-         }
 @@ -498,7 +_,7 @@
  
          @Override
@@ -339,15 +160,3 @@
                  && (this.cubeMob.onGround() || this.cubeMob.isInLiquid() || this.cubeMob.hasEffect(MobEffects.LEVITATION))
                  && this.cubeMob.getMoveControl() instanceof AbstractCubeMob.CubeMobMoveControl;
          }
-@@ -508,6 +_,11 @@
-             if (--this.nextRandomizeTime <= 0) {
-                 this.nextRandomizeTime = this.adjustedTickDelay(40 + this.cubeMob.getRandom().nextInt(60));
-                 this.chosenDegrees = this.cubeMob.getRandom().nextInt(360);
-+                // Paper start - Slime pathfinder events
-+                com.destroystokyo.paper.event.entity.SlimeChangeDirectionEvent event = new com.destroystokyo.paper.event.entity.SlimeChangeDirectionEvent((org.bukkit.entity.AbstractCubeMob) this.cubeMob.getBukkitEntity(), this.chosenDegrees);
-+                if (!this.cubeMob.canWander || !event.callEvent()) return;
-+                this.chosenDegrees = event.getNewYaw();
-+                // Paper end - Slime pathfinder events
-             }
- 
-             if (this.cubeMob.getMoveControl() instanceof AbstractCubeMob.CubeMobMoveControl cubeMobMoveControl) {

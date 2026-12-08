@@ -1,14 +1,14 @@
 --- a/net/minecraft/world/level/levelgen/structure/StructureCheck.java
 +++ b/net/minecraft/world/level/levelgen/structure/StructureCheck.java
-@@ -34,6 +_,7 @@
- import net.minecraft.world.level.chunk.ChunkGenerator;
+@@ -24,6 +_,7 @@
  import net.minecraft.world.level.chunk.storage.ChunkScanAccess;
- import net.minecraft.world.level.chunk.storage.SimpleRegionStorage;
+ import net.minecraft.world.level.chunk.storage.ChunkStructureScanner;
+ import net.minecraft.world.level.chunk.storage.SerializableChunkData;
 +import net.minecraft.world.level.dimension.LevelStem;
  import net.minecraft.world.level.levelgen.RandomState;
  import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
  import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
-@@ -52,15 +_,24 @@
+@@ -41,18 +_,27 @@
      private final ChunkGenerator chunkGenerator;
      private final RandomState randomState;
      private final LevelHeightAccessor heightAccessor;
@@ -16,10 +16,10 @@
 +    private final ThreadLocal<Climate.Sampler> moonrise$climateSampler; // Paper - rewrite chunk system - reuse sampling caches per thread
      private final BiomeSource biomeSource;
      private final long seed;
-     private final DataFixer fixerUpper;
 -    private final Long2ObjectMap<Object2IntMap<Structure>> loadedChunks = new Long2ObjectOpenHashMap<>();
 -    private final Map<Structure, Long2BooleanMap> featureChecks = new HashMap<>();
 -    private final LongSet chunksWithoutStartsInStorage = new LongOpenHashSet();
++    private final DataFixer fixerUpper;
 +    // Paper start - rewrite chunk system
 +    // make sure to purge entries from the maps to prevent memory leaks
 +    private static final int CHUNK_TOTAL_LIMIT = 50 * (2 * 100 + 1) * (2 * 100 + 1); // cache 50 structure lookups
@@ -35,75 +35,14 @@
 +        ResourceKey<net.minecraft.world.level.dimension.LevelStem> levelStem,
 +        // Paper end - also store level stem
          ChunkScanAccess storageAccess,
-         RegistryAccess registryAccess,
+-        HolderGetter.Provider registryAccess,
++        RegistryAccess registryAccess,
          StructureTemplateManager structureTemplateManager,
-@@ -80,38 +_,47 @@
-         this.randomState = randomState;
-         this.heightAccessor = heightAccessor;
-         this.biomeSource = biomeSource;
--        this.climateSampler = randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
-+        this.moonrise$climateSampler = ThreadLocal.withInitial(() -> randomState.createClimateSampler(SamplerContext.builder().enableCaches().build())); // Paper - rewrite chunk system - reuse sampling caches per thread
-         this.seed = seed;
-         this.fixerUpper = fixerUpper;
--    }
-+        this.levelStem = levelStem; // Paper - also store level stem
-+    }
-+
-+    // Paper start - add missing structure salt configs
-+    @Nullable
-+    private Integer getSaltOverride(Structure type) {
-+        if (this.heightAccessor instanceof net.minecraft.server.level.ServerLevel serverLevel) {
-+            if (type instanceof net.minecraft.world.level.levelgen.structure.structures.MineshaftStructure) {
-+                return serverLevel.spigotConfig.mineshaftSeed;
-+            } else if (type instanceof net.minecraft.world.level.levelgen.structure.structures.BuriedTreasureStructure) {
-+                return serverLevel.spigotConfig.buriedTreasureSeed;
-+            }
-+        }
-+        return null;
-+    }
-+    // Paper end - add missing structure seed configs
- 
-     public StructureCheckResult checkStart(ChunkPos pos, Structure structure, StructurePlacement placement, boolean requireUnreferenced) {
-         long posKey = pos.pack();
--        Object2IntMap<Structure> cachedResult = this.loadedChunks.get(posKey);
-+        Object2IntMap<Structure> cachedResult = this.loadedChunksSafe.get(posKey); // Paper - rewrite chunk system
-         if (cachedResult != null) {
-             return this.checkStructureInfo(cachedResult, structure, requireUnreferenced);
-         }
- 
--        if (!this.chunksWithoutStartsInStorage.contains(posKey)) {
--            StructureCheckResult storageCheckResult = this.tryLoadFromStorage(pos, structure, requireUnreferenced);
--            if (storageCheckResult != null) {
--                return storageCheckResult;
--            }
--
--            if (this.chunksWithoutStartsInStorage.size() >= 131072) {
--                this.chunksWithoutStartsInStorage.clear();
--            }
--
--            this.chunksWithoutStartsInStorage.add(posKey);
-+        StructureCheckResult storageCheckResult = this.tryLoadFromStorage(pos, structure, requireUnreferenced, posKey);
-+        if (storageCheckResult != null) {
-+            return storageCheckResult;
-         }
- 
--        if (!placement.applyAdditionalChunkRestrictions(pos.x(), pos.z(), this.seed)) {
-+        if (!placement.applyAdditionalChunkRestrictions(pos.x(), pos.z(), this.seed, this.getSaltOverride(structure))) { // Paper - add missing structure seed configs
-             return StructureCheckResult.START_NOT_PRESENT;
-         }
- 
--        boolean isFeatureChunk = this.featureChecks
--            .computeIfAbsent(structure, k -> new Long2BooleanOpenHashMap())
--            .computeIfAbsent(posKey, k -> this.canCreateStructure(pos, structure));
-+        // Paper start - rewrite chunk system
-+        boolean isFeatureChunk = this.featureChecksSafe
-+            .computeIfAbsent(structure, k -> new ca.spottedleaf.moonrise.common.map.SynchronisedLong2BooleanMap(PER_FEATURE_CHECK_LIMIT))
-+            .getOrCompute(posKey, k -> this.canCreateStructure(pos, structure));
-+        // Paper end - rewrite chunk system
-         return !isFeatureChunk ? StructureCheckResult.START_NOT_PRESENT : StructureCheckResult.CHUNK_LOAD_NEEDED;
-     }
- 
-@@ -121,7 +_,7 @@
+-        ResourceKey<Level> dimension,
+         ChunkGenerator chunkGenerator,
+         RandomState randomState,
+         LevelHeightAccessor heightAccessor,
+@@ -107,7 +_,7 @@
                      this.registryAccess,
                      this.chunkGenerator,
                      this.biomeSource,
@@ -112,40 +51,25 @@
                      this.randomState,
                      this.structureTemplateManager,
                      this.seed,
-@@ -133,7 +_,7 @@
+@@ -119,7 +_,7 @@
              .isPresent();
      }
  
 -    private @Nullable StructureCheckResult tryLoadFromStorage(ChunkPos pos, Structure structure, boolean requireUnreferenced) {
 +    private @Nullable StructureCheckResult tryLoadFromStorage(ChunkPos pos, Structure structure, boolean requireUnreferenced, long posKey) {
-         CollectFields collectFields = new CollectFields(
-             new FieldSelector(IntTag.TYPE, "DataVersion"),
-             new FieldSelector("Level", "Structures", CompoundTag.TYPE, "Starts"),
-@@ -150,12 +_,12 @@
-         if (collectFields.getResult() instanceof CompoundTag chunkTag) {
-             int version = NbtUtils.getDataVersion(chunkTag);
-             SimpleRegionStorage.injectDatafixingContext(
--                chunkTag, ChunkMap.getChunkDataFixContextTag(this.dimension, this.chunkGenerator.getTypeNameForDataFixer())
-+                chunkTag, ChunkMap.getChunkDataFixContextTag(this.dimension, this.chunkGenerator.getTypeNameForDataFixer(), this.levelStem) // Paper - pass level stem
-             );
- 
-             CompoundTag fixedChunkTag;
-             try {
--                fixedChunkTag = DataFixTypes.CHUNK.updateToCurrentVersion(this.fixerUpper, chunkTag, version);
-+                fixedChunkTag = ca.spottedleaf.dataconverter.minecraft.MCDataConverter.convertTag(ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry.CHUNK, DataFixTypes.CHUNK, chunkTag, version, ca.spottedleaf.dataconverter.minecraft.util.Version.getCurrentVersion()); // Paper - replace chunk converter
-             } catch (Exception e) {
-                 LOGGER.warn("Failed to partially datafix chunk {}", pos, e);
-                 return StructureCheckResult.CHUNK_LOAD_NEEDED;
-@@ -166,7 +_,7 @@
-                 return null;
-             }
- 
--            this.storeFullResults(pos.pack(), knownStarts);
-+            this.storeFullResults(posKey, knownStarts);
-             return this.checkStructureInfo(knownStarts, structure, requireUnreferenced);
-         } else {
+         SerializableChunkData.StructureData structureData;
+         try {
+             structureData = this.storageScanner.scanStructures(pos).join();
+@@ -137,7 +_,7 @@
              return null;
-@@ -225,17 +_,27 @@
+         }
+ 
+-        this.storeFullResults(pos.pack(), knownStarts);
++            this.storeFullResults(posKey, knownStarts);
+         return this.checkStructureInfo(knownStarts, structure, requireUnreferenced);
+     }
+ 
+@@ -158,17 +_,27 @@
      }
  
      private void storeFullResults(long posKey, Object2IntMap<Structure> starts) {

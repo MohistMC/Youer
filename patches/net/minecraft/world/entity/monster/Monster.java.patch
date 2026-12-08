@@ -1,37 +1,47 @@
 --- a/net/minecraft/world/entity/monster/Monster.java
 +++ b/net/minecraft/world/entity/monster/Monster.java
-@@ -82,12 +_,17 @@
+@@ -54,22 +_,22 @@
      }
  
-     public static boolean isDarkEnoughToSpawn(ServerLevelAccessor level, BlockPos pos, RandomSource random) {
-+        // Purpur start - Config to disable hostile mob spawn on ice
-+        if (canSpawnInBlueAndPackedIce(level, pos)) {
-+            return false;
-+        }
-+        // Purpur end - Config to disable hostile mob spawn on ice
-         if (level.getBrightness(LightLayer.SKY, pos) > random.nextInt(32)) {
-             return false;
+     @Override
+-    public SoundEvent getSwimSound() {
++    protected SoundEvent getSwimSound() {
+         return SoundEvents.HOSTILE_SWIM;
+     }
+ 
+     @Override
+-    public SoundEvent getSwimSplashSound() {
++    protected SoundEvent getSwimSplashSound() {
+         return SoundEvents.HOSTILE_SPLASH;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.HOSTILE_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.HOSTILE_DEATH;
+     }
+ 
+@@ -89,7 +_,12 @@
          }
  
          DimensionType dimensionType = level.dimensionType();
 -        int blockLightLimit = dimensionType.monsterSpawnBlockLightLimit();
-+        int blockLightLimit = level.getLevel().paperConfig().entities.spawning.monsterSpawnMaxLightLevel.or(dimensionType.monsterSpawnBlockLightLimit()); // Paper - Configurable max block light for monster spawning
-         if (blockLightLimit < 15 && level.getBrightness(LightLayer.BLOCK, pos) > blockLightLimit) {
-             return false;
-         }
-@@ -106,6 +_,11 @@
-     public static boolean checkAnyLightMonsterSpawnRules(
-         EntityType<? extends Monster> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random
-     ) {
 +        // Purpur start - Config to disable hostile mob spawn on ice
 +        if (canSpawnInBlueAndPackedIce(level, pos)) {
 +            return false;
 +        }
 +        // Purpur end - Config to disable hostile mob spawn on ice
-         return checkMobSpawnRules(type, level, spawnReason, pos, random);
-     }
- 
-@@ -136,11 +_,20 @@
++        int blockLightLimit = level.getLevel().paperConfig().entities.spawning.monsterSpawnMaxLightLevel.or(dimensionType.monsterSpawnBlockLightLimit()); // Paper - Configurable max block light for monster spawning
+         if (blockLightLimit < 15 && level.getBrightness(LightLayer.BLOCK, pos) > blockLightLimit) {
+             return false;
+         }
+@@ -155,11 +_,12 @@
      @Override
      public ItemStack getProjectile(ItemStack heldWeapon) {
          if (heldWeapon.getItem() instanceof ProjectileWeaponItem) {
@@ -46,12 +56,4 @@
 +            return net.neoforged.neoforge.common.CommonHooks.getProjectile(this, heldWeapon, ItemStack.EMPTY);
          }
      }
-+
-+    // Purpur start - Config to disable hostile mob spawn on ice
-+    public static boolean canSpawnInBlueAndPackedIce(LevelAccessor level, BlockPos pos) {
-+        net.minecraft.world.level.block.state.BlockState spawnBlock = level.getBlockState(pos.below());
-+
-+        return (!level.getMinecraftWorld().purpurConfig.mobsSpawnOnPackedIce && spawnBlock.is(net.minecraft.world.level.block.Blocks.PACKED_ICE)) || (!level.getMinecraftWorld().purpurConfig.mobsSpawnOnBlueIce && spawnBlock.is(net.minecraft.world.level.block.Blocks.BLUE_ICE));
-+    }
-+    // Purpur end - Config to disable hostile mob spawn on ice
  }

@@ -1,6 +1,11 @@
 --- a/net/minecraft/world/entity/monster/Shulker.java
 +++ b/net/minecraft/world/entity/monster/Shulker.java
-@@ -75,14 +_,14 @@
+@@ -71,18 +_,18 @@
+     );
+     protected static final EntityDataAccessor<Direction> DATA_ATTACH_FACE_ID = SynchedEntityData.defineId(Shulker.class, EntityDataSerializers.DIRECTION);
+     protected static final EntityDataAccessor<Byte> DATA_PEEK_ID = SynchedEntityData.defineId(Shulker.class, EntityDataSerializers.BYTE);
+-    public static final EntityDataAccessor<Byte> DATA_COLOR_ID = SynchedEntityData.defineId(Shulker.class, EntityDataSerializers.BYTE);
++    protected static final EntityDataAccessor<Byte> DATA_COLOR_ID = SynchedEntityData.defineId(Shulker.class, EntityDataSerializers.BYTE);
      private static final int TELEPORT_STEPS = 6;
      private static final byte NO_COLOR = 16;
      private static final byte DEFAULT_COLOR = 16;
@@ -87,7 +92,31 @@
          this.targetSelector.addGoal(1, new HurtByTargetGoal(this, this.getClass()).setAlertOthers());
          this.targetSelector.addGoal(2, new Shulker.ShulkerNearestAttackGoal(this));
          this.targetSelector.addGoal(3, new Shulker.ShulkerDefenseAttackGoal(this));
-@@ -290,8 +_,10 @@
+@@ -117,7 +_,7 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return SoundEvents.SHULKER_AMBIENT;
+     }
+ 
+@@ -129,12 +_,12 @@
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.SHULKER_DEATH;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return this.isClosed() ? SoundEvents.SHULKER_HURT_CLOSED : SoundEvents.SHULKER_HURT;
+     }
+ 
+@@ -293,8 +_,10 @@
      }
  
      @Override
@@ -100,7 +129,7 @@
          if (this.level().isClientSide()) {
              this.clientOldAttachPosition = this.blockPosition();
          }
-@@ -403,8 +_,23 @@
+@@ -406,6 +_,28 @@
                      && level.getWorldBorder().isWithinBounds(target)
                      && level.noCollision(this, new AABB(target).deflate(1.0E-6))) {
                      Direction attachmentDirection = this.findAttachableSurface(target);
@@ -111,8 +140,8 @@
 +                        }
 +                        target = BlockPos.containing(event.getTargetX(), event.getTargetY(), event.getTargetZ());
 +                    }
-                     if (attachmentDirection != null
-                         && !this.level().getBlockState(target.relative(attachmentDirection)).is(BlockTags.SHULKER_DOES_NOT_TELEPORT_TO)) {
++                    if (attachmentDirection != null
++                        && !this.level().getBlockState(target.relative(attachmentDirection)).is(BlockTags.SHULKER_DOES_NOT_TELEPORT_TO)) {
 +                        // CraftBukkit start
 +                        org.bukkit.event.entity.EntityTeleportEvent teleportEvent = org.bukkit.craftbukkit.event.CraftEventFactory.callEntityTeleportEvent(this, target.getX(), target.getY(), target.getZ());
 +                        if (teleportEvent.isCancelled() || teleportEvent.getTo() == null) { // Paper
@@ -121,10 +150,15 @@
 +                            target = org.bukkit.craftbukkit.util.CraftLocation.toBlockPos(teleportEvent.getTo());
 +                        }
 +                        // CraftBukkit end
++                        this.unRide();
++                        this.setAttachFace(attachmentDirection);
++                        this.playSound(SoundEvents.SHULKER_TELEPORT, 1.0F, 1.0F);
++                        target = BlockPos.containing(event.getTargetX(), event.getTargetY(), event.getTargetZ());
++                    }
+                     if (attachmentDirection != null
+                         && !this.level().getBlockState(target.relative(attachmentDirection)).is(BlockTags.SHULKER_DOES_NOT_TELEPORT_TO)) {
                          this.unRide();
-                         this.setAttachFace(attachmentDirection);
-                         this.playSound(SoundEvents.SHULKER_TELEPORT, 1.0F, 1.0F);
-@@ -462,15 +_,30 @@
+@@ -465,15 +_,30 @@
      private void hitByShulkerBullet() {
          Vec3 oldPosition = this.position();
          AABB oldAabb = this.getBoundingBox();
@@ -160,7 +194,30 @@
                  }
              }
          }
-@@ -560,7 +_,7 @@
+@@ -488,7 +_,7 @@
+         return this.entityData.get(DATA_ATTACH_FACE_ID);
+     }
+ 
+-    public void setAttachFace(Direction attachmentDirection) {
++    private void setAttachFace(Direction attachmentDirection) {
+         this.entityData.set(DATA_ATTACH_FACE_ID, attachmentDirection);
+     }
+ 
+@@ -501,11 +_,11 @@
+         super.onSyncedDataUpdated(accessor);
+     }
+ 
+-    public int getRawPeekAmount() {
++    private int getRawPeekAmount() {
+         return this.entityData.get(DATA_PEEK_ID);
+     }
+ 
+-    public void setRawPeekAmount(int amount) {
++    private void setRawPeekAmount(int amount) {
+         if (!this.level().isClientSide()) {
+             this.getAttribute(Attributes.ARMOR).removeModifier(COVERED_ARMOR_MODIFIER_ID);
+             if (amount == 0) {
+@@ -563,7 +_,7 @@
  
      @Override
      protected float sanitizeScale(float scale) {
@@ -169,7 +226,7 @@
      }
  
      private void setVariant(Optional<DyeColor> color) {
-@@ -568,7 +_,7 @@
+@@ -571,7 +_,7 @@
      }
  
      public Optional<DyeColor> getVariant() {
@@ -178,12 +235,3 @@
      }
  
      public @Nullable DyeColor getColor() {
-@@ -686,7 +_,7 @@
-         }
-     }
- 
--    private class ShulkerLookControl extends LookControl {
-+    private class ShulkerLookControl extends org.purpurmc.purpur.controller.LookControllerWASD { // Purpur - Ridables
-         public ShulkerLookControl(Mob mob) {
-             super(mob);
-         }

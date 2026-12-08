@@ -1,39 +1,29 @@
 --- a/net/minecraft/world/food/FoodData.java
 +++ b/net/minecraft/world/food/FoodData.java
-@@ -1,20 +_,30 @@
- package net.minecraft.world.food;
- 
-+import java.util.concurrent.atomic.AtomicBoolean;
-+import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
- import net.minecraft.server.level.ServerLevel;
- import net.minecraft.server.level.ServerPlayer;
- import net.minecraft.util.Mth;
- import net.minecraft.world.Difficulty;
-+import net.minecraft.world.item.ItemStack;
- import net.minecraft.world.level.gamerules.GameRules;
- import net.minecraft.world.level.storage.ValueInput;
- import net.minecraft.world.level.storage.ValueOutput;
-+import org.bukkit.event.entity.EntityExhaustionEvent;
-+import org.bukkit.event.entity.EntityRegainHealthEvent;
- 
+@@ -10,9 +_,19 @@
  public class FoodData {
      private static final int DEFAULT_TICK_TIMER = 0;
      private static final float DEFAULT_EXHAUSTION_LEVEL = 0.0F;
 -    private int foodLevel = 20;
 -    private float saturationLevel = 5.0F;
+-    public float exhaustionLevel;
++import java.util.concurrent.atomic.AtomicBoolean;
++import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
++import net.minecraft.world.item.ItemStack;
++import org.bukkit.event.entity.EntityExhaustionEvent;
++import org.bukkit.event.entity.EntityRegainHealthEvent;
 +    public int foodLevel = 20;
 +    public float saturationLevel = 5.0F;
-     public float exhaustionLevel;
-     private int tickTimer;
 +    // CraftBukkit start
 +    public int saturatedRegenRate = FoodConstants.HEALTH_TICK_COUNT_SATURATED;
 +    public int unsaturatedRegenRate = FoodConstants.HEALTH_TICK_COUNT;
 +    public int starvationRate = FoodConstants.HEALTH_TICK_COUNT;
 +    // CraftBukkit end
++    private float exhaustionLevel;
+     private int tickTimer;
  
      private void add(int food, float saturation) {
-         this.foodLevel = Mth.clamp(food + this.foodLevel, 0, 20);
-@@ -29,6 +_,17 @@
+@@ -28,6 +_,17 @@
          this.add(foodProperties.nutrition(), foodProperties.saturation());
      }
  
@@ -51,7 +41,7 @@
      public void tick(ServerPlayer player) {
          ServerLevel level = player.level();
          Difficulty difficulty = level.getDifficulty();
-@@ -37,31 +_,45 @@
+@@ -36,31 +_,45 @@
              if (this.saturationLevel > 0.0F) {
                  this.saturationLevel = Math.max(this.saturationLevel - 1.0F, 0.0F);
              } else if (difficulty != Difficulty.PEACEFUL) {
@@ -69,25 +59,29 @@
          }
  
          boolean naturalRegen = level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION);
-         if (naturalRegen && this.saturationLevel > 0.0F && player.isHurt() && this.foodLevel >= 20) {
+-        if (naturalRegen && this.saturationLevel > 0.0F && player.canHealNaturally() && this.foodLevel >= 20) {
++        if (naturalRegen && this.saturationLevel > 0.0F && player.isHurt() && this.foodLevel >= 20) {
              this.tickTimer++;
 -            if (this.tickTimer >= 10) {
 +            if (this.tickTimer >= this.saturatedRegenRate) { // CraftBukkit
                  float saturationSpent = Math.min(this.saturationLevel, 6.0F);
+-                player.healNaturally(saturationSpent / 6.0F);
 +                player.pushHealReason(EntityRegainHealthEvent.RegainReason.SATIATED);
-                 player.heal(saturationSpent / 6.0F);
++                player.heal(saturationSpent / 6.0F);
 +                player.causeFoodExhaustion(saturationSpent, EntityExhaustionEvent.ExhaustionReason.REGEN); // CraftBukkit - EntityExhaustionEvent
 +                fakeaddExhaustion.set(true);
                  this.addExhaustion(saturationSpent);
                  this.tickTimer = 0;
              }
-         } else if (naturalRegen && this.foodLevel >= 18 && player.isHurt()) {
+-        } else if (naturalRegen && this.foodLevel >= 18 && player.canHealNaturally()) {
++        } else if (naturalRegen && this.foodLevel >= 18 && player.isHurt()) {
              this.tickTimer++;
 -            if (this.tickTimer >= 80) {
+-                player.healNaturally(1.0F);
+-                this.addExhaustion(6.0F);
 +            if (this.tickTimer >= this.unsaturatedRegenRate) { // CraftBukkit - add regen rate manipulation
 +                player.pushHealReason(EntityRegainHealthEvent.RegainReason.SATIATED);
-                 player.heal(1.0F);
--                this.addExhaustion(6.0F);
++                player.heal(1.0F);
 +                player.causeFoodExhaustion(player.level().spigotConfig.regenExhaustion, EntityExhaustionEvent.ExhaustionReason.REGEN); // CraftBukkit - EntityExhaustionEvent // Spigot - Change to use configurable value
 +                fakeaddExhaustion.set(true);
 +                this.addExhaustion(player.level().spigotConfig.regenExhaustion);
@@ -103,7 +97,7 @@
                  }
  
                  this.tickTimer = 0;
-@@ -97,7 +_,9 @@
+@@ -96,7 +_,9 @@
          return this.foodLevel < 20;
      }
  

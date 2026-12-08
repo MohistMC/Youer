@@ -1,19 +1,12 @@
 --- a/net/minecraft/world/level/chunk/ProtoChunk.java
 +++ b/net/minecraft/world/level/chunk/ProtoChunk.java
-@@ -40,14 +_,60 @@
+@@ -42,7 +_,53 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
 -public class ProtoChunk extends ChunkAccess {
 +public class ProtoChunk extends ChunkAccess implements ca.spottedleaf.moonrise.patches.getblock.GetBlockChunk { // Paper - get block chunk optimisation
-     private static final Logger LOGGER = LogUtils.getLogger();
-     private volatile @Nullable LevelLightEngine lightEngine;
-     private volatile ChunkStatus status = ChunkStatus.EMPTY;
-     private final List<CompoundTag> entities = Lists.newArrayList();
 +    private @Nullable CarvingMask carvingMask;
-     private @Nullable BelowZeroRetrogen belowZeroRetrogen;
-     private final ProtoChunkTicks<Block> blockTicks;
-     private final ProtoChunkTicks<Fluid> fluidTicks;
 +    // Paper start - get block chunk optimisation
 +    private static final BlockState AIR_BLOCKSTATE = Blocks.AIR.defaultBlockState();
 +    private static final FluidState AIR_FLUIDSTATE = Fluids.EMPTY.defaultFluidState();
@@ -59,10 +52,10 @@
 +        return AIR_FLUIDSTATE;
 +    }
 +    // Paper end - get block chunk optimisation
- 
-     public ProtoChunk(
-         ChunkPos chunkPos,
-@@ -72,6 +_,10 @@
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private volatile @Nullable LevelLightEngine lightEngine;
+     private volatile ChunkStatus status = ChunkStatus.EMPTY;
+@@ -75,6 +_,10 @@
          super(chunkPos, upgradeData, levelHeightAccessor, containerFactory, 0L, sections, blendingData);
          this.blockTicks = blockTicks;
          this.fluidTicks = fluidTicks;
@@ -73,7 +66,7 @@
      }
  
      @Override
-@@ -89,26 +_,32 @@
+@@ -92,26 +_,32 @@
          return new ChunkAccess.PackedTicks(this.blockTicks.pack(currentTick), this.fluidTicks.pack(currentTick));
      }
  
@@ -119,15 +112,13 @@
      }
  
      @Override
-@@ -137,8 +_,9 @@
+@@ -140,7 +_,8 @@
                  this.lightEngine.updateSectionStatus(pos, isEmpty);
              }
  
 -            if (LightEngine.hasDifferentLightProperties(oldState, state)) {
--                this.skyLightSources.update(this, localX, y, localZ);
 +            // Neo: use level-sensitive light property check
 +            if (LightEngine.hasDifferentLightProperties(this, pos, oldState, state)) {
-+                // Paper - rewrite chunk system
+                 this.skyLightSources.update(this, localX, y, localZ);
                  this.lightEngine.checkBlock(pos);
              }
-         }

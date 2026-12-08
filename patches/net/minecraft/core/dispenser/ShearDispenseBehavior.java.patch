@@ -1,0 +1,37 @@
+--- a/net/minecraft/core/dispenser/ShearDispenseBehavior.java
++++ b/net/minecraft/core/dispenser/ShearDispenseBehavior.java
+@@ -28,6 +_,23 @@
+     public DispenseBehavior.DispenseResult execute(BlockSource source, ItemStack dispensed) {
+         ServerLevel level = source.level();
+         BlockPos pos = source.pos().relative(source.state().getValue(DispenserBlock.FACING));
++        // CraftBukkit start
++        org.bukkit.block.Block bukkitBlock = org.bukkit.craftbukkit.block.CraftBlock.at(level, source.pos());
++        org.bukkit.inventory.ItemStack craftItem = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(dispensed); // Paper - ignore stack size on damageable items
++        org.bukkit.event.block.BlockDispenseEvent event = new org.bukkit.event.block.BlockDispenseEvent(bukkitBlock, craftItem.clone(), new org.bukkit.util.Vector(0, 0, 0));
++        level.getCraftServer().getPluginManager().callEvent(event);
++
++        if (event.isCancelled()) return DispenseBehavior.DispenseResult.stoppingFailure();
++
++        if (!event.getItem().equals(craftItem)) {
++            ItemStack eventStack = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItem());
++            if (source.behaviourLookup().changedDispenseBehaviour(dispensed, eventStack)) return DispenseBehavior.DispenseResult.redispense(eventStack);
++        }
++        // CraftBukkit end
++        if (net.neoforged.neoforge.common.CommonHooks.tryDispenseShearsHarvestBlock(source, dispensed, level, pos)) {
++            dispensed.hurtAndBreak(1, level, null, _ -> {});
++            return DispenseBehavior.DispenseResult.success(dispensed);
++        }
+         if (!tryShearBeehive(level, dispensed, pos) && !tryShearEntity(level, pos, dispensed)) {
+             return DispenseBehavior.DispenseResult.failure();
+         }
+@@ -58,8 +_,8 @@
+                 return true;
+             }
+ 
+-            if (entity.isAlive() && entity instanceof Shearable shearable && shearable.readyForShearing()) {
+-                shearable.shear(level, SoundSource.BLOCKS, tool);
++            if (entity instanceof net.neoforged.neoforge.common.IShearable shearable && shearable.isShearable(null, tool, level, pos)) {
++                shearable.onSheared(null, tool, level, pos).forEach(drop -> shearable.spawnShearedDrop(level, pos, drop));
+                 level.gameEvent(null, GameEvent.SHEAR, pos);
+                 return true;
+             }

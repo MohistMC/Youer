@@ -12,40 +12,44 @@
  public class NewMinecartBehavior extends MinecartBehavior {
      public static final int POS_ROT_LERP_TICKS = 3;
      public static final double ON_RAIL_Y_OFFSET = 0.1;
-@@ -153,7 +_,7 @@
+@@ -153,7 +_,8 @@
  
      public void adjustToRails(BlockPos targetBlockPos, BlockState currentState, boolean instant) {
          if (BaseRailBlock.isRail(currentState)) {
 -            RailShape shape = currentState.getValue(((BaseRailBlock)currentState.getBlock()).getShapeProperty());
++            // Neo: give modded rails more control over their shape
 +            RailShape shape = ((BaseRailBlock)currentState.getBlock()).getRailDirection(currentState, this.level(), targetBlockPos, this.minecart);
              Pair<Vec3i, Vec3i> exits = AbstractMinecart.exits(shape);
              Vec3 exit0 = new Vec3(exits.getFirst()).scale(0.5);
              Vec3 exit1 = new Vec3(exits.getSecond()).scale(0.5);
-@@ -246,12 +_,12 @@
+@@ -246,12 +_,14 @@
              if (onRails) {
                  this.minecart.resetFallDistance();
                  this.minecart.setOldPosAndRot();
 -                if (currentState.is(Blocks.ACTIVATOR_RAIL)) {
++                // Neo: add support for modded powered rails
 +                if (currentState.getBlock() instanceof PoweredRailBlock poweredRail && poweredRail.isActivatorRail()) {
                      this.minecart
                          .activateMinecart(level, currentPos.getX(), currentPos.getY(), currentPos.getZ(), currentState.getValue(PoweredRailBlock.POWERED));
                  }
  
 -                RailShape shape = currentState.getValue(((BaseRailBlock)currentState.getBlock()).getShapeProperty());
++                // Neo: give modded rails more control over their shape
 +                RailShape shape = ((BaseRailBlock)currentState.getBlock()).getRailDirection(currentState, this.level(), currentPos, this.minecart);;
                  Vec3 newDeltaMovement = this.calculateTrackSpeed(level, initialStepDeltaMovement.horizontal(), trackIteration, currentPos, currentState, shape);
                  if (trackIteration.firstIteration) {
                      trackIteration.movementLeft = newDeltaMovement.horizontalDistance();
-@@ -381,7 +_,7 @@
+@@ -381,7 +_,8 @@
      }
  
      private Vec3 calculateHaltTrackSpeed(Vec3 deltaMovement, BlockState state) {
 -        if (state.is(Blocks.POWERED_RAIL) && !state.getValue(PoweredRailBlock.POWERED)) {
++        // Neo: add support for modded powered rails
 +        if (state.getBlock() instanceof PoweredRailBlock poweredRail && !poweredRail.isActivatorRail() && !state.getValue(PoweredRailBlock.POWERED)) {
              return deltaMovement.length() < 0.03 ? Vec3.ZERO : deltaMovement.scale(0.5);
          } else {
              return deltaMovement;
-@@ -389,9 +_,9 @@
+@@ -389,11 +_,12 @@
      }
  
      private Vec3 calculateBoostTrackSpeed(Vec3 deltaMovement, BlockPos pos, BlockState state) {
@@ -56,8 +60,11 @@
 +                return deltaMovement.normalize().scale(deltaMovement.length() + this.level().purpurConfig.poweredRailBoostModifier); // Purpur - Configurable powered rail boost modifier
              }
  
++            Vec3 powerDirection = this.minecart.getRedstoneDirection(pos);
              Vec3 powerDirection = this.minecart.getRedstoneDirection(pos);
-@@ -440,10 +_,11 @@
+             return powerDirection.lengthSqr() <= 0.0 ? deltaMovement : powerDirection.scale(deltaMovement.length() + 0.2);
+         } else {
+@@ -440,10 +_,12 @@
          }
  
          this.minecart.move(MoverType.SELF, newPosition.subtract(oldPosition));
@@ -67,6 +74,7 @@
          if (inHill) {
              if (BaseRailBlock.isRail(newBlockState)) {
 -                RailShape newRailShape = newBlockState.getValue(((BaseRailBlock)newBlockState.getBlock()).getShapeProperty());
++                // Neo: give modded rails more control over their shape
 +                RailShape newRailShape = ((BaseRailBlock)newBlockState.getBlock()).getRailDirection(newBlockState, this.level(), railPos, this.minecart);
                  if (this.restAtVShape(shape, newRailShape)) {
                      return 0.0;
@@ -94,25 +102,13 @@
      }
  
      @Override
-@@ -518,6 +_,14 @@
-                         && !(entity instanceof AbstractMinecart)
-                         && !this.minecart.isVehicle()
-                         && !entity.isPassenger()) {
-+                        // CraftBukkit start
-+                        VehicleEntityCollisionEvent collisionEvent = new VehicleEntityCollisionEvent((Vehicle) this.minecart.getBukkitEntity(), entity.getBukkitEntity());
-+                        this.level().getCraftServer().getPluginManager().callEvent(collisionEvent);
-+
-+                        if (collisionEvent.isCancelled()) {
-+                            continue;
-+                        }
-+                        // CraftBukkit end
-                         boolean pickedUp = entity.startRiding(this.minecart);
-                         if (pickedUp) {
-                             return true;
-@@ -541,15 +_,33 @@
-                         || entity instanceof AbstractMinecart
-                         || this.minecart.isVehicle()
-                         || entity.isPassenger()) {
+@@ -547,9 +_,27 @@
+                 }
+             }
+         } else {
+-            for (Entity entity : this.level().getEntities(this.minecart, hitbox)) {
+-                if (!this.minecart.hasPassenger(entity) && entity.isPushable() && entity instanceof AbstractMinecart) {
+-                    entity.push(this.minecart);
 +                        // CraftBukkit start
 +                        if (!this.minecart.isPassengerOfSameVehicle(entity)) {
 +                            VehicleEntityCollisionEvent collisionEvent = new VehicleEntityCollisionEvent((Vehicle) this.minecart.getBukkitEntity(), entity.getBukkitEntity());
@@ -123,15 +119,6 @@
 +                            }
 +                        }
 +                        // CraftBukkit end
-                         entity.push(this.minecart);
-                         pushed = true;
-                     }
-                 }
-             }
-         } else {
--            for (Entity entity : this.level().getEntities(this.minecart, hitbox)) {
--                if (!this.minecart.hasPassenger(entity) && entity.isPushable() && entity instanceof AbstractMinecart) {
--                    entity.push(this.minecart);
 +            for (Entity entityx : this.level().getEntities(this.minecart, hitbox)) {
 +                if (!this.minecart.hasPassenger(entityx) && entityx.isPushable() && entityx instanceof AbstractMinecart) {
 +                    // CraftBukkit start

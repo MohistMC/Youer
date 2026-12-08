@@ -1,54 +1,15 @@
 --- a/net/minecraft/world/level/block/ChestBlock.java
 +++ b/net/minecraft/world/level/block/ChestBlock.java
-@@ -78,26 +_,25 @@
+@@ -78,7 +_,7 @@
              return Optional.empty();
          }
      };
 -    public static DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>> MENU_PROVIDER_COMBINER = new DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>>() {
--        public Optional<MenuProvider> acceptDouble(ChestBlockEntity first, ChestBlockEntity second) {
-+
-+    public static final DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>> MENU_PROVIDER_COMBINER = new DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>>() {
-+        @Override
-+        public Optional<MenuProvider> acceptDouble(final ChestBlockEntity first, final ChestBlockEntity second) {
++    private static final DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>> MENU_PROVIDER_COMBINER = new DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>>() {
+         public Optional<MenuProvider> acceptDouble(ChestBlockEntity first, ChestBlockEntity second) {
              final Container container = new CompoundContainer(first, second);
--            return Optional.of(new MenuProvider() {
-+            return Optional.of(org.bukkit.craftbukkit.inventory.CraftInventoryDoubleChest.Provider.wrap(new MenuProvider() { // CraftBukkit - wrap for identification
-                 @Override
--                public @Nullable AbstractContainerMenu createMenu(int containerId, Inventory inventory, Player player) {
-+                public @Nullable AbstractContainerMenu createMenu(final int containerId, final Inventory inventory, final Player player) {
-                     if (first.canOpen(player) && second.canOpen(player)) {
-                         first.unpackLootTable(inventory.player);
-                         second.unpackLootTable(inventory.player);
-                         return ChestMenu.sixRows(containerId, inventory, container);
--                    }
--
--                    if (!player.isSpectator()) {
-+                    } else {
-                         Direction connectedDirection = ChestBlock.getConnectedDirection(first.getBlockState());
-                         Vec3 firstCenter = Vec3.atCenterOf(first.getBlockPos());
-                         Vec3 centerBetweenChests = firstCenter.add(connectedDirection.getStepX() / 2.0, 0.0, connectedDirection.getStepZ() / 2.0);
-                         BaseContainerBlockEntity.sendChestLockedNotifications(centerBetweenChests, player, this.getDisplayName());
-+                        return null;
-                     }
--
--                    return null;
-                 }
- 
-                 @Override
-@@ -105,10 +_,10 @@
-                     if (first.hasCustomName()) {
-                         return first.getDisplayName();
-                     } else {
--                        return second.hasCustomName() ? second.getDisplayName() : Component.translatable("container.chestDouble");
-+                        return second.hasCustomName() ? second.getDisplayName() : Component.translatable("container.chestDouble"); // Paper - diff on change - CraftDoubleChestInventoryViewBuilder.defaultTitle
-                     }
-                 }
--            });
-+            }, (CompoundContainer) container)); // CraftBukkit - wrap for identification
-         }
- 
-         public Optional<MenuProvider> acceptSingle(ChestBlockEntity single) {
-@@ -242,8 +_,7 @@
+             return Optional.of(new MenuProvider() {
+@@ -245,8 +_,7 @@
      protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
          if (level instanceof ServerLevel serverLevel) {
              MenuProvider menuProvider = this.getMenuProvider(state, level, pos);
@@ -58,11 +19,13 @@
                  player.awardStat(this.getOpenChestStat());
                  PiglinAi.angerNearbyPiglins(serverLevel, player, true);
              }
-@@ -282,7 +_,13 @@
+@@ -284,8 +_,14 @@
+     }
  
      @Override
-     public @Nullable MenuProvider getMenuProvider(BlockState state, Level level, BlockPos pos) {
+-    public @Nullable MenuProvider getMenuProvider(BlockState state, Level level, BlockPos pos) {
 -        return this.combine(state, level, pos, false).apply(MENU_PROVIDER_COMBINER).orElse(null);
++    protected @Nullable MenuProvider getMenuProvider(BlockState state, Level level, BlockPos pos) {
 +        // CraftBukkit start
 +        return this.getMenuProvider(state, level, pos, false);
 +    }
@@ -73,27 +36,22 @@
      }
  
      public static DoubleBlockCombiner.Combiner<ChestBlockEntity, Float2FloatFunction> opennessCombiner(LidBlockEntity entity) {
-@@ -315,12 +_,18 @@
+@@ -318,7 +_,13 @@
          return isBlockedChestByBlock(level, pos) || isCatSittingOnChest(level, pos);
      }
  
 -    private static boolean isBlockedChestByBlock(BlockGetter level, BlockPos pos) {
 +    public static boolean isBlockedChestByBlock(BlockGetter level, BlockPos pos) {
 +        if (level instanceof Level level1 && level1.purpurConfig.chestOpenWithBlockOnTop) return false; // Purpur - Option for chests to open even with a solid block on top
-         BlockPos above = pos.above();
-         return level.getBlockState(above).isRedstoneConductor(level, above);
-     }
- 
-     private static boolean isCatSittingOnChest(LevelAccessor level, BlockPos pos) {
 +        // Paper start - Option to disable chest cat detection
 +        if (level.getMinecraftWorld().paperConfig().entities.behavior.disableChestCatDetection) {
 +            return false;
 +        }
 +        // Paper end - Option to disable chest cat detection
-         List<Cat> cats = level.getEntitiesOfClass(Cat.class, new AABB(pos.getX(), pos.getY() + 1, pos.getZ(), pos.getX() + 1, pos.getY() + 2, pos.getZ() + 1));
-         if (!cats.isEmpty()) {
-             for (Cat cat : cats) {
-@@ -350,7 +_,8 @@
+         BlockPos above = pos.above();
+         return level.getBlockState(above).isRedstoneConductor(level, above);
+     }
+@@ -353,8 +_,11 @@
  
      @Override
      protected BlockState mirror(BlockState state, Mirror mirror) {
@@ -101,5 +59,8 @@
 +        BlockState rotated = state.rotate(mirror.getRotation(state.getValue(FACING)));
 +        return mirror == Mirror.NONE ? rotated : rotated.setValue(TYPE, rotated.getValue(TYPE).getOpposite());  // Forge: Fixed MC-134110 Structure mirroring breaking apart double chests
      }
++
++    @Override
  
      @Override
+     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {

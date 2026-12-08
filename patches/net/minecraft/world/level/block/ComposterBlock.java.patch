@@ -1,33 +1,34 @@
 --- a/net/minecraft/world/level/block/ComposterBlock.java
 +++ b/net/minecraft/world/level/block/ComposterBlock.java
-@@ -45,6 +_,10 @@
+@@ -42,6 +_,7 @@
+ import net.minecraft.world.phys.shapes.CollisionContext;
+ import net.minecraft.world.phys.shapes.Shapes;
  import net.minecraft.world.phys.shapes.VoxelShape;
++import org.bukkit.craftbukkit.inventory.CraftBlockInventoryHolder;
  import org.jspecify.annotations.Nullable;
  
-+// CraftBukkit start
-+import org.bukkit.craftbukkit.inventory.CraftBlockInventoryHolder;
-+// CraftBukkit end
-+
  public class ComposterBlock extends Block implements WorldlyContainerHolder {
-     public static final int READY = 8;
-     public static final int MIN_LEVEL = 0;
-@@ -111,6 +_,15 @@
+@@ -110,6 +_,19 @@
          if (state.getValue(LEVEL) == 7) {
              level.scheduleTick(pos, state.getBlock(), 20);
          }
 +        // Neo: Invalidate composter capabilities when a composter is added
-+        if (!oldState.is(this)) level.invalidateCapabilities(pos);
++        if (!oldState.is(this)) {
++            level.invalidateCapabilities(pos);
++        }
 +    }
 +
 +    @Override
 +    protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean movedByPiston) {
 +        super.affectNeighborsAfterRemoval(state, level, pos, movedByPiston);
 +        // Neo: Invalidate composter capabilities when a composter is removed
-+        if (!level.getBlockState(pos).is(state.getBlock())) level.invalidateCapabilities(pos);
++        if (!level.getBlockState(pos).is(state.getBlock())) {
++            level.invalidateCapabilities(pos);
++        }
      }
  
      @Override
-@@ -120,12 +_,27 @@
+@@ -119,12 +_,27 @@
          int fillLevel = state.getValue(LEVEL);
          Compostable compostable = itemStack.get(DataComponents.COMPOSTABLE);
          if (fillLevel < 8 && compostable != null) {
@@ -61,7 +62,7 @@
  
              return InteractionResult.SUCCESS;
          } else {
-@@ -133,6 +_,25 @@
+@@ -132,6 +_,25 @@
          }
      }
  
@@ -87,7 +88,7 @@
      @Override
      protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
          int fillLevel = state.getValue(LEVEL);
-@@ -148,7 +_,10 @@
+@@ -147,7 +_,10 @@
          int fillLevel = state.getValue(LEVEL);
          Compostable compostable = itemStack.get(DataComponents.COMPOSTABLE);
          if (fillLevel < 7 && compostable != null) {
@@ -99,7 +100,7 @@
              itemStack.shrink(1);
              return newState;
          } else {
-@@ -157,6 +_,14 @@
+@@ -156,6 +_,14 @@
      }
  
      public static BlockState extractProduce(Entity sourceEntity, BlockState state, Level level, BlockPos pos) {
@@ -114,7 +115,7 @@
          if (!level.isClientSide()) {
              Vec3 itemPos = Vec3.atLowerCornerWithOffset(pos, 0.5, 1.01, 0.5).offsetRandomXZ(level.getRandom(), 0.7F);
              ItemEntity entity = new ItemEntity(level, itemPos.x(), itemPos.y(), itemPos.z(), new ItemStack(Items.BONE_MEAL));
-@@ -171,22 +_,36 @@
+@@ -170,24 +_,38 @@
  
      private static BlockState empty(@Nullable Entity sourceEntity, BlockState state, LevelAccessor level, BlockPos pos) {
          BlockState newState = state.setValue(LEVEL, 0);
@@ -157,18 +158,21 @@
 +        layersToAdd = event.getLevelsToRaise();
 +        // Paper end - Add CompostItemEvent and EntityCompostItemEvent
          if (layersToAdd > 0) {
-             int newLevel = Mth.clamp(fillLevel + layersToAdd, 0, 7);
+-            int newLevel = Math.clamp(fillLevel + layersToAdd, 0, 7);
++            int newLevel = Mth.clamp(fillLevel + layersToAdd, 0, 7);
              BlockState newState = state.setValue(LEVEL, newLevel);
-@@ -205,7 +_,7 @@
+             level.setBlockAndUpdate(pos, newState);
+             level.gameEvent(GameEvent.BLOCK_CHANGE, pos, GameEvent.Context.of(sourceEntity, newState));
+@@ -204,7 +_,7 @@
      @Override
      protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
          if (state.getValue(LEVEL) == 7) {
 -            level.setBlockAndUpdate(pos, state.cycle(LEVEL));
 +            level.setBlock(pos, state.cycle(LEVEL), 3);
-             level.playSound(null, pos, SoundEvents.COMPOSTER_READY, SoundSource.BLOCKS, 1.0F, 1.0F);
+             level.playSound(null, pos, SoundEvents.COMPOSTER_READY, SoundSource.BLOCKS);
          }
      }
-@@ -236,13 +_,14 @@
+@@ -235,13 +_,14 @@
          if (contentLevel == 8) {
              return new ComposterBlock.OutputContainer(state, level, pos, new ItemStack(Items.BONE_MEAL));
          } else {
@@ -185,7 +189,16 @@
          }
  
          @Override
-@@ -269,6 +_,7 @@
+@@ -260,7 +_,7 @@
+         }
+     }
+ 
+-    public static class InputContainer extends SimpleContainer implements WorldlyContainer {
++    private static class InputContainer extends SimpleContainer implements WorldlyContainer {
+         private final BlockState state;
+         private final LevelAccessor level;
+         private final BlockPos pos;
+@@ -268,6 +_,7 @@
  
          public InputContainer(BlockState state, LevelAccessor level, BlockPos pos) {
              super(1);
@@ -193,7 +206,7 @@
              this.state = state;
              this.level = level;
              this.pos = pos;
-@@ -300,8 +_,13 @@
+@@ -299,14 +_,19 @@
              Compostable compostable = contents.get(DataComponents.COMPOSTABLE);
              if (!contents.isEmpty() && compostable != null && this.level instanceof ServerLevel serverLevel) {
                  this.changed = true;
@@ -209,15 +222,14 @@
                  this.removeItemNoUpdate(0);
              }
          }
-@@ -318,6 +_,7 @@
-             this.state = state;
-             this.level = level;
-             this.pos = pos;
-+            this.bukkitOwner = new CraftBlockInventoryHolder(level, pos, this); // CraftBukkit
-         }
+     }
  
-         @Override
-@@ -342,8 +_,15 @@
+-    public static class OutputContainer extends SimpleContainer implements WorldlyContainer {
++    private static class OutputContainer extends SimpleContainer implements WorldlyContainer {
+         private final BlockState state;
+         private final LevelAccessor level;
+         private final BlockPos pos;
+@@ -341,8 +_,15 @@
  
          @Override
          public void setChanged() {

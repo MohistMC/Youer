@@ -1,5 +1,23 @@
 --- a/net/minecraft/world/level/block/CrafterBlock.java
 +++ b/net/minecraft/world/level/block/CrafterBlock.java
+@@ -5,7 +_,7 @@
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Direction;
+ import net.minecraft.core.FrontAndTop;
+-import net.minecraft.core.dispenser.DropItemDispenseBehavior;
++import net.minecraft.core.dispenser.DefaultDispenseItemBehavior;
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.server.level.ServerPlayer;
+ import net.minecraft.util.RandomSource;
+@@ -97,7 +_,7 @@
+     @Override
+     public BlockEntity newBlockEntity(BlockPos worldPosition, BlockState blockState) {
+         CrafterBlockEntity crafterBlockEntity = new CrafterBlockEntity(worldPosition, blockState);
+-        crafterBlockEntity.setTriggered(blockState.getValueOrElse(TRIGGERED, false));
++        crafterBlockEntity.setTriggered(blockState.hasProperty(TRIGGERED) && blockState.getValue(TRIGGERED));
+         return crafterBlockEntity;
+     }
+ 
 @@ -145,6 +_,13 @@
              } else {
                  RecipeHolder<CraftingRecipe> pickedRecipe = recipe.get();
@@ -80,3 +98,12 @@
                  if (oldSize == remaining.getCount()) {
                      break;
                  }
+@@ -201,7 +_,7 @@
+         if (!remaining.isEmpty()) {
+             Vec3 centerPos = Vec3.atCenterOf(pos);
+             Vec3 itemSpawnOffset = centerPos.relative(direction, 0.7);
+-            DropItemDispenseBehavior.spawnItem(level, remaining, 6, direction, itemSpawnOffset);
++            DefaultDispenseItemBehavior.spawnItem(level, remaining, 6, direction, itemSpawnOffset);
+ 
+             for (ServerPlayer player : level.getEntitiesOfClass(ServerPlayer.class, AABB.ofSize(centerPos, 17.0, 17.0, 17.0))) {
+                 CriteriaTriggers.CRAFTER_RECIPE_CRAFTED.trigger(player, recipe.id(), blockEntity.getItems());

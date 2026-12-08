@@ -1,9 +1,10 @@
 --- a/net/minecraft/world/entity/projectile/Projectile.java
 +++ b/net/minecraft/world/entity/projectile/Projectile.java
-@@ -49,12 +_,16 @@
+@@ -49,16 +_,20 @@
      private static final String TAG_LEFT_OWNER = "LeftOwner";
      private static final String TAG_HAS_BEEN_SHOT = "HasBeenShot";
      private static final String TAG_CAN_BREAK = "can_break";
+-    private static final double TRAJECTORY_RISE_COEFFICIENT = 4.0;
 -    public @Nullable EntityReference<Entity> owner;
 +    @Nullable
 +    public EntityReference<Entity> owner;
@@ -18,7 +19,11 @@
  
      protected Projectile(EntityType<? extends Projectile> type, Level level) {
          super(type, level);
-@@ -113,6 +_,9 @@
++        super(type, level);
+     }
+ 
+     @Override
+@@ -114,6 +_,9 @@
      @Override
      protected void readAdditionalSaveData(ValueInput input) {
          this.setOwner(EntityReference.read(input, "Owner"));
@@ -28,74 +33,23 @@
          this.leftOwner = input.getBooleanOr("LeftOwner", false);
          this.hasBeenShot = input.getBooleanOr("HasBeenShot", false);
          this.canBreak = input.read("can_break", AdventureModePredicate.CODEC).orElse(null);
-@@ -186,7 +_,14 @@
+@@ -184,7 +_,14 @@
          float zd = Mth.cos(yRot * (float) (Math.PI / 180.0)) * Mth.cos(xRot * (float) (Math.PI / 180.0));
          this.shoot(xd, yd, zd, pow, uncertainty);
          Vec3 sourceMovement = source.getKnownMovement();
+-        this.addDeltaMovement(sourceMovement.x, source.onGround() ? 0.0 : sourceMovement.y, sourceMovement.z);
 +        // Paper start - allow disabling relative velocity
 +        if (!sourceMovement.isFinite()) {
 +            sourceMovement = Vec3.ZERO;
 +        }
 +        if (!source.level().paperConfig().misc.disableRelativeProjectileVelocity) {
-         this.setDeltaMovement(this.getDeltaMovement().add(sourceMovement.x, source.onGround() ? 0.0 : sourceMovement.y, sourceMovement.z));
++        this.setDeltaMovement(this.getDeltaMovement().add(sourceMovement.x, source.onGround() ? 0.0 : sourceMovement.y, sourceMovement.z));
 +        }
 +        // Paper end - allow disabling relative velocity
      }
  
      @Override
-@@ -206,19 +_,43 @@
-     public boolean canBreakBlockInAdventureMode(ServerLevel level, BlockInWorld blockInWorld) {
-         Entity owner = this.getOwner();
-         GameType worldGameMode = level.getServer().getDefaultGameType();
--        return (owner != null || worldGameMode == GameType.ADVENTURE) && !(owner instanceof Player player && player.gameMode() != GameType.ADVENTURE)
--            ? this.canBreak != null && this.canBreak.test(blockInWorld)
--            : true;
-+        return owner == null && worldGameMode != GameType.ADVENTURE
-+                || owner instanceof Player player && player.gameMode() != GameType.ADVENTURE
-+                || this.canBreak != null && this.canBreak.test(blockInWorld);
-     }
- 
-     public static <T extends Projectile> T spawnProjectileFromRotation(
--        Projectile.ProjectileFactory<T> creator, ServerLevel serverLevel, ItemStack itemStack, LivingEntity source, float yOffset, float pow, float uncertainty
-+            final Projectile.ProjectileFactory<T> creator,
-+            final ServerLevel serverLevel,
-+            final ItemStack itemStack,
-+            final LivingEntity source,
-+            final float yOffset,
-+            final float pow,
-+            final float uncertainty
-     ) {
-         return spawnProjectile(
--            creator.create(serverLevel, source, itemStack),
--            serverLevel,
--            itemStack,
--            projectile -> projectile.shootFromRotation(source, source.getXRot(), source.getYRot(), yOffset, pow, uncertainty)
-+                creator.create(serverLevel, source, itemStack),
-+                serverLevel,
-+                itemStack,
-+                projectile -> projectile.shootFromRotation(source, source.getXRot(), source.getYRot(), yOffset, pow, uncertainty)
-+        );
-+    }
-+
-+    public static <T extends Projectile> Delayed<T> spawnProjectileFromRotationDelayed(
-+            final Projectile.ProjectileFactory<T> creator,
-+            final ServerLevel serverLevel,
-+            final ItemStack itemStack,
-+            final LivingEntity source,
-+            final float yOffset,
-+            final float pow,
-+            final float uncertainty
-+    ) {
-+        return spawnProjectileDelayed(
-+                // Paper end - PlayerLaunchProjectileEvent
-+                creator.create(serverLevel, source, itemStack),
-+                serverLevel,
-+                itemStack,
-+                projectile -> projectile.shootFromRotation(source, source.getXRot(), source.getYRot(), yOffset, pow, uncertainty)
-         );
-     }
- 
-@@ -239,22 +_,92 @@
+@@ -261,22 +_,92 @@
      }
  
      public static <T extends Projectile> T spawnProjectileUsingShoot(
@@ -193,7 +147,7 @@
      public void applyOnProjectileSpawned(ServerLevel serverLevel, ItemStack pickupItemStack) {
          EnchantmentHelper.onProjectileSpawned(serverLevel, pickupItemStack, this, item -> {});
          if (this instanceof AbstractArrow arrow) {
-@@ -265,6 +_,17 @@
+@@ -287,6 +_,17 @@
          }
      }
  
@@ -211,7 +165,7 @@
      protected ProjectileDeflection hitTargetOrDeflectSelf(HitResult hitResult) {
          if (hitResult instanceof EntityHitResult entityHitResult) {
              Entity entity = entityHitResult.getEntity();
-@@ -345,6 +_,11 @@
+@@ -367,6 +_,11 @@
      }
  
      protected void onHitBlock(BlockHitResult hitResult) {
@@ -223,7 +177,7 @@
          BlockState state = this.level().getBlockState(hitResult.getBlockPos());
          state.onProjectileHit(this.level(), state, hitResult, this);
      }
-@@ -353,12 +_,27 @@
+@@ -375,13 +_,28 @@
          hitProjectile.deflect(ProjectileDeflection.AIM_DEFLECT, this.getOwner(), this.owner, true, 1.0);
      }
  
@@ -239,6 +193,7 @@
          }
  
          Entity owner = this.getOwner();
+-        return owner == null || this.leftOwner || !owner.isPartOfSameEntityGraph(entity);
 +        // Paper start - Cancel hit for vanished entities
 +        if (owner instanceof net.minecraft.server.level.ServerPlayer) {
 +            org.bukkit.entity.Entity collided = entity.getBukkitEntity();
@@ -248,10 +203,11 @@
 +            }
 +        }
 +        // Paper end - Cancel hit for vanished entities
-         return owner == null || this.leftOwner || !owner.isPassengerOfSameVehicle(entity);
++        return owner == null || this.leftOwner || !owner.isPassengerOfSameVehicle(entity);
      }
  
-@@ -370,13 +_,7 @@
+     protected void updateRotation() {
+@@ -392,13 +_,7 @@
      }
  
      protected static float lerpRotation(float rotO, float rot) {
@@ -266,7 +222,7 @@
  
          return Mth.lerp(0.2F, rotO, rot);
      }
-@@ -399,7 +_,7 @@
+@@ -421,7 +_,7 @@
      @Override
      public boolean mayInteract(ServerLevel level, BlockPos pos) {
          Entity owner = this.getOwner();

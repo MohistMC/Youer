@@ -1,46 +1,46 @@
 --- a/net/minecraft/world/entity/projectile/hurtingprojectile/AbstractHurtingProjectile.java
 +++ b/net/minecraft/world/entity/projectile/hurtingprojectile/AbstractHurtingProjectile.java
-@@ -18,10 +_,16 @@
+@@ -16,6 +_,11 @@
+ import net.minecraft.world.level.storage.ValueOutput;
+ import net.minecraft.world.phys.HitResult;
  import net.minecraft.world.phys.Vec3;
- import org.jspecify.annotations.Nullable;
- 
 +// CraftBukkit start
 +import org.bukkit.event.entity.EntityRemoveEvent;
 +// CraftBukkit end
-+
- public abstract class AbstractHurtingProjectile extends Projectile {
-     public static final double INITAL_ACCELERATION_POWER = 0.1;
-     public static final double DEFLECTION_SCALE = 0.5;
-     public double accelerationPower = 0.1;
 +    public float bukkitYield = 1; // CraftBukkit
 +    public boolean isIncendiary = true; // CraftBukkit
+ import org.jspecify.annotations.Nullable;
  
-     protected AbstractHurtingProjectile(EntityType<? extends AbstractHurtingProjectile> type, Level level) {
-         super(type, level);
-@@ -71,7 +_,8 @@
-         if (this.level().isClientSide() || (owner == null || !owner.isRemoved()) && this.level().hasChunkAt(this.blockPosition())) {
-             HitResult hitResult = ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity, this.getClipType());
-             Vec3 newPosition;
--            if (hitResult.getType() != HitResult.Type.MISS) {
-+            boolean impacted = hitResult.getType() != HitResult.Type.MISS && !net.neoforged.neoforge.event.EventHooks.onProjectileImpact(this, hitResult);
-+            if (impacted) {
-                 newPosition = hitResult.getLocation();
-             } else {
-                 newPosition = this.position().add(this.getDeltaMovement());
-@@ -85,13 +_,13 @@
-                 this.igniteForSeconds(1.0F);
-             }
+ public abstract class AbstractHurtingProjectile extends Projectile {
+@@ -81,7 +_,8 @@
  
--            if (hitResult.getType() != HitResult.Type.MISS && this.isAlive()) {
--                this.hitTargetOrDeflectSelf(hitResult);
-+            if (hitResult.getType() != HitResult.Type.MISS && this.isAlive() && impacted) {
-+                this.preHitTargetOrDeflectSelf(hitResult); // CraftBukkit - projectile hit event
-             }
- 
-             this.createParticleTrail();
+         HitResult hitResult = ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity, this.getClipType());
+         Vec3 newPosition;
+-        if (hitResult.getType() != HitResult.Type.MISS) {
++        boolean impacted = hitResult.getType() != HitResult.Type.MISS && !net.neoforged.neoforge.event.EventHooks.onProjectileImpact(this, hitResult);
++        if (impacted) {
+             newPosition = hitResult.getLocation();
          } else {
--            this.discard();
+             newPosition = this.position().add(this.getDeltaMovement());
+@@ -93,9 +_,11 @@
+         super.tick();
+         if (this.shouldBurn()) {
+             this.igniteForSeconds(1.0F);
++                this.preHitTargetOrDeflectSelf(hitResult); // CraftBukkit - projectile hit event
 +            this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
          }
+ 
+-        if (hitResult.getType() != HitResult.Type.MISS && this.isAlive()) {
++        if (hitResult.getType() != HitResult.Type.MISS && this.isAlive() && impacted) {
+             this.hitTargetOrDeflectSelf(hitResult);
+         }
+ 
+@@ -180,7 +_,7 @@
+         return 1.0F;
      }
  
+-    public void assignDirectionalMovement(Vec3 direction, double speed) {
++    private void assignDirectionalMovement(Vec3 direction, double speed) {
+         this.setDeltaMovement(direction.normalize().scale(speed));
+         this.needsSync = true;
+     }

@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/item/FlintAndSteelItem.java
 +++ b/net/minecraft/world/item/FlintAndSteelItem.java
-@@ -28,9 +_,16 @@
+@@ -28,15 +_,22 @@
          Level level = context.getLevel();
          BlockPos pos = context.getClickedPos();
          BlockState state = level.getBlockState(pos);
@@ -15,31 +15,41 @@
 +                    return InteractionResult.PASS;
 +                }
 +                // CraftBukkit end
-                 level.playSound(player, relativePos, SoundEvents.FLINTANDSTEEL_USE, SoundSource.BLOCKS, 1.0F, level.getRandom().nextFloat() * 0.4F + 0.8F);
++                level.playSound(player, relativePos, SoundEvents.FLINTANDSTEEL_USE, SoundSource.BLOCKS, 1.0F, level.getRandom().nextFloat() * 0.4F + 0.8F);
                  BlockState fireState = BaseFireBlock.getState(level, relativePos);
                  level.setBlock(relativePos, fireState, 11);
-@@ -46,8 +_,14 @@
+                 level.gameEvent(player, GameEvent.BLOCK_PLACE, pos);
+                 ItemStack itemStack = context.getItemInHand();
+                 if (player instanceof ServerPlayer serverPlayer) {
+-                    playSound(level, relativePos, player.getSoundSource());
+                     CriteriaTriggers.PLACED_BLOCK.trigger(serverPlayer, relativePos, itemStack);
+                     itemStack.hurtAndBreak(1, player, context.getHand().asEquipmentSlot());
+                 }
+@@ -46,11 +_,14 @@
                  return InteractionResult.FAIL;
              }
          } else {
+-            if (!level.isClientSide()) {
+-                playSound(level, pos, player != null ? player.getSoundSource() : SoundSource.BLOCKS);
 +            // CraftBukkit start - Store the clicked block
 +            if (org.bukkit.craftbukkit.event.CraftEventFactory.callBlockIgniteEvent(level, pos, org.bukkit.event.block.BlockIgniteEvent.IgniteCause.FLINT_AND_STEEL, player).isCancelled()) {
 +                context.getItemInHand().hurtAndBreak(1, player, context.getHand().asEquipmentSlot());
 +                return InteractionResult.PASS;
-+            }
-+            // CraftBukkit end
-             level.playSound(player, pos, SoundEvents.FLINTANDSTEEL_USE, SoundSource.BLOCKS, 1.0F, level.getRandom().nextFloat() * 0.4F + 0.8F);
+             }
+-
 -            level.setBlock(pos, state.setValue(BlockStateProperties.LIT, true), 11);
++            // CraftBukkit end
++            level.playSound(player, pos, SoundEvents.FLINTANDSTEEL_USE, SoundSource.BLOCKS, 1.0F, level.getRandom().nextFloat() * 0.4F + 0.8F);
 +            level.setBlock(pos, blockstate2, 11);
              level.gameEvent(player, GameEvent.BLOCK_CHANGE, pos);
              if (player != null) {
                  context.getItemInHand().hurtAndBreak(1, player, context.getHand().asEquipmentSlot());
-@@ -55,5 +_,10 @@
- 
-             return InteractionResult.SUCCESS;
+@@ -60,7 +_,8 @@
          }
-+    }
-+
+     }
+ 
+-    public static void playSound(Level level, BlockPos pos, SoundSource source) {
+-        level.playSound(null, pos, SoundEvents.FLINTANDSTEEL_USE, source, 1.0F, level.getRandom().nextFloat() * 0.4F + 0.8F);
 +    @Override
 +    public boolean canPerformAction(ItemInstance stack, net.neoforged.neoforge.common.ItemAbility itemAbility) {
 +        return net.neoforged.neoforge.common.ItemAbilities.DEFAULT_FLINT_ACTIONS.contains(itemAbility);

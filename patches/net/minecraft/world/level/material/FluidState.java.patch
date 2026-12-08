@@ -1,78 +1,6 @@
 --- a/net/minecraft/world/level/material/FluidState.java
 +++ b/net/minecraft/world/level/material/FluidState.java
-@@ -23,36 +_,65 @@
- 
- import net.neoforged.neoforge.common.extensions.IFluidStateExtension;
- 
--public final class FluidState extends StateHolder<Fluid, FluidState> implements TypedInstance<Fluid>, IFluidStateExtension {
-+public final class FluidState extends StateHolder<Fluid, FluidState> implements TypedInstance<Fluid>, IFluidStateExtension, ca.spottedleaf.moonrise.patches.fluid.FluidFluidState { // Paper - fluid method optimisations
-     public static final Codec<FluidState> CODEC = codec(BuiltInRegistries.FLUID.byNameCodec(), Fluid::defaultFluidState, Fluid::getStateDefinition).stable();
-     public static final int AMOUNT_MAX = 9;
-     public static final int AMOUNT_FULL = 8;
-+    protected final boolean isEmpty; // Paper - Perf: moved from isEmpty()
-+
-+    // Paper start - fluid method optimisations
-+    private int amount;
-+    //private boolean isEmpty;
-+    private boolean isSource;
-+    private float ownHeight;
-+    private boolean isRandomlyTicking;
-+    private BlockState legacyBlock;
-+
-+    @Override
-+    public final void moonrise$initCaches() {
-+        this.amount = this.getType().getAmount((FluidState)(Object)this);
-+        //this.isEmpty = this.getType().isEmpty();
-+        this.isSource = this.getType().isSource((FluidState)(Object)this);
-+        this.ownHeight = this.getType().getOwnHeight((FluidState)(Object)this);
-+        this.isRandomlyTicking = this.getType().isRandomlyTicking();
-+    }
-+    // Paper end - fluid method optimisations
-+
-+    // Paper start - optimise TypedInstance
-+    private final Fluid fluidOwner;
-+    private final Holder.Reference<Fluid> reference;
-+    // Paper end - optimise TypedInstance
- 
-     public FluidState(Fluid owner, Property<?>[] propertyKeys, Comparable<?>[] propertyValues) {
-         super(owner, propertyKeys, propertyValues);
-+        // Paper start - optimise TypedInstance
-+        this.fluidOwner = owner;
-+        this.reference = owner.builtInRegistryHolder();
-+        // Paper end - optimise TypedInstance
-+        this.isEmpty = owner.isEmpty(); // Paper - Perf: moved from isEmpty()
-     }
- 
-     public Fluid getType() {
--        return this.owner;
-+        return this.fluidOwner; // Paper - optimise TypedInstance
-     }
- 
-     public boolean isSource() {
--        return this.getType().isSource(this);
-+        return this.isSource; // Paper - fluid method optimisations
-     }
- 
-     public boolean isSourceOfType(Fluid fluidType) {
--        return this.owner == fluidType && this.owner.isSource(this);
-+        return this.isSource && this.owner == fluidType;  // Paper - fluid method optimisations
-     }
- 
-     public boolean isEmpty() {
--        return this.getType().isEmpty();
-+        return this.isEmpty; // Paper - Perf: moved into constructor
-     }
- 
-     public float getHeight(BlockGetter level, BlockPos pos) {
-         return this.getType().getHeight(this, level, pos);
-     }
- 
--    public float getHeightForCamera(BlockGetter level, BlockPos pos) {
-+    public float getHeightForCamera(final BlockGetter level, final BlockPos pos) {
-         if (this.isSource()) {
-             BlockPos posAbove = pos.above();
-             if (level.getBlockState(posAbove).isFaceSturdy(level, posAbove, Direction.DOWN)) {
-@@ -64,7 +_,7 @@
+@@ -73,7 +_,7 @@
      }
  
      public float getOwnHeight() {
@@ -81,7 +9,7 @@
      }
  
      public boolean isFull() {
-@@ -72,7 +_,7 @@
+@@ -81,7 +_,7 @@
      }
  
      public int getAmount() {
@@ -90,7 +18,7 @@
      }
  
      public boolean shouldRenderBackwardUpFace(BlockGetter level, BlockPos above) {
-@@ -98,7 +_,7 @@
+@@ -107,7 +_,7 @@
      }
  
      public boolean isRandomlyTicking() {
@@ -99,7 +27,7 @@
      }
  
      public void randomTick(ServerLevel level, BlockPos pos, RandomSource random) {
-@@ -110,7 +_,12 @@
+@@ -119,7 +_,12 @@
      }
  
      public BlockState createLegacyBlock() {
@@ -113,13 +41,12 @@
      }
  
      public @Nullable ParticleOptions getDripParticle() {
-@@ -119,9 +_,43 @@
+@@ -128,8 +_,43 @@
  
      @Override
      public Holder<Fluid> typeHolder() {
 -        return this.getType().builtInRegistryHolder();
 -    }
--
 +        return this.reference; // Paper - optimise TypedInstance
 +    }
 +
@@ -157,6 +84,6 @@
 +
 +    /// @deprecated Neo: use [#getExplosionResistance(BlockGetter, BlockPos, net.minecraft.world.level.Explosion)] instead
 +    @Deprecated
+ 
      public float getExplosionResistance() {
          return this.getType().getExplosionResistance();
-     }

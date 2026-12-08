@@ -1,5 +1,14 @@
 --- a/net/minecraft/world/entity/vehicle/boat/AbstractBoat.java
 +++ b/net/minecraft/world/entity/vehicle/boat/AbstractBoat.java
+@@ -72,7 +_,7 @@
+     private boolean inputDown;
+     private double waterLevel;
+     private float landFriction;
+-    public AbstractBoat.Status status;
++    private AbstractBoat.Status status;
+     private AbstractBoat.Status oldStatus;
+     private double lastYd;
+     private boolean isAboveBubbleColumn;
 @@ -83,6 +_,15 @@
      private Leashable.@Nullable LeashData leashData;
      private final Supplier<Item> dropItem;
@@ -56,10 +65,12 @@
              super.push(entity);
          }
      }
-@@ -250,6 +_,18 @@
+@@ -250,8 +_,20 @@
              this.deltaRotation = 0.0F;
          }
  
+-        this.applyEffectsFromBlocks();
+-        this.applyEffectsFromBlocks(List.of(new Entity.Movement(this.oldPosition(), this.position())), false);
 +        // CraftBukkit start
 +        org.bukkit.Location to = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(this.position(), this.level(), this.getYRot(), this.getXRot());
 +        org.bukkit.entity.Vehicle vehicle = (org.bukkit.entity.Vehicle) this.getBukkitEntity();
@@ -72,9 +83,20 @@
 +        }
 +        this.lastLocation = vehicle.getLocation();
 +        // CraftBukkit end
-         this.applyEffectsFromBlocks();
-         this.applyEffectsFromBlocks();
++        this.applyEffectsFromBlocks();
++        this.applyEffectsFromBlocks();
          this.tickBubbleColumn();
+ 
+         for (int i = 0; i <= 1; i++) {
+@@ -406,7 +_,7 @@
+         return Leashable.createQuadLeashOffsets(this, 0.0, 0.64, 0.382, 0.88);
+     }
+ 
+-    public AbstractBoat.Status getStatus() {
++    private AbstractBoat.Status getStatus() {
+         AbstractBoat.Status waterStatus = this.isUnderwater();
+         if (waterStatus != null) {
+             this.waterLevel = this.getBoundingBox().maxY;
 @@ -417,6 +_,7 @@
              float friction = this.getGroundFriction();
              if (friction > 0.0F) {
@@ -83,39 +105,49 @@
                  return AbstractBoat.Status.ON_LAND;
              } else {
                  return AbstractBoat.Status.IN_AIR;
-@@ -442,7 +_,7 @@
+@@ -441,12 +_,13 @@
+             for (int x = minX; x < maxX; x++) {
                  for (int z = minZ; z < maxZ; z++) {
                      pos.set(x, y, z);
++                for (int z = minZ; z < maxZ; z++) {
++                    pos.set(x, y, z);
                      FluidState fluidState = this.level().getFluidState(pos);
 -                    if (fluidState.is(FluidTags.WATER)) {
 +                    if (this.canBoatInFluid(fluidState)) {
                          blockHeight = Math.max(blockHeight, fluidState.getHeight(this.level(), pos));
                      }
  
-@@ -484,7 +_,7 @@
+-                    if (blockHeight >= 1.0F) {
+                         continue label39;
+                     }
+                 }
+@@ -484,7 +_,8 @@
                              BlockState blockState = this.level().getBlockState(blockPos);
                              if (!(blockState.getBlock() instanceof LilyPadBlock)
                                  && Shapes.joinIsNotEmpty(blockState.getCollisionShape(this.level(), blockPos).move(blockPos), boatShape, BooleanOp.AND)) {
 -                                friction += blockState.getBlock().getFriction();
++                                // Neo: use level-sensitive friction getter
 +                                friction += blockState.getFriction(this.level(), blockPos, this);
                                  count++;
                              }
                          }
-@@ -513,7 +_,7 @@
+@@ -513,7 +_,8 @@
                  for (int z = minZ; z < maxZ; z++) {
                      pos.set(x, y, z);
                      FluidState fluidState = this.level().getFluidState(pos);
 -                    if (fluidState.is(FluidTags.WATER)) {
-+                    if (this.canBoatInFluid(fluidState)) {
++                    // Neo: let the boat and fluid control whether boating is possible
++                    if (this.canBoatInFluid(fluidState.typeHolder())) {
                          float height = y + fluidState.getHeight(this.level(), pos);
                          this.waterLevel = Math.max(height, this.waterLevel);
                          inWater |= bb.minY < height;
-@@ -542,7 +_,7 @@
+@@ -542,7 +_,8 @@
                  for (int z = z0; z < z1; z++) {
                      pos.set(x, y, z);
                      FluidState fluidState = this.level().getFluidState(pos);
 -                    if (fluidState.is(FluidTags.WATER) && maxY < pos.getY() + fluidState.getHeight(this.level(), pos)) {
-+                    if (this.canBoatInFluid(fluidState) && maxY < pos.getY() + fluidState.getHeight(this.level(), pos)) {
++                    // Neo: let the boat and fluid control whether boating is possible
++                    if (this.canBoatInFluid(fluidState.typeHolder()) && maxY < pos.getY() + fluidState.getHeight(this.level(), pos)) {
                          if (!fluidState.isSource()) {
                              return AbstractBoat.Status.UNDER_FLOWING_WATER;
                          }
@@ -146,7 +178,7 @@
          return 1.0F;
      }
  
-@@ -749,12 +_,20 @@
+@@ -744,12 +_,20 @@
      }
  
      @Override
@@ -170,25 +202,24 @@
      }
  
      @Override
-@@ -763,7 +_,7 @@
-         if (!this.isPassenger()) {
-             if (onGround) {
-                 this.resetFallDistance();
--            } else if (!this.level().getFluidState(this.blockPosition().below()).is(FluidTags.WATER) && ya < 0.0) {
-+            } else if (!this.canBoatInFluid(this.level().getFluidState(this.blockPosition().below())) && ya < 0.0) {
-                 this.fallDistance -= (float)ya;
-             }
-         }
-@@ -787,7 +_,7 @@
+@@ -780,7 +_,8 @@
  
      @Override
      protected boolean canAddPassenger(Entity passenger) {
 -        return this.getPassengers().size() < this.getMaxPassengers() && !this.isEyeInFluid(FluidTags.WATER);
-+        return this.getPassengers().size() < this.getMaxPassengers() && !this.getFluidInteraction().isEyeInFluidMatching(this, (entity, type, _) -> entity.canBoatInFluid(type));
++        // Neo: let the boat and fluid control whether boating is possible
++        return this.getPassengers().size() < this.getMaxPassengers() && !this.isEyeInFluidMatching(this, (entity, type, _) -> entity.canBoatInFluid(type));
      }
  
      protected int getMaxPassengers() {
-@@ -818,7 +_,13 @@
+@@ -805,13 +_,19 @@
+     }
+ 
+     @Override
+-    public final Item getDropItem() {
++    protected final Item getDropItem() {
+         return this.dropItem.get();
+     }
  
      @Override
      public final ItemStack getPickResult() {

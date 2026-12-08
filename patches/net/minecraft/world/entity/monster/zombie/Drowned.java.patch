@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/monster/zombie/Drowned.java
 +++ b/net/minecraft/world/entity/monster/zombie/Drowned.java
-@@ -80,6 +_,74 @@
+@@ -81,6 +_,74 @@
          this.setPathfindingMalus(PathType.WATER, 0.0F);
      }
  
@@ -75,7 +75,7 @@
      public static AttributeSupplier.Builder createAttributes() {
          return Zombie.createAttributes().add(Attributes.STEP_HEIGHT, 1.0);
      }
-@@ -96,10 +_,23 @@
+@@ -97,10 +_,23 @@
          this.goalSelector.addGoal(2, new Drowned.DrownedAttackGoal(this, 1.0, false));
          this.goalSelector.addGoal(5, new Drowned.DrownedGoToBeachGoal(this, 1.0));
          this.goalSelector.addGoal(6, new Drowned.DrownedSwimUpGoal(this, 1.0, this.level().getSeaLevel()));
@@ -100,7 +100,7 @@
          this.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, IronGolem.class, true));
          this.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, Axolotl.class, true, false));
          this.targetSelector.addGoal(5, new NearestAttackableTargetGoal<>(this, Turtle.class, 10, true, false, Turtle.BABY_ON_LAND_SELECTOR));
-@@ -136,8 +_,9 @@
+@@ -137,8 +_,9 @@
          return groupData;
      }
  
@@ -111,7 +111,37 @@
      ) {
          if (!level.getFluidState(pos.below()).is(FluidTags.WATER) && !EntitySpawnReason.isSpawner(spawnReason)) {
              return false;
-@@ -451,13 +_,13 @@
+@@ -167,17 +_,17 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return this.isInWater() ? SoundEvents.DROWNED_AMBIENT_WATER : SoundEvents.DROWNED_AMBIENT;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return this.isInWater() ? SoundEvents.DROWNED_HURT_WATER : SoundEvents.DROWNED_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return this.isInWater() ? SoundEvents.DROWNED_DEATH_WATER : SoundEvents.DROWNED_DEATH;
+     }
+ 
+@@ -192,7 +_,7 @@
+     }
+ 
+     @Override
+-    public SoundEvent getSwimSound() {
++    protected SoundEvent getSwimSound() {
+         return SoundEvents.DROWNED_SWIM;
+     }
+ 
+@@ -469,13 +_,13 @@
          }
      }
  
@@ -127,7 +157,11 @@
              LivingEntity target = this.mob.getTarget();
              if (this.mob.wantsToSwim() && this.mob.isInWater()) {
                  if (target != null && target.getY() > this.mob.getY() || this.mob.isSearchingForLand()) {
-@@ -477,7 +_,7 @@
+@@ -491,24 +_,24 @@
+                 double yd = this.wantedY - this.mob.getY();
+                 double zd = this.wantedZ - this.mob.getZ();
+                 double dd = Math.sqrt(xd * xd + yd * yd + zd * zd);
+-                yd /= dd;
                  float yRotD = (float)(Mth.atan2(zd, xd) * 180.0F / (float)Math.PI) - 90.0F;
                  this.mob.setYRot(this.rotlerp(this.mob.getYRot(), yRotD, 90.0F));
                  this.mob.yBodyRot = this.mob.getYRot();
@@ -135,9 +169,12 @@
 +                float targetSpeed = (float)(this.getSpeedModifier() * this.mob.getAttributeValue(Attributes.MOVEMENT_SPEED)); // Purpur - Ridables
                  float newSpeed = Mth.lerp(0.125F, this.mob.getSpeed(), targetSpeed);
                  this.mob.setSpeed(newSpeed);
-                 this.mob.setDeltaMovement(this.mob.getDeltaMovement().add(newSpeed * xd * 0.005, newSpeed * yd * 0.1, newSpeed * zd * 0.005));
-@@ -486,7 +_,7 @@
-                     this.mob.setDeltaMovement(this.mob.getDeltaMovement().add(0.0, -0.008, 0.0));
++                this.mob.setDeltaMovement(this.mob.getDeltaMovement().add(newSpeed * xd * 0.005, newSpeed * yd * 0.1, newSpeed * zd * 0.005));
+                 this.mob.addDeltaMovement(newSpeed * xd * 0.005, newSpeed * yd * 0.1, newSpeed * zd * 0.005);
+             } else {
+                 if (!this.mob.onGround()) {
+                     this.mob.addDeltaMovement(0.0, -0.008, 0.0);
++                    this.mob.setDeltaMovement(this.mob.getDeltaMovement().add(0.0, -0.008, 0.0));
                  }
  
 -                super.tick();
@@ -145,3 +182,7 @@
              }
          }
      }
+-
+     private static class DrownedSwimUpGoal extends Goal {
+         private final Drowned drowned;
+         private final double speedModifier;

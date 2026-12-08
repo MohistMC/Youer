@@ -1,27 +1,26 @@
 --- a/net/minecraft/commands/CommandSourceStack.java
 +++ b/net/minecraft/commands/CommandSourceStack.java
-@@ -35,6 +_,7 @@
+@@ -22,6 +_,7 @@
  import net.minecraft.server.MinecraftServer;
  import net.minecraft.server.level.ServerLevel;
  import net.minecraft.server.level.ServerPlayer;
 +import net.minecraft.server.permissions.Permission;
  import net.minecraft.server.permissions.PermissionSet;
- import net.minecraft.sounds.SoundEvent;
+ import net.minecraft.server.permissions.PermissionSetSupplier;
  import net.minecraft.util.Mth;
-@@ -50,7 +_,7 @@
+@@ -37,7 +_,7 @@
  
  import net.neoforged.neoforge.common.extensions.ICommandSourceStackExtension;
  
--public class CommandSourceStack implements SharedSuggestionProvider, ExecutionCommandSource<CommandSourceStack>, ICommandSourceStackExtension {
+-public class CommandSourceStack implements ExecutionCommandSource<CommandSourceStack>, PermissionSetSupplier, ICommandSourceStackExtension {
 +public class CommandSourceStack implements SharedSuggestionProvider, ExecutionCommandSource<CommandSourceStack>, ICommandSourceStackExtension, io.papermc.paper.command.brigadier.PaperCommandSourceStack { // Paper - Brigadier API
      public static final SimpleCommandExceptionType ERROR_NOT_PLAYER = new SimpleCommandExceptionType(Component.translatable("permissions.requires.player"));
      public static final SimpleCommandExceptionType ERROR_NOT_ENTITY = new SimpleCommandExceptionType(Component.translatable("permissions.requires.entity"));
      public final CommandSource source;
-@@ -66,8 +_,9 @@
-     private final Vec2 rotation;
+@@ -54,7 +_,9 @@
      private final CommandSigningContext signingContext;
      private final TaskChainer chatMessageChainer;
--
+ 
 -    public CommandSourceStack(
 +    public boolean bypassSelectorPermissions = false; // Paper - add bypass for selector permissions
 +    
@@ -29,7 +28,7 @@
          CommandSource source, Vec3 position, Vec2 rotation, ServerLevel level, PermissionSet permissions, MinecraftServer server, Entity entity
      ) {
          this(source, position, rotation, level, permissions, CommandSourceStack.NamesProvider.FOR_ENTITY, server, entity);
-@@ -196,6 +_,29 @@
+@@ -183,6 +_,29 @@
              );
      }
  
@@ -59,7 +58,7 @@
      public CommandSourceStack withRotation(Vec2 rotation) {
          return this.rotation.equals(rotation)
              ? this
-@@ -377,6 +_,45 @@
+@@ -364,6 +_,45 @@
          return this.permissions;
      }
  
@@ -105,51 +104,26 @@
      public Vec3 getPosition() {
          return this.worldPosition;
      }
-@@ -460,6 +_,30 @@
-         }
-     }
+@@ -474,23 +_,28 @@
  
-+    // Purpur start - Purpur config files
-+    public void sendSuccess(@Nullable String message) {
-+        sendSuccess(message, false);
-+    }
-+
-+    public void sendSuccess(@Nullable String message, boolean broadcastToOps) {
-+        if (message == null) {
-+            return;
-+        }
-+        sendSuccess(net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(message), broadcastToOps);
-+    }
-+
-+    public void sendSuccess(net.kyori.adventure.text.@Nullable Component message) {
-+        sendSuccess(message, false);
-+    }
-+
-+    public void sendSuccess(net.kyori.adventure.text.@Nullable Component message, boolean broadcastToOps) {
-+        if (message == null) {
-+            return;
-+        }
-+        sendSuccess(() -> io.papermc.paper.adventure.PaperAdventure.asVanilla(message), broadcastToOps);
-+    }
-+    // Purpur end - Purpur config files
-+
-     public void sendSuccess(Supplier<Component> messageSupplier, boolean broadcast) {
-         boolean shouldSendSystemMessage = this.source.acceptsSuccess() && !this.silent;
-         boolean shouldBroadcast = broadcast && this.source.shouldInformAdmins() && !this.silent;
-@@ -480,20 +_,25 @@
-         GameRules gameRules = this.level.getGameRules();
+     private static void broadcastToAdmins(MinecraftServer server, CommandSource source, Component displayName, Component message) {
+         Component broadcast = Component.translatable("chat.type.admin", displayName, message).withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
+-        GameRules gameRules = server.getGameRules();
++        GameRules gameRules = this.level.getGameRules();
          if (gameRules.get(GameRules.SEND_COMMAND_FEEDBACK)) {
-             for (ServerPlayer player : this.server.getPlayerList().getPlayers()) {
--                if (player.commandSource() != this.source && this.server.getPlayerList().isOp(player.nameAndId())) {
+-            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+-                if (player.commandSource() != source && server.getPlayerList().isOp(player.nameAndId())) {
++            for (ServerPlayer player : this.server.getPlayerList().getPlayers()) {
 +                if (player.commandSource() != this.source && player.getBukkitEntity().hasPermission("minecraft.admin.command_feedback")) { // CraftBukkit
                      player.sendSystemMessage(broadcast);
                  }
              }
          }
  
--        if (this.source != this.server && gameRules.get(GameRules.LOG_ADMIN_COMMANDS)) {
+-        if (source != server && gameRules.get(GameRules.LOG_ADMIN_COMMANDS)) {
+-            server.sendSystemMessage(broadcast);
 +        if (this.source != this.server && gameRules.get(GameRules.LOG_ADMIN_COMMANDS) && (!org.spigotmc.SpigotConfig.silentCommandBlocks || !(this.source instanceof net.minecraft.world.level.BaseCommandBlock.CloseableCommandBlockSource))) { // Spigot // Paper - Fix spigot config silentCommandBlocks filtering player commands
-             this.server.sendSystemMessage(broadcast);
++            this.server.sendSystemMessage(broadcast);
          }
      }
  
@@ -165,16 +139,7 @@
          }
      }
  
-@@ -504,7 +_,7 @@
- 
-     @Override
-     public Collection<String> getOnlinePlayerNames() {
--        return Lists.newArrayList(this.server.getPlayerNames());
-+        return this.entity instanceof ServerPlayer sourcePlayer && !sourcePlayer.getBukkitEntity().hasPermission("paper.bypass-visibility.tab-completion") ? this.getServer().getPlayerList().getPlayers().stream().filter(serverPlayer -> sourcePlayer.getBukkitEntity().canSee(serverPlayer.getBukkitEntity())).map(serverPlayer -> serverPlayer.getGameProfile().name()).toList() : Lists.newArrayList(this.server.getPlayerNames()); // Paper - Make CommandSourceStack respect hidden players
-     }
- 
-     @Override
-@@ -613,4 +_,16 @@
+@@ -562,4 +_,16 @@
              };
          }
      }

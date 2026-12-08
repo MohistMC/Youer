@@ -1,15 +1,23 @@
 --- a/net/minecraft/world/entity/animal/allay/Allay.java
 +++ b/net/minecraft/world/entity/animal/allay/Allay.java
-@@ -100,10 +_,24 @@
+@@ -93,8 +_,8 @@
+     private final VibrationSystem.User vibrationUser;
+     private final DynamicGameEventListener<Allay.JukeboxListener> dynamicJukeboxListener;
+     private final SimpleContainer inventory = new SimpleContainer(1);
+-    public @Nullable BlockPos jukeboxPos;
+-    public long duplicationCooldown = 0L;
++    private @Nullable BlockPos jukeboxPos;
++    private long duplicationCooldown = 0L;
+     private float holdingItemAnimationTicks;
+     private float holdingItemAnimationTicks0;
      private float dancingAnimationTicks;
-     private float spinningAnimationTicks;
-     private float spinningAnimationTicks0;
-+    public boolean forceDancing = false; // CraftBukkit
-+    private org.purpurmc.purpur.controller.FlyingMoveControllerWASD purpurController; // Purpur - Ridables
+@@ -103,7 +_,21 @@
  
      public Allay(EntityType<? extends Allay> type, Level level) {
          super(type, level);
 -        this.moveControl = new FlyingMoveControl<>(this, 20, true);
++    public boolean forceDancing = false; // CraftBukkit
++    private org.purpurmc.purpur.controller.FlyingMoveControllerWASD purpurController; // Purpur - Ridables
 +        // Purpur start - Ridables
 +        this.purpurController = new org.purpurmc.purpur.controller.FlyingMoveControllerWASD<>(this, 0.1F, 0.5F);
 +        this.moveControl = new FlyingMoveControl<>(this, 20, true) {
@@ -76,6 +84,33 @@
      @Override
      protected Brain<Allay> makeBrain(Brain.Packed packedBrain) {
          return BRAIN_PROVIDER.makeBrain(this, packedBrain);
+@@ -180,22 +_,22 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return this.hasItemInSlot(EquipmentSlot.MAINHAND) ? SoundEvents.ALLAY_AMBIENT_WITH_ITEM : SoundEvents.ALLAY_AMBIENT_WITHOUT_ITEM;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.ALLAY_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.ALLAY_DEATH;
+     }
+ 
+     @Override
+-    public float getSoundVolume() {
++    protected float getSoundVolume() {
+         return 0.4F;
+     }
+ 
 @@ -203,6 +_,7 @@
      protected void customServerAiStep(ServerLevel level) {
          ProfilerFiller profiler = Profiler.get();
@@ -84,14 +119,16 @@
          this.getBrain().tick(level, this);
          profiler.pop();
          profiler.push("allayActivityUpdate");
-@@ -215,6 +_,7 @@
+@@ -215,7 +_,8 @@
      public void aiStep() {
          super.aiStep();
          if (!this.level().isClientSide() && this.isAlive() && this.tickCount % 10 == 0) {
+-            this.healNaturally(1.0F);
 +            this.pushHealReason(org.bukkit.event.entity.EntityRegainHealthEvent.RegainReason.REGEN); // CraftBukkit
-             this.heal(1.0F);
++            this.heal(1.0F);
          }
  
+         if (this.isDancing() && this.shouldStopDancing() && this.tickCount % 20 == 0) {
 @@ -283,7 +_,12 @@
          ItemStack interactionItem = player.getItemInHand(hand);
          ItemStack itemInHand = this.getItemInHand(InteractionHand.MAIN_HAND);
@@ -126,7 +163,11 @@
          return this.jukeboxPos == null
              || !this.jukeboxPos.closerToCenterThan(this.position(), GameEvent.JUKEBOX_PLAY.value().notificationRadius())
              || !this.level().getBlockState(this.jukeboxPos).is(Blocks.JUKEBOX);
-@@ -412,11 +_,12 @@
+@@ -408,17 +_,18 @@
+     public boolean equipmentHasChanged(ItemStack previous, ItemStack current) {
+         return !this.allayConsidersItemEqual(previous, current);
+     }
+-
      @Override
      protected void dropEquipment(ServerLevel level) {
          super.dropEquipment(level);
@@ -141,7 +182,10 @@
 +            this.postDeathEventTasks.add(() -> this.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY)); // Paper
          }
      }
++
  
+     @Override
+     public boolean removeWhenFarAway(double distSqr) {
 @@ -438,7 +_,7 @@
          super.readAdditionalSaveData(input);
          this.readInventoryFromTag(input);
@@ -151,7 +195,15 @@
      }
  
      @Override
-@@ -464,8 +_,17 @@
+@@ -457,22 +_,31 @@
+         this.entityData.set(DATA_CAN_DUPLICATE, duplicationCooldown == 0L);
+     }
+ 
+-    public void duplicateAllay() {
++    private void duplicateAllay() {
+         Allay allay = EntityTypes.ALLAY.create(this.level(), EntitySpawnReason.BREEDING);
+         if (allay != null) {
+             allay.snapTo(this.position());
              allay.setPersistenceRequired();
              allay.resetDuplicationCooldown();
              this.resetDuplicationCooldown();
@@ -169,3 +221,11 @@
      }
  
      public void resetDuplicationCooldown() {
+         this.setDuplicationCooldown(6000L);
+     }
+ 
+-    public boolean canDuplicate() {
++    private boolean canDuplicate() {
+         return this.entityData.get(DATA_CAN_DUPLICATE);
+     }
+ 

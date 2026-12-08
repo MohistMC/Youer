@@ -1,16 +1,11 @@
 --- a/net/minecraft/world/entity/monster/zombie/ZombifiedPiglin.java
 +++ b/net/minecraft/world/entity/monster/zombie/ZombifiedPiglin.java
-@@ -61,18 +_,82 @@
-     private static final int ALERT_RANGE_Y = 10;
-     private static final UniformInt ALERT_INTERVAL = TimeUtil.rangeOfSeconds(4, 6);
-     private int ticksUntilNextAlert;
+@@ -72,7 +_,71 @@
+         this.goalSelector.addGoal(1, new SpearUseGoal<>(this, 1.0, 1.0, 10.0F, 2.0F));
+         this.goalSelector.addGoal(2, new ZombieAttackGoal(this, 1.0, false));
+         this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 1.0));
+-        this.targetSelector.addGoal(1, new HurtByTargetGoal(this).setAlertOthers());
 +    private HurtByTargetGoal hurtByTargetGoal; // Paper - fix PigZombieAngerEvent cancellation
- 
-     public ZombifiedPiglin(EntityType<? extends ZombifiedPiglin> type, Level level) {
-         super(type, level);
-         this.setPathfindingMalus(PathType.LAVA, 8.0F);
-     }
- 
 +    // Purpur start - Ridables
 +    @Override
 +    public boolean isRidable() {
@@ -74,17 +69,11 @@
 +    }
 +    // Purpur end - Check mobGriefing Overrides
 +
-     @Override
-     protected void addBehaviourGoals() {
-         this.goalSelector.addGoal(1, new SpearUseGoal<>(this, 1.0, 1.0, 10.0F, 2.0F));
-         this.goalSelector.addGoal(2, new ZombieAttackGoal(this, 1.0, false));
-         this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 1.0));
--        this.targetSelector.addGoal(1, new HurtByTargetGoal(this).setAlertOthers());
 +        this.targetSelector.addGoal(1, this.hurtByTargetGoal = (new HurtByTargetGoal(this)).setAlertOthers()); // Paper - fix PigZombieAngerEvent cancellation
          this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, 10, true, false, this::isAngryAt));
          this.targetSelector.addGoal(3, new ResetUniversalAngerTargetGoal<>(this, true));
      }
-@@ -112,6 +_,12 @@
+@@ -117,6 +_,12 @@
              this.maybeAlertOthers();
          }
  
@@ -97,7 +86,7 @@
          super.customServerAiStep(level);
      }
  
-@@ -145,7 +_,7 @@
+@@ -150,7 +_,7 @@
              .filter(other -> other != this)
              .filter(other -> other.getTarget() == null)
              .filter(other -> !other.isAlliedTo(this.getTarget()))
@@ -106,7 +95,7 @@
      }
  
      private void playAngerSound() {
-@@ -154,22 +_,48 @@
+@@ -159,25 +_,52 @@
  
      @Override
      public void setTarget(@Nullable LivingEntity target) {
@@ -158,7 +147,32 @@
          return level.getDifficulty() != Difficulty.PEACEFUL && !level.getBlockState(pos.below()).is(Blocks.NETHER_WART_BLOCK);
      }
  
-@@ -227,7 +_,7 @@
++
+     @Override
+     public boolean checkSpawnObstruction(LevelReader level) {
+         return level.isUnobstructed(this) && !level.containsAnyLiquid(this.getBoundingBox());
+@@ -211,17 +_,17 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return this.isAngry() ? SoundEvents.ZOMBIFIED_PIGLIN_ANGRY : SoundEvents.ZOMBIFIED_PIGLIN_AMBIENT;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.ZOMBIFIED_PIGLIN_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.ZOMBIFIED_PIGLIN_DEATH;
+     }
+ 
+@@ -232,7 +_,7 @@
  
      @Override
      protected void randomizeReinforcementsChance() {

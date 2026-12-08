@@ -1,14 +1,6 @@
 --- a/net/minecraft/world/level/block/IceBlock.java
 +++ b/net/minecraft/world/level/block/IceBlock.java
-@@ -14,7 +_,6 @@
- import net.minecraft.world.level.block.entity.BlockEntity;
- import net.minecraft.world.level.block.state.BlockBehaviour;
- import net.minecraft.world.level.block.state.BlockState;
--import net.minecraft.world.level.gameevent.GameEvent;
- import org.jspecify.annotations.Nullable;
- 
- public class IceBlock extends HalfTransparentBlock {
-@@ -27,12 +_,15 @@
+@@ -34,12 +_,15 @@
      }
  
      @Override
@@ -29,10 +21,11 @@
                  level.removeBlock(pos, false);
                  return;
              }
-@@ -52,12 +_,17 @@
+@@ -64,12 +_,17 @@
      }
  
      protected void melt(BlockState state, Level level, BlockPos pos) {
+-        level.gameEvent(GameEvent.BLOCK_DESTROY, pos, GameEvent.Context.of(state));
 -        if (level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos)) {
 +        // Paper start - call BlockFadeEvent
 +        final boolean waterEvaporates = (level.isTheEnd() && !org.purpurmc.purpur.PurpurConfig.allowWaterPlacementInTheEnd) || level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos); // Purpur - Add allow water in end
@@ -43,9 +36,10 @@
 +            // Paper end - call BlockFadeEvent
              level.removeBlock(pos, false);
          } else {
-             level.setBlockAndUpdate(pos, meltsInto());
-             level.neighborChanged(pos, meltsInto().getBlock(), null);
--            level.gameEvent(GameEvent.BLOCK_DESTROY, pos, GameEvent.Context.of(state));
+-            level.setBlockAndUpdate(pos, this.meltsInto());
+-            level.neighborChanged(pos, this.meltsInto().getBlock(), null);
++            level.setBlockAndUpdate(pos, meltsInto());
++            level.neighborChanged(pos, meltsInto().getBlock(), null);
          }
      }
  }

@@ -1,14 +1,11 @@
 --- a/net/minecraft/server/gui/MinecraftServerGui.java
 +++ b/net/minecraft/server/gui/MinecraftServerGui.java
-@@ -39,6 +_,11 @@
+@@ -39,6 +_,8 @@
      private Thread logAppenderThread;
-     private final Collection<Runnable> finalizers = Lists.newArrayList();
+     private final Collection<Runnable> finalizers = new ArrayList<>();
      private final AtomicBoolean isClosing = new AtomicBoolean();
-+    // Purpur start - GUI Improvements
-+    private final CommandHistory history = new CommandHistory();
-+    private String currentCommand = "";
-+    private int historyIndex = 0;
-+    // Purpur end - GUI Improvements
++    /// Neo: countdown latch used to block logging until the GUI is fully configured
++    private final java.util.concurrent.CountDownLatch startupLatch = new java.util.concurrent.CountDownLatch(1);
  
      public static MinecraftServerGui showFrameFor(DedicatedServer server) {
          try {
@@ -48,10 +45,12 @@
          JScrollPane scrollPane = new JScrollPane(chatArea, 22, 30);
          chatArea.setEditable(false);
          chatArea.setFont(MONOSPACED);
-@@ -113,10 +_,43 @@
+@@ -112,11 +_,44 @@
+         chatField.addActionListener(event -> {
              String text = chatField.getText().trim();
              if (!text.isEmpty()) {
-                 this.server.handleConsoleInput(text, this.server.createCommandSourceStack());
+-                this.server.handleConsoleInput(text);
++                this.server.handleConsoleInput(text, this.server.createCommandSourceStack());
 +                // Purpur start - GUI Improvements
 +                history.add(text);
 +                historyIndex = -1;
@@ -92,61 +91,23 @@
          chatArea.addFocusListener(new FocusAdapter() {
              @Override
              public void focusGained(FocusEvent arg0) {
-@@ -136,8 +_,10 @@
-         return panel;
-     }
+@@ -138,6 +_,7 @@
  
-+    private java.util.concurrent.CountDownLatch latch = new java.util.concurrent.CountDownLatch(1);
      public void start() {
          this.logAppenderThread.start();
-+        latch.countDown();
++        this.startupLatch.countDown();
      }
  
      public void close() {
-@@ -150,25 +_,41 @@
-         this.finalizers.forEach(Runnable::run);
+@@ -151,6 +_,11 @@
      }
  
--    public void print(JTextArea console, JScrollPane scrollPane, String line) {
-+    private static final java.util.regex.Pattern ANSI = java.util.regex.Pattern.compile("\\x1B\\[([0-9]{1,2}(;[0-9]{1,2})*)?[m|K]"); // CraftBukkit
-+    public void print(org.purpurmc.purpur.gui.JColorTextPane console, JScrollPane scrollPane, String line) {
+     public void print(JTextArea console, JScrollPane scrollPane, String line) {
 +        try {
-+            latch.await();
-+        } catch (InterruptedException e){} //Prevent logging until after constructor has ended.
++            // Neo: prevent logging until the GUI is fully configured
++            this.startupLatch.await();
++        } catch (InterruptedException ignored) {}
++
          if (!SwingUtilities.isEventDispatchThread()) {
              SwingUtilities.invokeLater(() -> this.print(console, scrollPane, line));
          } else {
--            Document document = console.getDocument();
-             JScrollBar scrollBar = scrollPane.getVerticalScrollBar();
-             boolean shouldScroll = false;
-             if (scrollPane.getViewport().getView() == console) {
-                 shouldScroll = scrollBar.getValue() + scrollBar.getSize().getHeight() + MONOSPACED.getSize() * 4 > scrollBar.getMaximum();
-             }
- 
--            try {
--                document.insertString(document.getLength(), line, null);
-+            /*try { // Purpur - GUI Improvements
-+                document.insertString(document.getLength(), ANSI.matcher(line).replaceAll(""), null); // CraftBukkit
-             } catch (BadLocationException var8) {
--            }
-+            }*/ // Purpur - GUI Improvements
-+            console.append(line); // Purpur - GUI Improvements
- 
-             if (shouldScroll) {
-                 scrollBar.setValue(Integer.MAX_VALUE);
-             }
-         }
-     }
-+
-+    // Purpur start - GUI Improvements
-+    public static class CommandHistory extends java.util.LinkedList<String> {
-+        @Override
-+        public boolean add(String command) {
-+            if (size() > 1000) {
-+                remove();
-+            }
-+            return super.offerFirst(command);
-+        }
-+    }
-+    // Purpur end - GUI Improvements
- }

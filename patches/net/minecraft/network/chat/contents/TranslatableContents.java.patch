@@ -1,5 +1,14 @@
 --- a/net/minecraft/network/chat/contents/TranslatableContents.java
 +++ b/net/minecraft/network/chat/contents/TranslatableContents.java
+@@ -29,7 +_,7 @@
+ 
+ public class TranslatableContents implements ComponentContents {
+     public static final Object[] NO_ARGS = new Object[0];
+-    public static final Codec<Object> PRIMITIVE_ARG_CODEC = ExtraCodecs.JAVA.validate(TranslatableContents::filterAllowedArguments);
++    private static final Codec<Object> PRIMITIVE_ARG_CODEC = ExtraCodecs.JAVA.validate(TranslatableContents::filterAllowedArguments);
+     private static final Codec<Object> ARG_CODEC = Codec.either(PRIMITIVE_ARG_CODEC, ComponentSerialization.CODEC)
+         .xmap(
+             e -> e.map(o -> o, component -> Objects.requireNonNullElse(component.tryCollapseToString(), component)),
 @@ -52,7 +_,7 @@
      private List<FormattedText> decomposedParts = ImmutableList.of();
      private static final Pattern FORMAT_PATTERN = Pattern.compile("%(?:(\\d+)\\$)?([A-Za-z%]|$)");
@@ -42,7 +51,7 @@
  
              try {
 @@ -165,6 +_,12 @@
-     public <T> Optional<T> visit(FormattedText.StyledContentConsumer<T> output, Style currentStyle) {
+     public <T> Optional<T> visitUnbounded(FormattedText.StyledContentConsumer<T> output, Style currentStyle) {
          this.decompose();
  
 +        if (!net.neoforged.neoforge.common.util.InsertingContents.pushTranslation(this)) {
@@ -52,9 +61,9 @@
 +
 +        try {
          for (FormattedText part : this.decomposedParts) {
-             Optional<T> result = part.visit(output, currentStyle);
+             Optional<T> result = part.visitUnbounded(output, currentStyle);
              if (result.isPresent()) {
-@@ -173,12 +_,31 @@
+@@ -173,6 +_,9 @@
          }
  
          return Optional.empty();
@@ -64,18 +73,9 @@
      }
  
      @Override
-     public <T> Optional<T> visit(FormattedText.ContentConsumer<T> output) {
-+        // Paper start - Count visited parts
-+        try {
-+            return this.visit(new TranslatableContentConsumer<>(output));
-+        } catch (IllegalArgumentException ignored) {
-+            return output.accept("...");
-+        }
-+    }
-+
-+    private <T> Optional<T> visit(TranslatableContentConsumer<T> output) {
-+        // Paper end - Count visited parts
+@@ -180,6 +_,12 @@
          this.decompose();
+         int decomposedPartsSize = this.decomposedParts.size();
  
 +        if (!net.neoforged.neoforge.common.util.InsertingContents.pushTranslation(this)) {
 +            // Reference cycle.
@@ -83,39 +83,16 @@
 +        }
 +
 +        try {
-         for (FormattedText part : this.decomposedParts) {
-             Optional<T> result = part.visit(output);
+         for (int i = 0; i < decomposedPartsSize; i++) {
+             Optional<T> result = this.decomposedParts.get(i).visitUnbounded(output);
              if (result.isPresent()) {
-@@ -187,7 +_,31 @@
+@@ -188,6 +_,9 @@
          }
  
          return Optional.empty();
--    }
 +        } finally {
 +            net.neoforged.neoforge.common.util.InsertingContents.popTranslation();
 +        }
-+    }
-+
-+    // Paper start - Count visited parts
-+    private static final class TranslatableContentConsumer<T> implements FormattedText.ContentConsumer<T> {
-+        private static final IllegalArgumentException NESTED_TOO_LONG = new IllegalArgumentException("Too long");
-+
-+        private final FormattedText.ContentConsumer<T> visitor;
-+        private int visited;
-+
-+        private TranslatableContentConsumer(final FormattedText.ContentConsumer<T> visitor) {
-+            this.visitor = visitor;
-+        }
-+
-+        @Override
-+        public Optional<T> accept(final String asString) {
-+            if (this.visited++ > 32) {
-+                throw NESTED_TOO_LONG;
-+            }
-+            return this.visitor.accept(asString);
-+        }
-+    }
-+    // Paper end - Count visited parts
+     }
  
      @Override
-     public MutableComponent resolve(ResolutionContext context, int recursionDepth) throws CommandSyntaxException {

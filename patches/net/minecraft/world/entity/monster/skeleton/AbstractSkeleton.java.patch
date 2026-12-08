@@ -65,53 +65,23 @@
                  int minAttackInterval = this.getHardAttackInterval();
                  if (this.level().getDifficulty() != Difficulty.HARD) {
                      minAttackInterval = this.getAttackInterval();
-@@ -158,17 +_,41 @@
+@@ -158,9 +_,14 @@
  
      @Override
      public void performRangedAttack(LivingEntity target, float power) {
 -        ItemStack bowItem = this.getItemInHand(ProjectileUtil.getWeaponHoldingHand(this, Items.BOW));
-+        net.minecraft.world.InteractionHand hand = ProjectileUtil.getWeaponHoldingHand(this, item -> item instanceof net.minecraft.world.item.BowItem); // Paper - call EntityShootBowEvent
-+        ItemStack bowItem = this.getItemInHand(hand); // Paper - call EntityShootBowEvent
++        // Neo: add support for modded bows
++        ItemStack bowItem = this.getItemInHand(ProjectileUtil.getWeaponHoldingHand(this, item -> item instanceof net.minecraft.world.item.BowItem));
          ItemStack projectile = this.getProjectile(bowItem);
          AbstractArrow arrow = this.getArrow(projectile, power, bowItem);
-+        if (bowItem.getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem weaponItem)
++        // Neo: allow modded weapons to provide custom projectile entities
++        if (bowItem.getItem() instanceof net.minecraft.world.item.ProjectileWeaponItem weaponItem) {
 +            arrow = weaponItem.customArrow(arrow, projectile, bowItem);
++        }
          double xd = target.getX() - this.getX();
          double yd = target.getY(0.3333333333333333) - arrow.getY();
          double zd = target.getZ() - this.getZ();
-         double distanceToTarget = Math.sqrt(xd * xd + zd * zd);
-         if (this.level() instanceof ServerLevel serverLevel) {
--            Projectile.spawnProjectileUsingShoot(
--                arrow, serverLevel, projectile, xd, yd + distanceToTarget * 0.2F, zd, 1.6F, this.rangedAttackUncertainty(serverLevel)
--            );
-+            // CraftBukkit start
-+            AbstractArrow spawnedArrow = arrow;
-+            boolean[] cancelled = {false};
-+            spawnedArrow.preSpawnHook = projectileEntity -> {
-+                org.bukkit.event.entity.EntityShootBowEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callEntityShootBowEvent(this, bowItem, spawnedArrow.getPickupItem(), spawnedArrow, hand, power, true);
-+                if (event.isCancelled()) {
-+                    event.getProjectile().remove();
-+                    cancelled[0] = true;
-+                    return false;
-+                }
-+
-+                return event.getProjectile() == spawnedArrow.getBukkitEntity();
-+            };
-+            try {
-+                Projectile.spawnProjectileUsingShoot(
-+                        arrow, serverLevel, projectile, xd, yd + distanceToTarget * 0.2F, zd, 1.6F, serverLevel.purpurConfig.skeletonBowAccuracyMap.getOrDefault(serverLevel.getDifficulty().getId(), this.rangedAttackUncertainty(serverLevel))  // Purpur - skeleton bow accuracy option
-+                );
-+            } finally {
-+                spawnedArrow.preSpawnHook = null;
-+            }
-+            if (cancelled[0]) {
-+                return;
-+            }
-+            // CraftBukkit end
-         }
- 
-         this.playSound(SoundEvents.SKELETON_SHOOT, 1.0F, 1.0F / (this.getRandom().nextFloat() * 0.4F + 0.8F));
-@@ -180,7 +_,8 @@
+@@ -187,7 +_,8 @@
  
      @Override
      public boolean canUseNonMeleeWeapon(ItemStack item) {
@@ -121,7 +91,7 @@
      }
  
      @Override
-@@ -194,6 +_,13 @@
+@@ -201,6 +_,13 @@
          this.reassessWeaponGoal();
      }
  
@@ -135,7 +105,7 @@
      @Override
      public void onEquipItem(EquipmentSlot slot, ItemStack oldStack, ItemStack stack) {
          super.onEquipItem(slot, oldStack, stack);
-@@ -201,6 +_,16 @@
+@@ -208,6 +_,16 @@
              this.reassessWeaponGoal();
          }
      }

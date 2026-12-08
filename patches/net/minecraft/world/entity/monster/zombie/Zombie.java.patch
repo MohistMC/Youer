@@ -1,19 +1,15 @@
 --- a/net/minecraft/world/entity/monster/zombie/Zombie.java
 +++ b/net/minecraft/world/entity/monster/zombie/Zombie.java
-@@ -68,12 +_,18 @@
- import net.minecraft.world.level.block.state.BlockState;
- import net.minecraft.world.level.storage.ValueInput;
- import net.minecraft.world.level.storage.ValueOutput;
-+import org.bukkit.event.entity.CreatureSpawnEvent;
-+import org.bukkit.event.entity.EntityCombustByEntityEvent;
-+import org.bukkit.event.entity.EntityTargetEvent;
-+import org.bukkit.event.entity.EntityTransformEvent;
- import org.jspecify.annotations.Nullable;
+@@ -72,8 +_,14 @@
  
  public class Zombie extends Monster {
      private static final Identifier SPEED_MODIFIER_BABY_ID = Identifier.withDefaultNamespace("baby");
 -    private static final AttributeModifier SPEED_MODIFIER_BABY = new AttributeModifier(
 -        SPEED_MODIFIER_BABY_ID, 0.5, AttributeModifier.Operation.ADD_MULTIPLIED_BASE
++import org.bukkit.event.entity.CreatureSpawnEvent;
++import org.bukkit.event.entity.EntityCombustByEntityEvent;
++import org.bukkit.event.entity.EntityTargetEvent;
++import org.bukkit.event.entity.EntityTransformEvent;
 +    // Paper start  - Make baby speed configurable
 +    private final AttributeModifier SPEED_MODIFIER_BABY = new AttributeModifier(
 +        SPEED_MODIFIER_BABY_ID, this.level().paperConfig().entities.behavior.babyZombieMovementModifier, AttributeModifier.Operation.ADD_MULTIPLIED_BASE
@@ -27,19 +23,32 @@
      private static final EntityDataAccessor<Integer> DATA_SPECIAL_TYPE_ID = SynchedEntityData.defineId(Zombie.class, EntityDataSerializers.INT);
 -    private static final EntityDataAccessor<Boolean> DATA_DROWNED_CONVERSION_ID = SynchedEntityData.defineId(Zombie.class, EntityDataSerializers.BOOLEAN);
 +    public static final EntityDataAccessor<Boolean> DATA_DROWNED_CONVERSION_ID = SynchedEntityData.defineId(Zombie.class, EntityDataSerializers.BOOLEAN);
-     public static final float ZOMBIE_LEADER_CHANCE = 0.05F;
-     public static final int REINFORCEMENT_ATTEMPTS = 50;
-     public static final int REINFORCEMENT_RANGE_MAX = 40;
-@@ -95,7 +_,7 @@
-     public static final Predicate<Difficulty> DOOR_BREAKING_PREDICATE = d -> d == Difficulty.HARD;
+     private static final EntityDataAccessor<Boolean> DATA_FROSTBITE_CONVERSION_ID = SynchedEntityData.defineId(Zombie.class, EntityDataSerializers.BOOLEAN);
+     public static final int DROWNING_AFFLICTION_TICKS = 600;
+     public static final int DROWNING_CONVERSION_TICKS = 300;
+@@ -96,17 +_,17 @@
+         .withEyeHeight(0.775F)
+         .withAttachments(EntityAttachments.builder().attach(EntityAttachment.VEHICLE, 0.0F, 0.1875F, 0.0F));
+     private static final float BREAK_DOOR_CHANCE = 0.1F;
+-    public static final Predicate<Difficulty> DOOR_BREAKING_PREDICATE = d -> d == Difficulty.HARD;
++    private static final Predicate<Difficulty> DOOR_BREAKING_PREDICATE = d -> d == Difficulty.HARD;
      private static final boolean DEFAULT_BABY = false;
      private static final boolean DEFAULT_CAN_BREAK_DOORS = false;
 -    private final BreakDoorGoal breakDoorGoal = new BreakDoorGoal(this, DOOR_BREAKING_PREDICATE);
 +    private final BreakDoorGoal breakDoorGoal; // Paper - move down
      private boolean canBreakDoors = false;
-     public final ConversionTracker<Zombie> drowningTracker = new ConversionTracker<>(
+-    public final ConversionTracker<Zombie> drowningTracker = new ConversionTracker<>(
++    private final ConversionTracker<Zombie> drowningTracker = new ConversionTracker<>(
          this,
-@@ -110,21 +_,86 @@
+         DATA_DROWNED_CONVERSION_ID,
+         this::convertsToWhenDrowning,
+         this::getConversionSound,
+-        () -> this.isEyeInFluid(FluidTags.WATER),
++        () -> this.isEyeInFluid(net.neoforged.neoforge.common.Tags.Fluids.CONVERTS_ZOMBIES_TO_DROWNED),
+         "InWaterTime",
+         600,
+         "DrownedConversionTime",
+@@ -128,21 +_,86 @@
          (converted, serverLevel) -> converted.handleAttributes(
              serverLevel.getCurrentDifficultyAt(converted.blockPosition()).getSpecialMultiplier(), EntitySpawnReason.CONVERSION
          )
@@ -129,7 +138,7 @@
          this.addBehaviourGoals();
      }
  
-@@ -135,7 +_,19 @@
+@@ -153,7 +_,19 @@
          this.goalSelector.addGoal(7, new WaterAvoidingRandomStrollGoal(this, 1.0));
          this.targetSelector.addGoal(1, new HurtByTargetGoal(this).setAlertOthers(ZombifiedPiglin.class));
          this.targetSelector.addGoal(2, new NearestAttackableTargetGoal<>(this, Player.class, true));
@@ -150,7 +159,7 @@
          this.targetSelector.addGoal(3, new NearestAttackableTargetGoal<>(this, IronGolem.class, true));
          this.targetSelector.addGoal(5, new NearestAttackableTargetGoal<>(this, Turtle.class, 10, true, false, Turtle.BABY_ON_LAND_SELECTOR));
      }
-@@ -188,12 +_,17 @@
+@@ -211,12 +_,17 @@
      }
  
      @Override
@@ -170,7 +179,7 @@
      }
  
      @Override
-@@ -229,13 +_,41 @@
+@@ -260,13 +_,41 @@
          }
      }
  
@@ -214,40 +223,24 @@
                  zombie.finalizeSpawn(
                      level, level.getCurrentDifficultyAt(zombie.blockPosition()), EntitySpawnReason.CONVERSION, new Zombie.ZombieGroupData(false, true)
                  );
-@@ -243,17 +_,25 @@
+@@ -274,6 +_,7 @@
                  zombie.setGossips(villager.getGossips().copy());
                  zombie.setTradeOffers(villager.getOffers().copy());
                  zombie.setVillagerXp(villager.getVillagerXp());
--                if (!this.isSilent()) {
--                    level.levelEvent(null, 1026, this.blockPosition(), 0);
-+                // CraftBukkit start
-+                if (!silent) {
-+                    level.levelEvent(null, net.minecraft.world.level.block.LevelEvent.SOUND_ZOMBIE_INFECTED, blockPosition, 0);
++                net.neoforged.neoforge.event.EventHooks.onLivingConvert(villager, zombie);
+                 if (!this.isSilent()) {
+                     level.levelEvent(null, 1026, this.blockPosition(), 0);
                  }
--            }
--        );
--        return zombieVillager != null;
-+            }, transformReason, creatureSpawnReason);
-+        return zombieVillager;
-+        // CraftBukkit end
+@@ -282,7 +_,7 @@
+         return zombieVillager != null;
      }
  
-+    public boolean shouldBurnInDay() { return this.isSunSensitive(); } // Purpur - for ABI compatibility - API for any mob to burn daylight
-     public boolean isSunSensitive() {
--        return true;
--    }
-+        return this.shouldBurnInDay; // Paper - Add more Zombie API
-+    }
-+
-+    // Paper start - Add more Zombie API
-+    public void setShouldBurnInDay(boolean shouldBurnInDay) {
-+        this.shouldBurnInDay = shouldBurnInDay;
-+    }
-+    // Paper end - Add more Zombie API
+-    public boolean isSunSensitive() {
++    protected boolean isSunSensitive() {
+         return true;
+     }
  
-     @Override
-     public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
-@@ -287,13 +_,13 @@
+@@ -318,13 +_,13 @@
                  if (SpawnPlacements.isSpawnPositionOk(type, level, spawnPos)
                      && SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.REINFORCEMENT, spawnPos, level.getRandom())) {
                      reinforcement.setPos(xt, yt, zt);
@@ -264,7 +257,7 @@
                          AttributeInstance attribute = this.getAttribute(Attributes.SPAWN_REINFORCEMENTS_CHANCE);
                          AttributeModifier modifier = attribute.getModifier(REINFORCEMENT_CALLER_CHARGE_ID);
                          double existingAmount = modifier != null ? modifier.amount() : 0.0;
-@@ -317,7 +_,14 @@
+@@ -348,7 +_,14 @@
          if (result) {
              float difficulty = level.getCurrentDifficultyAt(this.blockPosition()).getEffectiveDifficulty();
              if (this.getMainHandItem().isEmpty() && this.isOnFire() && this.random.nextFloat() < difficulty * 0.3F) {
@@ -280,7 +273,28 @@
              }
          }
  
-@@ -399,8 +_,9 @@
+@@ -356,17 +_,17 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return SoundEvents.ZOMBIE_AMBIENT;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.ZOMBIE_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.ZOMBIE_DEATH;
+     }
+ 
+@@ -450,8 +_,9 @@
      @Override
      public boolean killedEntity(ServerLevel level, LivingEntity entity, DamageSource source) {
          boolean perished = super.killedEntity(level, entity, source);
@@ -292,7 +306,7 @@
                  return perished;
              }
  
-@@ -435,7 +_,7 @@
+@@ -486,7 +_,7 @@
          groupData = super.finalizeSpawn(level, difficulty, spawnReason, groupData);
          float difficultyModifier = difficulty.getSpecialMultiplier();
          if (spawnReason != EntitySpawnReason.CONVERSION) {
@@ -301,7 +315,7 @@
          }
  
          if (groupData == null) {
-@@ -443,27 +_,27 @@
+@@ -494,27 +_,27 @@
          }
  
          if (groupData instanceof Zombie.ZombieGroupData zombieData) {
@@ -345,7 +359,7 @@
                      }
                  }
              }
-@@ -475,7 +_,7 @@
+@@ -526,7 +_,7 @@
              }
          }
  
@@ -354,7 +368,7 @@
              this.setItemSlot(EquipmentSlot.HEAD, new ItemStack(random.nextFloat() < 0.1F ? Blocks.JACK_O_LANTERN : Blocks.CARVED_PUMPKIN));
              this.setDropChance(EquipmentSlot.HEAD, 0.0F);
          }
-@@ -488,7 +_,7 @@
+@@ -539,7 +_,7 @@
      protected void onOffspringSpawnedFromEgg(Player spawner, Mob offspring) {
          if (this.level() instanceof ServerLevel serverLevel) {
              float difficultyModifier = serverLevel.getCurrentDifficultyAt(offspring.blockPosition()).getSpecialMultiplier();
@@ -363,7 +377,7 @@
          }
      }
  
-@@ -538,7 +_,7 @@
+@@ -589,7 +_,7 @@
      }
  
      protected void randomizeReinforcementsChance() {

@@ -1,131 +1,19 @@
 --- a/net/minecraft/world/entity/animal/fox/Fox.java
 +++ b/net/minecraft/world/entity/animal/fox/Fox.java
-@@ -106,6 +_,10 @@
- import net.minecraft.world.phys.Vec3;
- import org.jspecify.annotations.Nullable;
- 
-+// CraftBukkit start
-+import org.bukkit.event.entity.EntityRemoveEvent;
-+// CraftBukkit end
-+
- public class Fox extends Animal {
-     private static final EntityDataAccessor<Integer> DATA_TYPE_ID = SynchedEntityData.defineId(Fox.class, EntityDataSerializers.INT);
-     private static final EntityDataAccessor<Byte> DATA_FLAGS_ID = SynchedEntityData.defineId(Fox.class, EntityDataSerializers.BYTE);
-@@ -149,6 +_,75 @@
-     private static final float MAX_CROUCH_AMOUNT = 5.0F;
-     private int ticksSinceEaten;
- 
-+    // Purpur start - Make entity breeding times configurable
-+    @Override
-+    public int getPurpurBreedTime() {
-+        return this.level().purpurConfig.foxBreedingTicks;
-+    }
-+    // Purpur end - Make entity breeding times configurable
-+
-+    // Purpur start - Mobs always drop experience
-+    @Override
-+    protected boolean isAlwaysExperienceDropper() {
-+        return this.level().purpurConfig.foxAlwaysDropExp;
-+    }
-+    // Purpur end - Mobs always drop experience
-+
-+    // Purpur start - Breedable mobs can have multiple babies
-+    @Override
-+    protected boolean willHaveAnotherBaby() {
-+        return (this.level().purpurConfig.foxBreedingChance > 0.0D) && (this.level().purpurConfig.foxBreedingChance >= this.random.nextDouble());
-+    }
-+
-+    // Purpur start - Ridables
-+    @Override
-+    public boolean isRidable() {
-+        return level().purpurConfig.foxRidable;
-+    }
-+
-+    @Override
-+    public boolean dismountsUnderwater() {
-+        return level().purpurConfig.useDismountsUnderwaterTag ? super.dismountsUnderwater() : !level().purpurConfig.foxRidableInWater;
-+    }
-+
-+    @Override
-+    public boolean isControllable() {
-+        return level().purpurConfig.foxControllable;
-+    }
-+
-+    @Override
-+    public float getJumpPower() {
-+        return getRider() != null && this.isControllable() ? 0.5F : super.getJumpPower();
-+    }
-+
-+    @Override
-+    public void onMount(Player rider) {
-+        super.onMount(rider);
-+        setCanPickUpLoot(false);
-+        clearStates();
-+        setIsPouncing(false);
-+        spitOutItem(getItemBySlot(EquipmentSlot.MAINHAND));
-+        setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
-+    }
-+
-+    @Override
-+    public void onDismount(Player rider) {
-+        super.onDismount(rider);
-+        setCanPickUpLoot(true);
-+    }
-+    // Purpur end - Ridables
-+
-+    @Override
-+    protected int getBreedingMinOffspring() {
-+        return this.level().purpurConfig.foxBreedingMinOffspring;
-+    }
-+
-+    @Override
-+    protected int getBreedingMaxOffspring() {
-+        return this.level().purpurConfig.foxBreedingMaxOffspring;
-+    }
-+    // Purpur end - Breedable mobs can have multiple babies
-+
-     public Fox(EntityType<? extends Fox> type, Level level) {
-         super(type, level);
-         this.lookControl = new Fox.FoxLookControl();
-@@ -159,6 +_,21 @@
-         this.getNavigation().setRequiredPathLength(32.0F);
-     }
- 
-+    // Purpur start - Toggle for water sensitive mob damage
-+    @Override
-+    public boolean isSensitiveToWater() {
-+        return this.level().purpurConfig.foxTakeDamageFromWater;
-+    }
-+    // Purpur end - Toggle for water sensitive mob damage
-+
-+    // Purpur start - Configurable entity base attributes
-+    @Override
-+    public void initAttributes() {
-+        this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(this.level().purpurConfig.foxMaxHealth);
-+        this.getAttribute(Attributes.SCALE).setBaseValue(this.level().purpurConfig.foxScale);
-+    }
-+    // Purpur end - Configurable entity base attributes
-+
-     @Override
-     protected void defineSynchedData(SynchedEntityData.Builder entityData) {
-         super.defineSynchedData(entityData);
-@@ -178,6 +_,7 @@
-             this, AbstractFish.class, 20, false, false, (target, level) -> target instanceof AbstractSchoolingFish
-         );
-         this.goalSelector.addGoal(0, new Fox.FoxFloatGoal());
-+        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
-         this.goalSelector.addGoal(0, new ClimbOnTopOfPowderSnowGoal(this, this.level()));
-         this.goalSelector.addGoal(1, new Fox.FaceplantGoal());
-         this.goalSelector.addGoal(2, new Fox.FoxPanicGoal(2.2));
-@@ -202,6 +_,7 @@
-         this.goalSelector.addGoal(11, new Fox.FoxSearchForItemsGoal());
-         this.goalSelector.addGoal(12, new Fox.FoxLookAtPlayerGoal(this, Player.class, 24.0F));
-         this.goalSelector.addGoal(13, new Fox.PerchAndSearchGoal());
-+        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
-         this.targetSelector
-             .addGoal(
-                 3,
-@@ -331,7 +_,8 @@
+@@ -115,10 +_,10 @@
+     private static final int FLAG_SLEEPING = 32;
+     private static final int FLAG_FACEPLANTED = 64;
+     private static final int FLAG_DEFENDING = 128;
+-    public static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_TRUSTED_ID_0 = SynchedEntityData.defineId(
++    private static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_TRUSTED_ID_0 = SynchedEntityData.defineId(
+         Fox.class, EntityDataSerializers.OPTIONAL_LIVING_ENTITY_REFERENCE
+     );
+-    public static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_TRUSTED_ID_1 = SynchedEntityData.defineId(
++    private static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_TRUSTED_ID_1 = SynchedEntityData.defineId(
+         Fox.class, EntityDataSerializers.OPTIONAL_LIVING_ENTITY_REFERENCE
+     );
+     private static final Predicate<ItemEntity> ALLOWED_ITEMS = e -> !e.hasPickUpDelay() && e.isAlive();
+@@ -329,7 +_,8 @@
          return baby;
      }
  
@@ -135,27 +23,16 @@
          return level.getBlockState(pos.below()).is(BlockTags.FOXES_SPAWNABLE_ON) && isBrightEnoughToSpawn(level, pos);
      }
  
-@@ -365,6 +_,11 @@
+@@ -388,7 +_,7 @@
+         return Fox.Variant.byId(this.entityData.get(DATA_TYPE_ID));
      }
  
-     private void setTargetGoals() {
-+        // Purpur start - Tulips change fox type - do not add duplicate goals
-+        this.targetSelector.removeGoal(this.landTargetGoal);
-+        this.targetSelector.removeGoal(this.turtleEggTargetGoal);
-+        this.targetSelector.removeGoal(this.fishTargetGoal);
-+        // Purpur end - Tulips change fox type
-         if (this.getVariant() == Fox.Variant.RED) {
-             this.targetSelector.addGoal(4, this.landTargetGoal);
-             this.targetSelector.addGoal(4, this.turtleEggTargetGoal);
-@@ -392,6 +_,7 @@
- 
-     public void setVariant(Fox.Variant variant) {
+-    public void setVariant(Fox.Variant variant) {
++    private void setVariant(Fox.Variant variant) {
          this.entityData.set(DATA_TYPE_ID, variant.getId());
-+        this.setTargetGoals(); // Purpur - Tulips change fox type - fix API bug not updating pathfinders on type change
      }
  
-     @Override
-@@ -448,7 +_,7 @@
+@@ -446,7 +_,7 @@
          input.read("Trusted", TRUSTED_LIST_CODEC).orElse(List.of()).forEach(this::addTrustedEntity);
          this.setSleeping(input.getBooleanOr("Sleeping", false));
          this.setVariant(input.read("Type", Fox.Variant.CODEC).orElse(Fox.Variant.DEFAULT));
@@ -164,44 +41,35 @@
          this.setIsCrouching(input.getBooleanOr("Crouching", false));
          if (this.level() instanceof ServerLevel) {
              this.setTargetGoals();
-@@ -465,6 +_,12 @@
+@@ -470,15 +_,15 @@
+         return this.getFlag(64);
      }
  
-     public void setSitting(boolean value) {
-+        // Paper start - Add EntityToggleSitEvent
-+        this.setSitting(value, true);
-+    }
-+    public void setSitting(boolean value, boolean fireEvent) {
-+        if (fireEvent && !new io.papermc.paper.event.entity.EntityToggleSitEvent(this.getBukkitEntity(), value).callEvent()) return;
-+        // Paper end - Add EntityToggleSitEvent
-         this.setFlag(1, value);
+-    public void setFaceplanted(boolean faceplanted) {
++    private void setFaceplanted(boolean faceplanted) {
+         this.setFlag(64, faceplanted);
      }
  
-@@ -524,19 +_,20 @@
-             thrownItem.setPickUpDelay(40);
-             thrownItem.setThrower(this);
-             this.playSound(SoundEvents.FOX_SPIT, 1.0F, 1.0F);
--            this.level().addFreshEntity(thrownItem);
-+            this.spawnAtLocation((ServerLevel) this.level(), thrownItem); // Paper - Call EntityDropItemEvent
-         }
+-    public boolean isDefending() {
++    private boolean isDefending() {
+         return this.getFlag(128);
      }
  
-     private void dropItemStack(ItemStack itemStack) {
-         ItemEntity itemEntity = new ItemEntity(this.level(), this.getX(), this.getY(), this.getZ(), itemStack);
--        this.level().addFreshEntity(itemEntity);
-+        this.spawnAtLocation((ServerLevel) this.level(), itemEntity); // Paper - Call EntityDropItemEvent
+-    public void setDefending(boolean defending) {
++    private void setDefending(boolean defending) {
+         this.setFlag(128, defending);
      }
  
-     @Override
-     protected void pickUpItem(ServerLevel level, ItemEntity entity) {
-         ItemStack itemStack = entity.getItem();
--        if (this.canHoldItem(itemStack)) {
-+        if (!org.bukkit.craftbukkit.event.CraftEventFactory.callEntityPickupItemEvent(this, entity, itemStack.getCount() - 1, !this.canHoldItem(itemStack)).isCancelled()) { // CraftBukkit - call EntityPickupItemEvent
-+            itemStack = entity.getItem(); // CraftBukkit - update ItemStack from event
-             int count = itemStack.getCount();
-             if (count > 1) {
-                 this.dropItemStack(itemStack.split(count - 1));
-@@ -547,7 +_,7 @@
+@@ -487,7 +_,7 @@
+         return this.getFlag(32);
+     }
+ 
+-    public void setSleeping(boolean sleeping) {
++    private void setSleeping(boolean sleeping) {
+         this.setFlag(32, sleeping);
+     }
+ 
+@@ -545,7 +_,7 @@
              this.setItemSlot(EquipmentSlot.MAINHAND, itemStack.split(1));
              this.setGuaranteedDrop(EquipmentSlot.MAINHAND);
              this.take(entity, itemStack.getCount());
@@ -210,25 +78,34 @@
              this.ticksSinceEaten = 0;
          }
      }
-@@ -638,12 +_,12 @@
+@@ -673,7 +_,7 @@
      }
  
      @Override
--    public void setTarget(@Nullable LivingEntity target) {
-+    public boolean setTarget(@Nullable LivingEntity target, org.bukkit.event.entity.EntityTargetEvent.@Nullable TargetReason reason) { // CraftBukkit
-         if (this.isDefending() && target == null) {
-             this.setDefending(false);
+-    public @Nullable SoundEvent getAmbientSound() {
++    protected @Nullable SoundEvent getAmbientSound() {
+         if (this.isSleeping()) {
+             return SoundEvents.FOX_SLEEP;
          }
- 
--        super.setTarget(target);
-+        return super.setTarget(target, reason); // CraftBukkit
+@@ -690,12 +_,12 @@
      }
  
-     private void wakeUp() {
-@@ -704,15 +_,58 @@
-         return this.getTrustedEntities().anyMatch(trusted -> trusted.matches(entity));
+     @Override
+-    public @Nullable SoundEvent getHurtSound(DamageSource source) {
++    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.FOX_HURT;
      }
  
+     @Override
+-    public @Nullable SoundEvent getDeathSound() {
++    protected @Nullable SoundEvent getDeathSound() {
+         return SoundEvents.FOX_DEATH;
+     }
+ 
+@@ -705,13 +_,62 @@
+ 
+     @Override
+     protected void dropAllDeathLoot(ServerLevel level, DamageSource source) {
 +    // Purpur start - Tulips change fox type
 +    @Override
 +    public net.minecraft.world.InteractionResult mobInteract(Player player, net.minecraft.world.InteractionHand hand) {
@@ -265,10 +142,14 @@
 +        return slot == EquipmentSlot.MAINHAND;
 +    }
 +
-     @Override
-     protected void dropAllDeathLoot(ServerLevel level, DamageSource source) {
 +        // Paper end
 +        super.dropAllDeathLoot(level, source);
++    }
++
++    /// Neo: move extra drops to dropEquipment to allow them to be captured by LivingDropsEvent
++    @Override
++    protected void dropEquipment(ServerLevel level) {
++        super.dropEquipment(level);
 +    }
 +
 +    /// Neo: move extra drops to dropEquipment to allow them to be captured by LivingDropsEvent
@@ -285,15 +166,15 @@
      }
  
      public static boolean isPathClear(Fox fox, LivingEntity target) {
-@@ -868,6 +_,16 @@
+@@ -867,6 +_,16 @@
          @Override
          protected void breed() {
              Fox offspring = (Fox)this.animal.getBreedOffspring(this.level, this.partner);
 +            var event = new net.neoforged.neoforge.event.entity.living.BabyEntitySpawnEvent(this.animal, this.partner, offspring);
 +            if (net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(event).isCanceled()) {
 +                // Neo: Reset the "inLove" state for the animals
-+                this.animal.setAge(this.animal.getPurpurBreedTime());
-+                this.partner.setAge(this.partner.getPurpurBreedTime());
++                this.animal.setAge(PARENT_AGE_AFTER_BREEDING);
++                this.partner.setAge(PARENT_AGE_AFTER_BREEDING);
 +                this.animal.resetLove();
 +                this.partner.resetLove();
 +                return;
@@ -302,109 +183,12 @@
              if (offspring != null) {
                  ServerPlayer animalLoveCause = this.animal.getLoveCause();
                  ServerPlayer partnerLoveCause = this.partner.getLoveCause();
-@@ -882,23 +_,34 @@
-                     offspring.addTrustedEntity(partnerLoveCause);
-                 }
- 
-+                // CraftBukkit start - call EntityBreedEvent
-+                offspring.setAge(-24000);
-+                offspring.snapTo(this.animal.getX(), this.animal.getY(), this.animal.getZ(), 0.0F, 0.0F);
-+                int experience = this.animal.getRandom().nextInt(7) + 1;
-+                org.bukkit.event.entity.EntityBreedEvent entityBreedEvent = org.bukkit.craftbukkit.event.CraftEventFactory.callEntityBreedEvent(offspring, this.animal, this.partner, loveCause, this.animal.breedItem, experience);
-+                if (entityBreedEvent.isCancelled()) {
-+                    this.animal.resetLove();
-+                    this.partner.resetLove();
-+                    return;
-+                }
-+                experience = entityBreedEvent.getExperience();
-+                // CraftBukkit end - call EntityBreedEvent
-+
-                 if (loveCause != null) {
-                     loveCause.awardStat(Stats.ANIMALS_BRED);
-                     CriteriaTriggers.BRED_ANIMALS.trigger(loveCause, this.animal, this.partner, offspring);
-                 }
- 
--                this.animal.setAge(6000);
--                this.partner.setAge(6000);
-+                this.animal.setAge(this.animal.getPurpurBreedTime());
-+                this.partner.setAge(this.partner.getPurpurBreedTime());
-                 this.animal.resetLove();
-                 this.partner.resetLove();
--                offspring.setAge(-24000);
--                offspring.snapTo(this.animal.getX(), this.animal.getY(), this.animal.getZ(), 0.0F, 0.0F);
--                this.level.addFreshEntityWithPassengers(offspring);
-+                this.level.addFreshEntityWithPassengers(offspring, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.BREEDING); // CraftBukkit - added SpawnReason
-                 this.level.broadcastEntityEvent(this.animal, (byte)18);
--                if (this.level.getGameRules().get(GameRules.MOB_DROPS)) {
-+                if (experience > 0 && this.level.getGameRules().get(GameRules.MOB_DROPS)) { // Paper - call EntityBreedEvent
-                     this.level
-                         .addFreshEntity(
--                            new ExperienceOrb(this.level, this.animal.getX(), this.animal.getY(), this.animal.getZ(), this.animal.getRandom().nextInt(7) + 1)
-+                            new ExperienceOrb(this.level, this.animal.position(), net.minecraft.world.phys.Vec3.ZERO, experience, org.bukkit.entity.ExperienceOrb.SpawnReason.BREED, loveCause, offspring) // Paper - call EntityBreedEvent, add spawn context
-                         );
-                 }
-             }
-@@ -945,7 +_,7 @@
+@@ -944,7 +_,7 @@
          }
  
          protected void onReachedTarget() {
 -            if (getServerLevel(Fox.this.level()).getGameRules().get(GameRules.MOB_GRIEFING)) {
-+            if (org.purpurmc.purpur.PurpurWorldConfig.canEntityGrief(getServerLevel(Fox.this.level()), Fox.this, getServerLevel(Fox.this.level()).purpurConfig.foxMobGriefingOverride)) { // Purpur - Add mobGriefing override to everything affected
++            if (net.neoforged.neoforge.event.EventHooks.canEntityGrief(getServerLevel(Fox.this.level()), Fox.this)) {
                  BlockState state = Fox.this.level().getBlockState(this.blockPos);
                  if (state.is(Blocks.SWEET_BERRY_BUSH)) {
                      this.pickSweetBerries(state);
-@@ -962,6 +_,7 @@
-         private void pickSweetBerries(BlockState state) {
-             int age = state.getValue(SweetBerryBushBlock.AGE);
-             state.setValue(SweetBerryBushBlock.AGE, 1);
-+            if (!org.bukkit.craftbukkit.event.CraftEventFactory.callEntityChangeBlockEvent(Fox.this, this.blockPos, state.setValue(SweetBerryBushBlock.AGE, 1))) return; // CraftBukkit - call EntityChangeBlockEvent
-             int count = 1 + Fox.this.level().getRandom().nextInt(2) + (age == 3 ? 1 : 0);
-             ItemStack heldItem = Fox.this.getItemBySlot(EquipmentSlot.MAINHAND);
-             if (heldItem.isEmpty()) {
-@@ -1004,7 +_,7 @@
- 
-         @Override
-         public boolean canUse() {
--            return Fox.this.isInFluidDeeperThan(0.25, this.fluid) || Fox.this.isInLava();
-+            return Fox.this.isInFluidDeeperThan(0.25, this.fluid) || Fox.this.isInLava() || Fox.this.getFluidInteraction().isInFluidMatching(Fox.this, (entity, fluidType, height) -> entity.canSwimInFluidType(fluidType) && height > 0.25D);
-         }
-     }
- 
-@@ -1058,15 +_,15 @@
-         }
-     }
- 
--    public class FoxLookControl extends LookControl {
-+    public class FoxLookControl extends org.purpurmc.purpur.controller.LookControllerWASD { // Purpur - Ridables
-         public FoxLookControl() {
-             super(Fox.this);
-         }
- 
-         @Override
--        public void tick() {
-+        public void vanillaTick() { // Purpur - Ridables
-             if (!Fox.this.isSleeping()) {
--                super.tick();
-+                super.vanillaTick(); // Purpur - Ridables
-             }
-         }
- 
-@@ -1102,15 +_,15 @@
-         }
-     }
- 
--    private static class FoxMoveControl<T extends Fox> extends MoveControl<T> {
-+    private static class FoxMoveControl<T extends Fox> extends org.purpurmc.purpur.controller.MoveControllerWASD<T> { // Purpur - Ridables
-         public FoxMoveControl(T fox) {
-             super(fox);
-         }
- 
-         @Override
--        public void tick() {
-+        public void vanillaTick() { // Purpur - Ridables
-             if (this.mob.canMove()) {
--                super.tick();
-+                super.vanillaTick(); // Purpur - Ridables
-             }
-         }
-     }

@@ -40,6 +40,20 @@
          if (readUnnamedTag(input, accounter) instanceof CompoundTag compoundTag) {
              return compoundTag;
          } else {
+@@ -132,7 +_,12 @@
+                 default:
+                     break;
+                 case BREAK:
+-                    StringTag.skipString(input);
++        accounter.accountBytes(1); // Neo: Count the tag type
++        accounter.readUTF(input.readUTF()); // Neo: Count this string.
++        accounter.accountBytes(4); // Neo: 4 extra bytes for the object allocation.
++            if (input instanceof FastNBTParser.NbtInputStream stream) {
++                return stream.readTag(type, accounter);
++            }
+                     type.skip(input, accounter);
+                     break;
+                 case CONTINUE:
 @@ -147,20 +_,101 @@
          return type == 0 ? EndTag.INSTANCE : readTagSafe(input, accounter, type);
      }
@@ -156,7 +170,7 @@
  
      public static void writeUnnamedTagWithFallback(Tag tag, DataOutput output) throws IOException {
          writeUnnamedTag(tag, new NbtIo.StringFallbackDataOutput(output));
-@@ -169,16 +_,21 @@
+@@ -169,11 +_,13 @@
      @VisibleForTesting
      public static Tag readUnnamedTag(DataInput input, NbtAccounter accounter) throws IOException {
          byte type = input.readByte();
@@ -171,11 +185,3 @@
          return readTagSafe(input, accounter, type);
      }
  
-     private static Tag readTagSafe(DataInput input, NbtAccounter accounter, byte type) {
-         try {
-+            if (input instanceof FastNBTParser.NbtInputStream stream) {
-+                return stream.readTag(type, accounter);
-+            }
-             return TagTypes.getType(type).load(input, accounter);
-         } catch (IOException e) {
-             CrashReport report = CrashReport.forThrowable(e, "Loading NBT data");

@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/DispenserBlock.java
 +++ b/net/minecraft/world/level/block/DispenserBlock.java
-@@ -68,8 +_,7 @@
+@@ -51,15 +_,14 @@
  
      @Override
      protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
@@ -10,7 +10,15 @@
              player.awardStat(dispenser instanceof DropperBlockEntity ? Stats.INSPECT_DROPPER : Stats.INSPECT_DISPENSER);
          }
  
-@@ -84,17 +_,26 @@
+         return InteractionResult.SUCCESS;
+     }
+ 
+-    public void dispenseFrom(ServerLevel level, BlockState state, BlockPos pos) {
++    private void dispenseFrom(ServerLevel level, BlockState state, BlockPos pos) {
+         BlockEntityType<? extends DispenserBlockEntity> blockEntityType = this.getBlockEntityType();
+         DispenserBlockEntity blockEntity = level.getBlockEntity(pos, blockEntityType).orElse(null);
+         if (blockEntity == null) {
+@@ -70,8 +_,17 @@
              BlockSource source = new BlockSource(level, pos, state, blockEntity);
              int slot = blockEntity.getRandomSlot(level.getRandom());
              if (slot < 0) {
@@ -20,22 +28,13 @@
 +                    level.levelEvent(LevelEvent.SOUND_DISPENSER_FAIL, pos, 0);
 +                    level.gameEvent(GameEvent.BLOCK_ACTIVATE, pos, GameEvent.Context.of(blockEntity.getBlockState()));
 +                } // Paper - Add BlockFailedDispenseEvent
-             } else {
-                 ItemStack itemStack = blockEntity.getItem(slot);
-                 DispenseItemBehavior behavior = this.getDispenseMethod(level, itemStack);
-                 if (behavior != DispenseItemBehavior.NOOP) {
 +                    if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockPreDispenseEvent(level, pos, itemStack, slot)) return; // Paper - Add BlockPreDispenseEvent
-                     blockEntity.setItem(slot, behavior.dispense(source, itemStack));
-                 }
-             }
-         }
-     }
 +
 +    // Paper start - Fix NPE with equippable and items without behavior
 +    public static DispenseItemBehavior getDispenseBehavior(BlockSource pointer, ItemStack stack) {
 +        return ((DispenserBlock) pointer.state().getBlock()).getDispenseMethod(pointer.level(), stack);
 +    }
 +    // Paper end - Fix NPE with equippable and items without behavior
- 
-     protected DispenseItemBehavior getDispenseMethod(Level level, ItemStack itemStack) {
-         if (!itemStack.isItemEnabled(level.enabledFeatures())) {
+             } else {
+                 ItemStack itemStack = blockEntity.getItem(slot);
+                 List<DispenseBehavior> behaviors = this.getDispenseMethods(level, itemStack);

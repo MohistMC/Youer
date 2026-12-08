@@ -40,6 +40,33 @@
      @Override
      protected void defineSynchedData(SynchedEntityData.Builder entityData) {
          super.defineSynchedData(entityData);
+@@ -159,7 +_,7 @@
+         return Leashable.createQuadLeashOffsets(this, -0.01, 0.63, 0.38, 1.15);
+     }
+ 
+-    public Sniffer.State getState() {
++    private Sniffer.State getState() {
+         return this.entityData.get(DATA_STATE);
+     }
+ 
+@@ -255,7 +_,7 @@
+         return this;
+     }
+ 
+-    public Optional<BlockPos> calculateDigPosition() {
++    Optional<BlockPos> calculateDigPosition() {
+         return IntStream.range(0, 5)
+             .mapToObj(idx -> LandRandomPos.getPos(this, 10 + 2 * idx, 3))
+             .filter(Objects::nonNull)
+@@ -266,7 +_,7 @@
+             .findFirst();
+     }
+ 
+-    public boolean canDig() {
++    boolean canDig() {
+         return !this.isPanicking()
+             && !this.isTempted()
+             && !this.isBaby()
 @@ -287,6 +_,13 @@
              BlockPos head = this.getHeadBlock();
              this.dropFromGiftLootTable(level, BuiltInLootTables.SNIFFER_DIGGING, (l, itemStack) -> {
@@ -58,33 +85,66 @@
                  }
  
                  if (this.tickCount % 10 == 0) {
--                    this.level().playLocalSound(this, stateBelow.getSoundType().getHitSound(), this.getSoundSource(), 0.5F, 0.5F);
-+                    // Neo: use level-sensitive sound type getter
-+                    this.level().playLocalSound(this, stateBelow.getSoundType(this.level(), head.below(), this).getHitSound(), this.getSoundSource(), 0.5F, 0.5F);
+-                    BlockSoundSet blockSoundSet = stateBelow.getSounds(this.level());
++                    // Neo: use level-sensitive sound set getter
++                    BlockSoundSet blockSoundSet = stateBelow.getSounds(this.level(), head.below(), this);
+                     blockSoundSet.hitSound()
+                         .ifPresent(hitSound -> this.level().playLocalSound(this, (Holder<SoundEvent>)hitSound, this.getSoundSource(), 0.5F, 0.5F));
                  }
-             }
-         }
-@@ -343,12 +_,17 @@
+@@ -320,14 +_,14 @@
+         return this;
+     }
  
-     @Override
-     public void spawnChildFromBreeding(ServerLevel level, Animal partner) {
-+        // Paper start - Add EntityFertilizeEggEvent event
-+        final io.papermc.paper.event.entity.EntityFertilizeEggEvent result = org.bukkit.craftbukkit.event.CraftEventFactory.callEntityFertilizeEggEvent(this, partner);
-+        if (result.isCancelled()) return;
-+        // Paper end - Add EntityFertilizeEggEvent event
+-    public Sniffer storeExploredPosition(BlockPos position) {
++    private Sniffer storeExploredPosition(BlockPos position) {
+         List<GlobalPos> updated = this.getExploredPositions().limit(20L).collect(Collectors.toList());
+         updated.add(0, GlobalPos.of(this.level().dimension(), position));
+         this.getBrain().setMemory(MemoryModuleType.SNIFFER_EXPLORED_POSITIONS, updated);
+         return this;
+     }
+ 
+-    public Stream<GlobalPos> getExploredPositions() {
++    private Stream<GlobalPos> getExploredPositions() {
+         return this.getBrain().getMemory(MemoryModuleType.SNIFFER_EXPLORED_POSITIONS).stream().flatMap(Collection::stream);
+     }
+ 
+@@ -348,7 +_,13 @@
          ItemStack itemStack = new ItemStack(Items.SNIFFER_EGG);
          ItemEntity entity = new ItemEntity(level, this.position().x(), this.position().y(), this.position().z(), itemStack);
          entity.setDefaultPickUpDelay();
 -        this.finalizeSpawnChildFromBreeding(level, partner, null);
++        // Paper start - Add EntityFertilizeEggEvent event
++        final io.papermc.paper.event.entity.EntityFertilizeEggEvent result = org.bukkit.craftbukkit.event.CraftEventFactory.callEntityFertilizeEggEvent(this, partner);
++        if (result.isCancelled()) return;
++        // Paper end - Add EntityFertilizeEggEvent event
 +        this.finalizeSpawnChildFromBreeding(level, partner, null, result.getExperience()); // Paper - Add EntityFertilizeEggEvent event
 +        if (this.spawnAtLocation(level, entity) != null) { // Paper - Call EntityDropItemEvent
-         this.playSound(SoundEvents.SNIFFER_EGG_PLOP, 1.0F, (this.random.nextFloat() - this.random.nextFloat()) * 0.2F + 0.5F);
--        level.addFreshEntity(entity);
 +        } // Paper - Call EntityDropItemEvent
+         this.playSound(SoundEvents.SNIFFER_EGG_PLOP, 1.0F, (this.random.nextFloat() - this.random.nextFloat()) * 0.2F + 0.5F);
+         level.addFreshEntity(entity);
+     }
+@@ -401,17 +_,17 @@
      }
  
      @Override
-@@ -452,6 +_,7 @@
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return Set.of(Sniffer.State.DIGGING, Sniffer.State.SEARCHING).contains(this.getState()) ? null : SoundEvents.SNIFFER_IDLE;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.SNIFFER_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.SNIFFER_DEATH;
+     }
+ 
+@@ -454,6 +_,7 @@
      protected void customServerAiStep(ServerLevel level) {
          ProfilerFiller profiler = Profiler.get();
          profiler.push("snifferBrain");

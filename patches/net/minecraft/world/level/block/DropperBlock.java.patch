@@ -1,37 +1,73 @@
 --- a/net/minecraft/world/level/block/DropperBlock.java
 +++ b/net/minecraft/world/level/block/DropperBlock.java
-@@ -38,7 +_,7 @@
+@@ -1,27 +_,35 @@
+ package net.minecraft.world.level.block;
+ 
+-import java.util.List;
++import com.mojang.logging.LogUtils;
+ import net.minecraft.core.BlockPos;
+-import net.minecraft.core.dispenser.DispenseBehavior;
+-import net.minecraft.core.dispenser.DispenseBehaviorIds;
++import net.minecraft.core.Direction;
++import net.minecraft.core.dispenser.BlockSource;
++import net.minecraft.core.dispenser.DefaultDispenseItemBehavior;
++import net.minecraft.core.dispenser.DispenseItemBehavior;
+ import net.minecraft.server.level.ServerLevel;
++import net.minecraft.world.Container;
+ import net.minecraft.world.item.ItemStack;
++import net.minecraft.world.level.Level;
+ import net.minecraft.world.level.block.entity.BlockEntity;
+-import net.minecraft.world.level.block.entity.BlockEntityType;
+ import net.minecraft.world.level.block.entity.BlockEntityTypes;
+ import net.minecraft.world.level.block.entity.DispenserBlockEntity;
+ import net.minecraft.world.level.block.entity.DropperBlockEntity;
++import net.minecraft.world.level.block.entity.HopperBlockEntity;
+ import net.minecraft.world.level.block.state.BlockBehaviour;
+ import net.minecraft.world.level.block.state.BlockState;
++import org.slf4j.Logger;
+ 
+ public class DropperBlock extends DispenserBlock {
++    private static final Logger LOGGER = LogUtils.getLogger();
++    private static final DispenseItemBehavior DISPENSE_BEHAVIOUR = new DefaultDispenseItemBehavior();
++
+     public DropperBlock(BlockBehaviour.Properties properties) {
+         super(properties);
      }
  
      @Override
--    protected void dispenseFrom(ServerLevel level, BlockState state, BlockPos pos) {
+-    protected List<DispenseBehavior> getDispenseMethods(ServerLevel level, ItemStack itemStack) {
+-        return level.registryAccess().getOrThrow(DispenseBehaviorIds.DROPPER).value();
++    protected DispenseItemBehavior getDispenseMethod(Level level, ItemStack itemStack) {
++        return DISPENSE_BEHAVIOUR;
+     }
+ 
+     @Override
+@@ -30,7 +_,65 @@
+     }
+ 
+     @Override
+-    protected BlockEntityType<? extends DispenserBlockEntity> getBlockEntityType() {
+-        return BlockEntityTypes.DROPPER;
 +    public void dispenseFrom(ServerLevel level, BlockState state, BlockPos pos) {
-         DispenserBlockEntity blockEntity = level.getBlockEntity(pos, BlockEntityTypes.DROPPER).orElse(null);
-         if (blockEntity == null) {
-             LOGGER.warn("Ignoring dispensing attempt for Dropper without matching block entity at {}", pos);
-@@ -46,22 +_,51 @@
-             BlockSource source = new BlockSource(level, pos, state, blockEntity);
-             int slot = blockEntity.getRandomSlot(level.getRandom());
-             if (slot < 0) {
--                level.levelEvent(1001, pos, 0);
++        DispenserBlockEntity blockEntity = level.getBlockEntity(pos, BlockEntityTypes.DROPPER).orElse(null);
++        if (blockEntity == null) {
++            LOGGER.warn("Ignoring dispensing attempt for Dropper without matching block entity at {}", pos);
++        } else {
++            BlockSource source = new BlockSource(level, pos, state, blockEntity);
++            int slot = blockEntity.getRandomSlot(level.getRandom());
++            if (slot < 0) {
 +                if (org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockFailedDispenseEvent(level, pos)) // Paper - Add BlockFailedDispenseEvent
 +                    level.levelEvent(1001, pos, 0);
-             } else {
-                 ItemStack itemStack = blockEntity.getItem(slot);
-                 if (!itemStack.isEmpty()) {
-                     Direction direction = level.getBlockState(pos).getValue(FACING);
--                    Container into = HopperBlockEntity.getContainerAt(level, pos.relative(direction));
++            } else {
++                ItemStack itemStack = blockEntity.getItem(slot);
++                if (!itemStack.isEmpty()) {
++                    Direction direction = level.getBlockState(pos).getValue(FACING);
 +                    var into = HopperBlockEntity.getContainerOrHandlerAt(level, pos.relative(direction), direction.getOpposite());
-                     ItemStack remaining;
--                    if (into == null) {
++                    ItemStack remaining;
 +                    if (into.isEmpty()) {
 +                        if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockPreDispenseEvent(level, pos, itemStack, slot)) return; // Paper - Add BlockPreDispenseEvent
-                         remaining = DISPENSE_BEHAVIOUR.dispense(source, itemStack);
-                     } else {
--                        remaining = HopperBlockEntity.addItem(blockEntity, into, itemStack.copyWithCount(1), direction.getOpposite());
--                        if (remaining.isEmpty()) {
--                            remaining = itemStack.copy();
--                            remaining.shrink(1);
++                        remaining = DISPENSE_BEHAVIOUR.dispense(source, itemStack);
++                    } else {
 +                        if (into.container() != null) {
 +                            // CraftBukkit start - Fire event when pushing items into other inventories
 +                            org.bukkit.inventory.ItemStack oitemstack = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(itemStack.copyWithCount(1));
@@ -57,8 +93,7 @@
 +                                // CraftBukkit end
 +                                remaining = itemStack.copy();
 +                            }
-                         } else {
--                            remaining = itemStack.copy();
++                        } else {
 +                            remaining = net.neoforged.neoforge.transfer.item.ItemUtil.insertItemReturnRemaining(into.itemHandler(), itemStack.copyWithCount(1), false, null);
 +                            if (remaining.isEmpty()) {
 +                                remaining = itemStack.copy();
@@ -66,6 +101,12 @@
 +                            } else {
 +                                remaining = itemStack.copy();
 +                            }
-                         }
-                     }
- 
++                        }
++                    }
++
++                    blockEntity.setItem(slot, remaining);
++                }
++            }
++        }
+     }
+ }

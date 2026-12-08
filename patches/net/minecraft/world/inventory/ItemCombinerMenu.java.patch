@@ -14,14 +14,13 @@
      private final int resultSlotIndex;
  
      protected boolean mayPickup(Player player, boolean hasItem) {
-@@ -29,6 +_,11 @@
+@@ -29,6 +_,10 @@
  
      protected abstract void onTake(Player player, ItemStack carried);
  
 +    /// Neo: Called when the result slot is quick-crafted (e.g, the player shift-clicks on the slot).
 +    /// In those same situations, [#onTake] receives an [empty item stack][ItemStack#EMPTY].
-+    protected void onQuickCraft(ItemStack picked, int amount) {
-+    }
++    protected void onQuickCraft(ItemStack picked, int amount) {}
 +
      protected abstract boolean isValidBlock(BlockState state);
  
@@ -46,7 +45,7 @@
  
      private void createInputSlots(ItemCombinerMenuSlotDefinition itemInputSlots) {
 -        for (final ItemCombinerMenuSlotDefinition.SlotDefinition slot : itemInputSlots.getSlots()) {
--            this.addSlot(new Slot(this.inputSlots, slot.slotIndex(), slot.x(), slot.y()) {
+-            this.addSlot(new Slot(this.inputSlots, slot.slotIndex(), slot.x(), slot.y(), slot.section()) {
 +        for (final ItemCombinerMenuSlotDefinition.SlotDefinition slotDefinition : itemInputSlots.getSlots()) { // Paper - fix conflicting variable name
 +            this.addSlot(new Slot(this.inputSlots, slotDefinition.slotIndex(), slotDefinition.x(), slotDefinition.y()) { // Paper - fix conflicting variable name
                  @Override
@@ -57,12 +56,12 @@
                  }
              });
          }
-@@ -72,6 +_,12 @@
+@@ -78,6 +_,12 @@
                  public void onTake(Player player, ItemStack carried) {
                      ItemCombinerMenu.this.onTake(player, carried);
                  }
 +
-+                /// Neo: Call the containing class' onQuickCraft hook for the result slot.
++                /// Neo: Call the containing class' [ItemCombinerMenu#onQuickCraft(ItemStack, int)] hook for the result slot.
 +                @Override
 +                protected void onQuickCraft(ItemStack picked, int count) {
 +                    ItemCombinerMenu.this.onQuickCraft(picked, count);
@@ -70,7 +69,7 @@
              }
          );
      }
-@@ -79,7 +_,7 @@
+@@ -85,7 +_,7 @@
      public abstract void createResult();
  
      private SimpleContainer createContainer(int size) {
@@ -79,7 +78,7 @@
              @Override
              public void setChanged() {
                  super.setChanged();
-@@ -93,6 +_,7 @@
+@@ -99,6 +_,7 @@
          super.slotsChanged(container);
          if (container == this.inputSlots) {
              this.createResult();
@@ -87,7 +86,7 @@
          }
      }
  
-@@ -104,6 +_,7 @@
+@@ -110,6 +_,7 @@
  
      @Override
      public boolean stillValid(Player player) {
@@ -95,7 +94,7 @@
          return this.access
              .evaluate((level, pos) -> !this.isValidBlock(level.getBlockState(pos)) ? false : player.isWithinBlockInteractionRange(pos, 4.0), true);
      }
-@@ -151,7 +_,9 @@
+@@ -157,7 +_,9 @@
                  return ItemStack.EMPTY;
              }
  

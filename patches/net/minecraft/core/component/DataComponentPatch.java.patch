@@ -1,20 +1,24 @@
 --- a/net/minecraft/core/component/DataComponentPatch.java
 +++ b/net/minecraft/core/component/DataComponentPatch.java
-@@ -97,12 +_,17 @@
-                     ObjectIterable<it.unimi.dsi.fastutil.objects.Reference2ObjectMap.Entry<DataComponentType<?>, Object>> fastEntries = Reference2ObjectMaps.fastIterable(
-                         patch.map
-                     );
+@@ -61,7 +_,7 @@
+         }
+     );
+     private static final String REMOVED_PREFIX = "!";
+-    public final Reference2ObjectMap<DataComponentType<?>, Object> map;
++    final Reference2ObjectMap<DataComponentType<?>, Object> map;
+ 
+     private static StreamCodec<RegistryFriendlyByteBuf, DataComponentPatch> createStreamCodec(DataComponentPatch.CodecGetter codecGetter) {
+         return new StreamCodec<RegistryFriendlyByteBuf, DataComponentPatch>() {
+@@ -102,7 +_,12 @@
+ 
+                     for (it.unimi.dsi.fastutil.objects.Reference2ObjectMap.Entry<DataComponentType<?>, Object> entry : fastEntries) {
+                         if (Removed.isNotRemoved(entry.getValue())) {
+-                            positiveCount++;
 +                    // Paper start - data sanitization for items
 +                    final io.papermc.paper.util.sanitizer.ItemObfuscationSession itemObfuscationSession = patch.map.isEmpty()
 +                        ? null // Avoid thread local lookup of current session if it won't be needed anyway.
 +                        : io.papermc.paper.util.sanitizer.ItemObfuscationSession.currentSession();
 +                    // Paper end - data sanitization for items
-                     int positiveCount = 0;
-                     int negativeCount = 0;
- 
-                     for (it.unimi.dsi.fastutil.objects.Reference2ObjectMap.Entry<DataComponentType<?>, Object> entry : fastEntries) {
-                         if (Removed.isNotRemoved(entry.getValue())) {
--                            positiveCount++;
 +                            if (!io.papermc.paper.util.sanitizer.ItemComponentSanitizer.shouldDrop(itemObfuscationSession, entry.getKey())) positiveCount++; // Paper - data sanitization for items
                          } else {
                              negativeCount++;
@@ -68,46 +72,9 @@
      public <T> @Nullable T get(DataComponentGetter prototype, DataComponentType<? extends T> type) {
          return getFromPatchAndPrototype(this.map, prototype, type);
      }
-@@ -237,7 +_,44 @@
-         private Builder() {
+@@ -238,6 +_,7 @@
          }
  
-+        // CraftBukkit start
-+        public void copy(DataComponentPatch orig) {
-+            this.map.putAll(orig.map);
-+        }
-+
-+        public void clear(DataComponentType<?> type) {
-+            this.map.remove(type);
-+        }
-+
-+        public boolean isSet(DataComponentType<?> type) {
-+            return map.containsKey(type);
-+        }
-+
-+        public boolean isEmpty() {
-+            return this.map.isEmpty();
-+        }
-+
-+        @Override
-+        public boolean equals(Object object) {
-+            if (this == object) {
-+                return true;
-+            }
-+
-+            if (object instanceof DataComponentPatch.Builder patch) {
-+                return this.map.equals(patch.map);
-+            }
-+
-+            return false;
-+        }
-+
-+        @Override
-+        public int hashCode() {
-+            return this.map.hashCode();
-+        }
-+        // CraftBukkit end
-+
          public <T> DataComponentPatch.Builder set(DataComponentType<T> type, T value) {
 +            net.neoforged.neoforge.common.CommonHooks.validateComponent(value);
              this.map.put(type, value);

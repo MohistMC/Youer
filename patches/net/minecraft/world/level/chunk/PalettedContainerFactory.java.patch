@@ -1,48 +1,12 @@
 --- a/net/minecraft/world/level/chunk/PalettedContainerFactory.java
 +++ b/net/minecraft/world/level/chunk/PalettedContainerFactory.java
-@@ -17,7 +_,8 @@
-     Codec<PalettedContainer<BlockState>> blockStatesContainerCodec,
+@@ -20,7 +_,8 @@
+     Strategy<Holder<Biome>> noiseBiomeStrategy,
+     Codec<PalettedContainerRO<Holder<Biome>>> noiseBiomeContainerCodec,
      Strategy<Holder<Biome>> biomeStrategy,
-     Holder<Biome> defaultBiome,
 -    Codec<PalettedContainerRO<Holder<Biome>>> biomeContainerCodec
 +    Codec<PalettedContainerRO<Holder<Biome>>> biomeContainerCodec,
 +    Codec<PalettedContainer<Holder<Biome>>> biomeContainerRWCodec // Paper
  ) {
      public static PalettedContainerFactory create(RegistryAccess registries) {
-         Strategy<BlockState> blockStateStrategy = Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY);
-@@ -28,18 +_,31 @@
-         return new PalettedContainerFactory(
-             blockStateStrategy,
-             defaultBlockState,
--            PalettedContainer.codecRW(BlockState.CODEC, blockStateStrategy, defaultBlockState),
-+            PalettedContainer.codecRW(BlockState.CODEC, blockStateStrategy, defaultBlockState, null), // Paper - Anti-Xray
-             biomeStrategy,
-             defaultBiome,
--            PalettedContainer.codecRO(biomes.holderByNameCodec(), biomeStrategy, defaultBiome)
-+            PalettedContainer.codecRO(biomes.holderByNameCodec(), biomeStrategy, defaultBiome),
-+            PalettedContainer.codecRW(biomes.holderByNameCodec(), biomeStrategy, defaultBiome, null) // Paper - Anti-Xray
-         );
-     }
- 
-     public PalettedContainer<BlockState> createForBlockStates() {
--        return new PalettedContainer<>(this.defaultBlockState, this.blockStatesStrategy);
-+        // Paper start - Anti-Xray
-+        return new PalettedContainer<>(this.defaultBlockState, this.blockStatesStrategy, null);
-+    }
-+
-+    public PalettedContainer<BlockState> createForBlockStates(net.minecraft.world.level.@org.jspecify.annotations.Nullable Level level, net.minecraft.world.level.ChunkPos chunkPos, int chunkSectionY) {
-+        net.minecraft.world.level.block.state.BlockState[] states = null;
-+        if (level != null
-+                // This check is needed because of a circular reference in ChunkPacketBlockControllerAntiXray when creating an empty chunk section
-+                && level.chunkPacketBlockController != null) {
-+            states = level.chunkPacketBlockController.getPresetBlockStates(level, chunkPos, chunkSectionY);
-+        }
-+        return new PalettedContainer<>(this.defaultBlockState, this.blockStatesStrategy, states);
-     }
- 
-     public PalettedContainer<Holder<Biome>> createForBiomes() {
--        return new PalettedContainer<>(this.defaultBiome, this.biomeStrategy);
-+        return new PalettedContainer<>(this.defaultBiome, this.biomeStrategy, null);
-+        // Paper end - Anti-Xray
-     }
- }
+         return create(registries.lookupOrThrow(Registries.BIOME));

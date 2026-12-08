@@ -1,9 +1,13 @@
 --- a/net/minecraft/server/network/ServerCommandSuggestionsProvider.java
 +++ b/net/minecraft/server/network/ServerCommandSuggestionsProvider.java
-@@ -47,11 +_,25 @@
+@@ -44,13 +_,27 @@
+                     }
+ 
                      MinecraftServer server = this.player.level().getServer();
-                     CommandDispatcher<CommandSourceStack> dispatcher = server.getCommands().getDispatcher();
-                     ParseResults<CommandSourceStack> parse = dispatcher.parse(reader, this.player.createCommandSourceStack());
+-                    SuggestionBox suggestionBox = server.getCommands().suggestionBox();
+-                    SuggestionBox.Result result = suggestionBox.parse(reader, new ServerPlayerSuggestionContext(this.player));
++                    CommandDispatcher<CommandSourceStack> dispatcher = server.getCommands().getDispatcher();
++                    ParseResults<CommandSourceStack> parse = dispatcher.parse(reader, this.player.createCommandSourceStack());
 +                    // Paper start - Handle non-recoverable exceptions
 +                    if (!parse.getExceptions().isEmpty()
 +                        && parse.getExceptions().values().stream().anyMatch(e -> e instanceof io.papermc.paper.brigadier.TagParseCommandSyntaxException)) {
@@ -15,7 +19,7 @@
                          return;
                      }
  
--                    dispatcher.getCompletionSuggestions(parse).thenAccept(suggestions -> request.future.complete(limitSuggestionCount(suggestions)));
+-                    result.computeSuggestions().thenAccept(suggestions -> request.future.complete(limitSuggestionCount(suggestions)));
 +                    // Paper start - Option to disable sending of namespaced commands
 +                    dispatcher.getCompletionSuggestions(parse).thenAccept(suggestions -> {
 +                        if (!org.spigotmc.SpigotConfig.sendNamespaced && suggestions.getRange().getStart() <= 1) {
@@ -27,3 +31,12 @@
                  } catch (Exception e) {
                      LOGGER.error("Failed to resolve command suggestions for {}", this.player.getGameProfile().name(), e);
                  }
+@@ -58,7 +_,7 @@
+         }
+     }
+ 
+-    public static Suggestions limitSuggestionCount(Suggestions suggestions) {
++    private static Suggestions limitSuggestionCount(Suggestions suggestions) {
+         return suggestions.getList().size() <= 1000 ? suggestions : new Suggestions(suggestions.getRange(), suggestions.getList().subList(0, 1000));
+     }
+ 

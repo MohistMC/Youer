@@ -17,38 +17,36 @@
  import net.minecraft.world.level.block.GameMasterBlock;
  import net.minecraft.world.level.block.Portal;
  import net.minecraft.world.level.block.entity.BlockEntity;
-@@ -32,13 +_,15 @@
- import net.minecraft.world.phys.BlockHitResult;
- import net.minecraft.world.phys.Vec3;
- import net.minecraft.world.phys.shapes.VoxelShape;
-+import org.bukkit.event.Event;
-+import org.bukkit.event.player.PlayerInteractEvent;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
- 
+@@ -38,7 +_,9 @@
  public class ServerPlayerGameMode {
      private static final double FLIGHT_DISABLE_RANGE = 1.0;
      private static final Logger LOGGER = LogUtils.getLogger();
 -    protected ServerLevel level;
++import org.bukkit.event.Event;
++import org.bukkit.event.player.PlayerInteractEvent;
 +    public ServerLevel level;
      protected final ServerPlayer player;
      private GameType gameModeForPlayer = GameType.DEFAULT_MODE;
      private @Nullable GameType previousGameModeForPlayer;
-@@ -51,17 +_,38 @@
+@@ -47,7 +_,7 @@
+     private BlockPos destroyPos = BlockPos.ZERO;
+     private Direction destroyDirection = Direction.DOWN;
+     private int gameTicks;
+-    public boolean hasDelayedDestroy;
++    private boolean hasDelayedDestroy;
      private BlockPos delayedDestroyPos = BlockPos.ZERO;
      private int delayedTickStart;
      private int lastSentState = -1;
+@@ -59,8 +_,30 @@
+ 
+     public boolean changeGameModeForPlayer(GameType gameModeForPlayer) {
+         if (gameModeForPlayer == this.gameModeForPlayer) {
+-            return false;
+-        }
 +    public boolean captureSentBlockEntities = false; // Paper - Send block entities after destroy prediction
 +    public boolean capturedBlockEntity = false; // Paper - Send block entities after destroy prediction
- 
-     public ServerPlayerGameMode(ServerPlayer player) {
-         this.player = player;
-         this.level = player.level();
 +        this.gameTicks = (int) this.level.getLagCompensationTick(); // Paper - lag compensate eating; start in the same clock as tick()
-     }
- 
 +    @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper
-     public boolean changeGameModeForPlayer(GameType gameModeForPlayer) {
 +        // Paper start - Expand PlayerGameModeChangeEvent
 +        org.bukkit.event.player.PlayerGameModeChangeEvent event = this.changeGameModeForPlayer(gameModeForPlayer, org.bukkit.event.player.PlayerGameModeChangeEvent.Cause.UNKNOWN, null);
 +        return event != null && !event.isCancelled();
@@ -56,10 +54,6 @@
 +
 +    public org.bukkit.event.player.@Nullable PlayerGameModeChangeEvent changeGameModeForPlayer(final GameType gameModeForPlayer, final org.bukkit.event.player.PlayerGameModeChangeEvent.Cause playerGameModeChangeCause, final net.kyori.adventure.text.@Nullable Component cancelMessage) {
 +        // Paper end - Expand PlayerGameModeChangeEvent
-         if (gameModeForPlayer == this.gameModeForPlayer) {
--            return false;
--        }
--
 +            return null; // Paper - Expand PlayerGameModeChangeEvent
 +        }
 +        // CraftBukkit start
@@ -73,25 +67,10 @@
 +            return event; // Paper - Expand PlayerGameModeChangeEvent
 +        }
 +        // CraftBukkit end
+ 
          Abilities abilities = this.player.getAbilities();
          this.setGameModeForPlayer(gameModeForPlayer, this.gameModeForPlayer);
-         if (abilities.flying && gameModeForPlayer != GameType.SPECTATOR && this.isInRangeOfGround()) {
-@@ -72,20 +_,23 @@
-         this.level
-             .getServer()
-             .getPlayerList()
--            .broadcastAll(new ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_GAME_MODE, this.player));
-+            .broadcastAll(new ClientboundPlayerInfoUpdatePacket(ClientboundPlayerInfoUpdatePacket.Action.UPDATE_GAME_MODE, this.player), this.player); // CraftBukkit
-         this.level.updateSleepingPlayerList();
-         if (gameModeForPlayer == GameType.CREATIVE) {
-             this.player.resetCurrentImpulseContext();
-         }
- 
--        return true;
-+        return event; // Paper - Expand PlayerGameModeChangeEvent
-     }
- 
-     protected void setGameModeForPlayer(GameType gameModeForPlayer, @Nullable GameType previousGameModeForPlayer) {
+@@ -85,7 +_,10 @@
          this.previousGameModeForPlayer = previousGameModeForPlayer;
          this.gameModeForPlayer = gameModeForPlayer;
          Abilities abilities = this.player.getAbilities();
@@ -102,83 +81,14 @@
      }
  
      private boolean isInRangeOfGround() {
-@@ -110,40 +_,39 @@
-     }
- 
-     public void tick() {
--        this.gameTicks++;
-+        // this.gameTicks = net.minecraft.server.MinecraftServer.currentTick; // CraftBukkit
-+        this.gameTicks = (int) this.level.getLagCompensationTick(); // Paper - lag compensate eating
-         if (this.hasDelayedDestroy) {
--            BlockState blockState = this.level.getBlockState(this.delayedDestroyPos);
--            if (blockState.isAir()) {
-+            BlockState blockState = this.level.getBlockStateIfLoaded(this.delayedDestroyPos); // Paper - Don't allow digging into unloaded chunks
-+            if (blockState == null || blockState.isAir()) { // Paper - Don't allow digging into unloaded chunks
-                 this.hasDelayedDestroy = false;
-             } else {
--                float destroyProgress = this.incrementDestroyProgress(blockState, this.delayedDestroyPos, this.delayedTickStart);
-+                float destroyProgress = this.incrementDestroyProgress(blockState, this.delayedDestroyPos, this.gameTicks - this.delayedTickStart); // Paper - fix delayed destroy using the start tick as ticks spent destroying
-                 if (destroyProgress >= 1.0F) {
-                     this.hasDelayedDestroy = false;
-                     this.destroyBlock(this.delayedDestroyPos);
-                 }
-             }
-         } else if (this.isDestroyingBlock) {
--            BlockState blockState = this.level.getBlockState(this.destroyPos);
-+            // Paper start - Don't allow digging into unloaded chunks; don't want to do same logic as above, return instead
-+            BlockState blockState = this.level.getBlockStateIfLoaded(this.destroyPos);
-+            if (blockState == null) {
-+                this.isDestroyingBlock = false;
-+                return;
-+            }
-+            // Paper end - Don't allow digging into unloaded chunks
-             if (blockState.isAir()) {
-                 this.level.destroyBlockProgress(this.player.getId(), this.destroyPos, -1);
-                 this.lastSentState = -1;
-                 this.isDestroyingBlock = false;
-             } else {
--                int ticksSpentDestroying = this.gameTicks - this.destroyProgressStart;
--                int event;
--                if (ticksSpentDestroying % 4 == 0) {
--                    event = 2020;
--                } else {
--                    event = 2019;
--                }
--
--                this.incrementDestroyProgress(blockState, this.destroyPos, ticksSpentDestroying);
--                this.level.levelEvent(null, event, this.destroyPos, this.destroyDirection.ordinal());
-+                this.incrementDestroyProgress(blockState, this.destroyPos, this.destroyProgressStart);
-             }
-         }
-     }
- 
--    private float incrementDestroyProgress(BlockState blockState, BlockPos delayedDestroyPos, int ticksSpentDestroying) {
-+    private float incrementDestroyProgress(BlockState blockState, BlockPos delayedDestroyPos, int destroyStartTick) {
-+        int ticksSpentDestroying = this.gameTicks - destroyStartTick;
-         float destroyProgress = blockState.getDestroyProgress(this.player, this.player.level(), delayedDestroyPos) * (ticksSpentDestroying + 1);
-         int state = (int)(destroyProgress * 10.0F);
-         if (state != this.lastSentState) {
-@@ -161,6 +_,10 @@
+@@ -163,6 +_,29 @@
      }
  
      public void handleBlockBreakAction(BlockPos pos, ServerboundPlayerActionPacket.Action action, Direction direction, int maxY, int sequence) {
-+        net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.LeftClickBlock event = net.neoforged.neoforge.common.CommonHooks.onLeftClickBlock(player, pos, direction, action);
++        net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.LeftClickBlock event = net.neoforged.neoforge.common.CommonHooks.onLeftClickBlock(this.player, pos, direction, action);
 +        if (event.isCanceled()) {
-+            return;
-+        }
-         if (!this.player.isWithinBlockInteractionRange(pos, 1.0)) {
-             if (this.isDestroyingBlock && action == ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK) {
-                 this.abortDestroyBlock(pos, sequence);
-@@ -179,16 +_,35 @@
-                 }
- 
-                 if (!this.level.mayInteract(this.player, pos)) {
 +                    // CraftBukkit start - fire PlayerInteractEvent
 +                    org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerInteractEvent(this.player, org.bukkit.event.block.Action.LEFT_CLICK_BLOCK, pos, direction, this.player.getInventory().getSelectedItem(), InteractionHand.MAIN_HAND);
-                     this.player.connection.send(new ClientboundBlockUpdatePacket(pos, this.level.getBlockState(pos)));
-                     this.debugLogging(pos, false, sequence, "may not interact");
--                    return;
--                }
 +                    this.capturedBlockEntity = true; // Paper - Send block entities after destroy prediction
 +                    // CraftBukkit end
 +                    return;
@@ -191,12 +101,6 @@
 +                    return;
 +                }
 +                // CraftBukkit end
- 
-                 if (this.player.getAbilities().instabuild) {
-                     this.destroyAndAck(pos, sequence, "creative destroy");
-                     return;
-                 }
- 
 +                // Spigot start - handle debug stick left click for non-creative
 +                if (this.player.getMainHandItem().is(net.minecraft.world.item.Items.DEBUG_STICK)
 +                        && ((net.minecraft.world.item.DebugStickItem) net.minecraft.world.item.Items.DEBUG_STICK).handleInteraction(this.player, this.level.getBlockState(pos), this.level, pos, false, this.player.getMainHandItem())) {
@@ -204,10 +108,10 @@
 +                }
 +                // Spigot end
 +
-                 if (this.player.blockActionRestricted(this.level, pos, this.gameModeForPlayer)) {
-                     this.player.connection.send(new ClientboundBlockUpdatePacket(pos, this.level.getBlockState(pos)));
-                     this.debugLogging(pos, false, sequence, "block action restricted");
-@@ -198,7 +_,7 @@
+         if (!this.player.isWithinBlockInteractionRange(pos, 1.0)) {
+             if (this.isDestroyingBlock && action == ServerboundPlayerActionPacket.Action.ABORT_DESTROY_BLOCK) {
+                 this.abortDestroyBlock(pos, sequence);
+@@ -200,7 +_,7 @@
                  this.destroyProgressStart = this.gameTicks;
                  float progress = 1.0F;
                  BlockState blockState = this.level.getBlockState(pos);
@@ -216,7 +120,7 @@
                      EnchantmentHelper.onHitBlock(
                          this.level,
                          this.player.getMainHandItem(),
-@@ -209,10 +_,28 @@
+@@ -211,13 +_,32 @@
                          blockState,
                          item -> this.player.onEquippedItemBroken(item, EquipmentSlot.MAINHAND)
                      );
@@ -245,7 +149,11 @@
                  if (!blockState.isAir() && progress >= 1.0F) {
                      this.destroyAndAck(pos, sequence, "insta mine");
                  } else {
-@@ -270,6 +_,8 @@
++                } else {
+                     if (this.isDestroyingBlock) {
+                         this.player.connection.send(new ClientboundBlockUpdatePacket(this.destroyPos, this.level.getBlockState(this.destroyPos)));
+                         this.debugLogging(pos, false, sequence, "abort destroying since another started (client insta mine, server disagreed)");
+@@ -272,6 +_,8 @@
  
          this.level.destroyBlockProgress(this.player.getId(), pos, -1);
          this.debugLogging(pos, true, sequence, "aborted destroying");
@@ -254,7 +162,7 @@
      }
  
      public void destroyAndAck(BlockPos pos, int sequence, String exitId) {
-@@ -282,10 +_,38 @@
+@@ -284,11 +_,41 @@
      }
  
      public boolean destroyBlock(BlockPos pos) {
@@ -263,6 +171,7 @@
 -        if (!this.player.getMainHandItem().canDestroyBlock(state, this.level, pos, this.player)) {
 -            return false;
 -        }
+-
 +        if (BanBlock.check(state)) return false; // Youer
 +        if (BanItem.check(this.player)) return false; // Youer
 +        var event = net.neoforged.neoforge.common.CommonHooks.fireBlockBreak(level, gameModeForPlayer, player, pos, state);
@@ -293,17 +202,15 @@
 +        }
 +        if (this.player.level().purpurConfig.slabHalfBreak && this.player.isShiftKeyDown() && state.getBlock() instanceof net.minecraft.world.level.block.SlabBlock && ((net.minecraft.world.level.block.SlabBlock) state.getBlock()).halfBreak(state, pos, this.player)) return true; // Purpur - Break individual slabs when sneaking
 +        // CraftBukkit end
- 
++
++        BlockEntity blockEntity = this.level.getBlockEntity(pos);
++        Block block = state.getBlock();
          BlockEntity blockEntity = this.level.getBlockEntity(pos);
          Block block = state.getBlock();
-@@ -298,29 +_,72 @@
-             return false;
+         if (block instanceof GameMasterBlock && !this.player.canUseGameMasterBlocks()) {
+@@ -301,28 +_,43 @@
          }
  
-+        // CraftBukkit start - capture all item additions to the world
-+        org.bukkit.block.BlockState bState = bblock.getState();
-+        this.level.captureDrops = new java.util.ArrayList<>();
-+        // CraftBukkit end
          BlockState adjustedState = block.playerWillDestroy(this.level, pos, state, this.player);
 -        boolean changed = this.level.removeBlock(pos, false);
 -        if (SharedConstants.DEBUG_BLOCK_BREAK) {
@@ -313,83 +220,56 @@
 -        if (changed) {
 -            block.destroy(this.level, pos, adjustedState);
 -        }
--
--        if (this.player.preventsBlockDrops()) {
--            return true;
--        }
  
-         ItemStack itemStack = this.player.getMainHandItem();
--        ItemStack destroyedWith = itemStack.copy();
--        boolean canDestroy = this.player.hasCorrectToolForDrops(adjustedState);
--        itemStack.mineBlock(this.level, adjustedState, pos, this.player);
--        if (changed && canDestroy) {
--            block.playerDestroy(this.level, this.player, pos, adjustedState, blockEntity, destroyedWith);
-+        ItemStack destroyedWith = null; // Paper - Trigger bee_nest_destroyed trigger in the correct place
-+        boolean canDestroy = false; // Paper - Trigger bee_nest_destroyed trigger in the correct place
-+        boolean changed;
-+        if (this.player.preventsBlockDrops()) {
-+            changed = removeBlock(pos, adjustedState, false, itemStack.copy());
-+        } else {
-+            destroyedWith = itemStack.copy(); // Paper
-+            canDestroy = adjustedState.canHarvestBlock(this.level, pos, this.player); // previously player.hasCorrectToolForDrops(blockstate)
-+            itemStack.mineBlock(this.level, adjustedState, pos, this.player);
-+            changed = removeBlock(pos, adjustedState, canDestroy, destroyedWith.copy());
-+
-+            if (changed && canDestroy) {
-+                block.playerDestroy(this.level, this.player, pos, adjustedState, blockEntity, destroyedWith, breakEvent.isDropItems(), false); // CraftBukkit - honour BlockBreakEvent#setDropItems, the event's experience is dropped below
-+            }
-+        }
-+
-+        // CraftBukkit start - capture all item additions to the world
-+        List<net.minecraft.world.entity.item.ItemEntity> itemsToDrop = this.level.captureDrops; // Paper - capture all item additions to the world
-+        this.level.captureDrops = null; // Paper - capture all item additions to the world; Remove this earlier so that we can actually drop stuff
-+        if (breakEvent.isDropItems()) {
-+            org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockDropItemEvent(bblock, bState, this.player, itemsToDrop); // Paper - capture all item additions to the world
-+        }
-+        // CraftBukkit end
-+
-+        if (changed) {
-+            block.popExperience(this.level, pos, breakEvent.getExpToDrop(), this.player); // CraftBukkit - BlockBreakEvent experience
-+        }
-+
-+        // Paper start - Trigger bee_nest_destroyed trigger in the correct place (check impls of block#playerDestroy)
-+        if (destroyedWith != null
-+            && changed && canDestroy && breakEvent.isDropItems()
-+            && block instanceof net.minecraft.world.level.block.BeehiveBlock
-+            && blockEntity instanceof net.minecraft.world.level.block.entity.BeehiveBlockEntity beehiveBlockEntity) {
-+            net.minecraft.advancements.triggers.CriteriaTriggers.BEE_NEST_DESTROYED.trigger(this.player, state, destroyedWith, beehiveBlockEntity.getOccupantCount());
-+        }
-+        // Paper end - Trigger bee_nest_destroyed trigger in the correct place
-+
-+        // Neo: Fire the PlayerDestroyItemEvent if the tool was broken at any point during the break process
-+        if (itemStack.isEmpty() && destroyedWith != null && !destroyedWith.isEmpty()) {
-+            net.neoforged.neoforge.event.EventHooks.onPlayerDestroyItem(this.player, destroyedWith, InteractionHand.MAIN_HAND);
+         if (this.player.preventsBlockDrops()) {
++            this.removeBlock(pos, adjustedState, false, player.getMainHandItem().copy());
+             return true;
          }
  
+         ItemStack itemStack = this.player.getMainHandItem();
+         ItemStack destroyedWith = itemStack.copy();
+-        boolean canDestroy = this.player.hasCorrectToolForDrops(adjustedState);
++        boolean canDestroy = adjustedState.canHarvestBlock(this.level, pos, this.player); // previously player.hasCorrectToolForDrops(blockstate)
+         itemStack.mineBlock(this.level, adjustedState, pos, this.player);
++        boolean changed = this.removeBlock(pos, adjustedState, canDestroy, destroyedWith.copy());
++
+         if (changed && canDestroy) {
+             block.playerDestroy(this.level, this.player, pos, adjustedState, blockEntity, destroyedWith);
+         }
+ 
++        // Neo: Fire the PlayerDestroyItemEvent if the tool was broken at any point during the break process
++        if (itemStack.isEmpty() && !destroyedWith.isEmpty()) {
++            net.neoforged.neoforge.event.EventHooks.onPlayerDestroyItem(this.player, destroyedWith, InteractionHand.MAIN_HAND);
++        }
++
          return true;
 +    }
 +
-+    /**
-+     * Neo: Patched-in method that handles actual removal of blocks for {@link #destroyBlock(BlockPos)}.
-+     *
-+     * @param pos The block pos of the destroyed block
-+     * @param state The state of the destroyed block
-+     * @param canHarvest If the player breaking the block can harvest the drops of the block
-+     * @param toolStack The players main-hand prior to destroying the block and applying damage to the tool.
-+     * @return If the block was removed, as reported by {@link BlockState#onDestroyedByPlayer}.
-+     */
++    /// Neo: Patched-in method that handles actual removal of blocks for [#destroyBlock(BlockPos)].
++    ///
++    /// @param pos        The block pos of the destroyed block
++    /// @param state      The state of the destroyed block
++    /// @param canHarvest If the player breaking the block can harvest the drops of the block
++    /// @param toolStack  The players main-hand prior to destroying the block and applying damage to the tool.
++    /// @return if the block was removed, as reported by [BlockState#onDestroyedByPlayer].
 +    private boolean removeBlock(BlockPos pos, BlockState state, boolean canHarvest, ItemStack toolStack) {
 +        boolean removed = state.onDestroyedByPlayer(this.level, pos, this.player, toolStack, canHarvest, this.level.getFluidState(pos));
-+        if (removed)
++        if (removed) {
 +            state.getBlock().destroy(this.level, pos, state);
++        }
 +        return removed;
      }
  
      public InteractionResult useItem(ServerPlayer player, Level level, ItemStack itemStack, InteractionHand hand) {
-@@ -332,8 +_,12 @@
+@@ -334,8 +_,17 @@
              return InteractionResult.PASS;
          }
  
++        InteractionResult cancelResult = net.neoforged.neoforge.common.CommonHooks.onItemRightClick(player, hand);
++        if (cancelResult != null) {
++            return InteractionResult.PASS;
++        }
++
 +        InteractionResult cancelResult = net.neoforged.neoforge.common.CommonHooks.onItemRightClick(player, hand);
 +        if (cancelResult != null) return cancelResult;
 +
@@ -399,112 +279,49 @@
          InteractionResult result = itemStack.use(level, player, hand);
          ItemStack resultStack;
          if (result instanceof InteractionResult.Success success) {
-@@ -362,48 +_,75 @@
-         }
- 
-         if (!player.isUsingItem()) {
--            player.inventoryMenu.sendAllDataToRemote();
-+            // Paper start - Optimize sendAllDataToRemote calls
-+            // This is a weird one where the Vanilla behavior is from an ancient version, but also isn't calling startUsingItem on certain instant-use items
-+            // TODO Check up on this proper, possibly remove all and move into more specific places
-+            if (io.papermc.paper.util.MCUtil.clientPredictsInteraction(player, net.minecraft.world.level.block.Blocks.AIR.defaultBlockState(), stackBeforeUse)) {
-+                player.inventoryMenu.forceHeldSlot(hand);
-+            }
-+            player.inventoryMenu.broadcastChanges();
-+            // Paper end - Optimize sendAllDataToRemote calls
-         }
- 
-         return result;
-     }
- 
-+
-+    // CraftBukkit start - whole method
-+    public boolean interactResult = false;
-+    public boolean firedInteract = false;
-+    public BlockPos interactPosition;
-+    public InteractionHand interactHand;
-+    public ItemStack interactItemStack;
-     public InteractionResult useItemOn(ServerPlayer player, Level level, ItemStack itemStack, InteractionHand hand, BlockHitResult hitResult) {
-+        if (BanItem.checkMoShou(player, itemStack)) {
-+            player.setItemInHand(hand, ItemStack.EMPTY);
-+            return InteractionResult.FAIL;
-+        }
-+        if (BanItem.check(player, itemStack)) return InteractionResult.FAIL;
-+        if (shiftClickMended(itemStack)) return InteractionResult.SUCCESS; // Purpur - Shift right click to use exp for mending
-         BlockPos pos = hitResult.getBlockPos();
-         BlockState state = level.getBlockState(pos);
-+        if (BanBlock.check(state) || BanItem.check(player, state.getBlock().asItem().getDefaultInstance())) {
-+            callUseItemOn(state); // Youer
-+            return InteractionResult.FAIL;
-+        }
-+        boolean cancelledBlock = false;
-+        boolean cancelledItem = false; // Paper - correctly handle items on cooldown
-         if (!state.getBlock().isEnabled(level.enabledFeatures())) {
+@@ -377,6 +_,10 @@
              return InteractionResult.FAIL;
          }
  
--        if (this.gameModeForPlayer == GameType.SPECTATOR) {
 +        net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.RightClickBlock event = net.neoforged.neoforge.common.CommonHooks.onRightClickBlock(player, hand, pos, hitResult);
-+        if (event.isCanceled()) return event.getCancellationResult();
-+
-+        PlayerInteractEvent bukkitevent = org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerInteractEvent(player, org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK, pos, hitResult.getDirection(), itemStack, cancelledBlock, cancelledItem, hand, hitResult.getLocation()); // Paper - correctly handle items on cooldown
-+        this.firedInteract = true;
-+        this.interactResult = bukkitevent.useItemInHand() == org.bukkit.event.Event.Result.DENY;
-+        this.interactPosition = pos.immutable();
-+        this.interactHand = hand;
-+        this.interactItemStack = itemStack.copy();
-+
-+        if (bukkitevent.useInteractedBlock() == Event.Result.DENY) {
-+            callUseItemOn(state); // Youer
-+            return (bukkitevent.useItemInHand() != Event.Result.ALLOW) ? InteractionResult.SUCCESS : InteractionResult.PASS;
-+        } else if (this.gameModeForPlayer == GameType.SPECTATOR) {
++        if (event.isCanceled()) {
++            return event.getCancellationResult();
++        }
+         if (this.gameModeForPlayer == GameType.SPECTATOR) {
              MenuProvider menuProvider = state.getMenuProvider(level, pos);
--            if (menuProvider != null) {
--                player.openMenu(menuProvider);
--                return InteractionResult.CONSUME;
--            }
--
--            if (state.getBlock() instanceof Portal portal) {
--                ServerLevel serverLevel = player.level();
--                TeleportTransition teleportTransition = portal.getPortalDestination(serverLevel, player, pos);
--                if (teleportTransition != null) {
--                    if (player.getCamera() != player) {
--                        player.setCamera(player);
--                    }
--
--                    player.teleportToPortalDestination(serverLevel, teleportTransition);
--                } else {
--                    player.sendOverlayMessage(Component.translatable("spectator.cannot_teleport").withStyle(ChatFormatting.RED));
--                }
--
--                return InteractionResult.CONSUME;
-+            if (menuProvider != null && player.openMenu(menuProvider).isPresent()) { // Paper - Fix InventoryOpenEvent cancellation
-+                return InteractionResult.SUCCESS;
-             } else {
+             if (menuProvider != null) {
+@@ -402,10 +_,17 @@
                  return InteractionResult.PASS;
              }
          } else {
 +            UseOnContext context = new UseOnContext(player, hand, hitResult);
-+            if (event.getUseItem() != net.minecraft.util.TriState.FALSE) {
++            if (!event.getUseItem().isFalse()) {
 +                InteractionResult result = itemStack.onItemUseFirst(context);
-+                if (result != InteractionResult.PASS) return result;
++                if (result != InteractionResult.PASS) {
++                    return result;
++                }
 +            }
              boolean haveSomethingInOurHands = !player.getMainHandItem().isEmpty() || !player.getOffhandItem().isEmpty();
 -            boolean suppressUsingBlock = player.isSecondaryUseActive() && haveSomethingInOurHands;
 +            boolean suppressUsingBlock = (player.isSecondaryUseActive() && haveSomethingInOurHands) && !(player.getMainHandItem().doesSneakBypassUse(level, pos, player) && player.getOffhandItem().doesSneakBypassUse(level, pos, player));
              ItemStack usedItemStack = itemStack.copy();
 -            if (!suppressUsingBlock) {
-+            if (event.getUseBlock().isTrue() || (event.getUseBlock().isDefault() && (!suppressUsingBlock || (player.level().purpurConfig.composterBulkProcess && state.is(net.minecraft.world.level.block.Blocks.COMPOSTER))))) { // Purpur - Sneak to bulk process composter
++            if (event.getUseBlock().isTrue() || (event.getUseBlock().isDefault() && !suppressUsingBlock)) {
                  InteractionResult itemUse = state.useItemOn(player.getItemInHand(hand), level, player, hand, hitResult);
                  if (itemUse.consumesAction()) {
                      CriteriaTriggers.ITEM_USED_ON_BLOCK.trigger(player, pos, usedItemStack);
-@@ -419,29 +_,28 @@
+@@ -421,35 +_,36 @@
                  }
              }
  
 -            if (!itemStack.isEmpty() && !player.getCooldowns().isOnCooldown(itemStack)) {
 -                UseOnContext context = new UseOnContext(player, hand, hitResult);
 -                InteractionResult result;
++            if (event.getUseItem().isTrue() || (!itemStack.isEmpty() && !player.getCooldowns().isOnCooldown(itemStack))) {
++                if (event.getUseItem().isFalse()) {
++                }
++            }
++
 +            if (event.getUseItem().isTrue() || (!itemStack.isEmpty() && !this.interactResult)) { // add !interactResult SPIGOT-764
 +                if (event.getUseItem().isFalse()) return InteractionResult.PASS;
 +                InteractionResult success;
@@ -540,34 +357,9 @@
                  return InteractionResult.PASS;
              }
          }
-@@ -450,4 +_,30 @@
-     public void setLevel(ServerLevel newLevel) {
+-    }
+-
+-    public void setLevel(ServerLevel newLevel) {
          this.level = newLevel;
      }
-+
-+    public void callUseItemOn(BlockState blockstate) {
-+        // Paper start - Don't resync blocks
-+        if (blockstate.getBlock() instanceof CakeBlock) {
-+            player.getBukkitEntity().sendHealthUpdate(); // SPIGOT-1341 - reset health for cake
-+        } else if (blockstate.is(Blocks.JIGSAW) || blockstate.is(Blocks.STRUCTURE_BLOCK) || blockstate.getBlock() instanceof net.minecraft.world.level.block.CommandBlock) {
-+            player.connection.send(new net.minecraft.network.protocol.game.ClientboundContainerClosePacket(this.player.containerMenu.containerId));
-+        }
-+        // Paper end - extend Player Interact cancellation
-+        player.getBukkitEntity().updateInventory(); // SPIGOT-2867
-+        this.player.resyncUsingItem(this.player); // Paper - Properly cancel usable items
-+    }
-+
-+    // Purpur start - Shift right click to use exp for mending
-+    public boolean shiftClickMended(ItemStack itemstack) {
-+        if (this.player.level().purpurConfig.shiftRightClickRepairsMendingPoints > 0 && this.player.isShiftKeyDown() && this.player.getBukkitEntity().hasPermission("purpur.mending_shift_click")) {
-+            int points = Math.min(this.player.totalExperience, this.player.level().purpurConfig.shiftRightClickRepairsMendingPoints);
-+            if (points > 0 && itemstack.isDamaged() && net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(net.minecraft.world.item.enchantment.Enchantments.MENDING, itemstack) > 0) {
-+                this.player.giveExperiencePoints(itemstack.getDamageValue() == 1 ? -2 : -points);
-+                this.player.level().addFreshEntity(new net.minecraft.world.entity.ExperienceOrb(this.player.level(), this.player.getX(), this.player.getY(), this.player.getZ(), itemstack.getDamageValue() == 1 ? 1 : points, org.bukkit.entity.ExperienceOrb.SpawnReason.UNKNOWN, this.player, this.player));
-+                return true;
-+            }
-+        }
-+        return false;
-+    }
-+    // Purpur end - Shift right click to use exp for mending
  }

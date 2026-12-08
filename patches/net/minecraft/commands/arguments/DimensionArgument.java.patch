@@ -1,0 +1,74 @@
+--- a/net/minecraft/commands/arguments/DimensionArgument.java
++++ b/net/minecraft/commands/arguments/DimensionArgument.java
+@@ -12,7 +_,7 @@
+ import java.util.stream.Collectors;
+ import java.util.stream.Stream;
+ import net.minecraft.commands.CommandSourceStack;
+-import net.minecraft.commands.suggestions.SuggestionContext;
++import net.minecraft.commands.SharedSuggestionProvider;
+ import net.minecraft.core.registries.Registries;
+ import net.minecraft.network.chat.Component;
+ import net.minecraft.resources.Identifier;
+@@ -20,9 +_,7 @@
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.world.level.Level;
+ 
+-public class DimensionArgument implements SerializableArgument.ContextFree<ResourceKey<Level>> {
+-    public static final DimensionArgument INSTANCE = new DimensionArgument();
+-    public static final SerializableArgument.Type<DimensionArgument> TYPE = SerializableArgument.singletonType(INSTANCE);
++public class DimensionArgument implements ArgumentType<Identifier> {
+     private static final Collection<String> EXAMPLES = Stream.of(Level.OVERWORLD, Level.NETHER)
+         .map(key -> key.identifier().toString())
+         .collect(Collectors.toList());
+@@ -30,21 +_,15 @@
+         value -> Component.translatableEscape("argument.dimension.invalid", value)
+     );
+ 
+-    private DimensionArgument() {
+-    }
+-
+-    @Override
+-    public SerializableArgument.Type<DimensionArgument> type() {
+-        return TYPE;
+-    }
+-
+-    public ResourceKey<Level> parse(StringReader reader) throws CommandSyntaxException {
+-        return ResourceKey.create(Registries.DIMENSION, Identifier.read(reader));
+-    }
+-
+-    @Override
+-    public CompletableFuture<Suggestions> listSuggestions(CommandContext<? extends SuggestionContext> context, SuggestionsBuilder builder) {
+-        return SuggestionContext.suggestResource(context.getSource().levels().stream().map(ResourceKey::identifier), builder);
++    public Identifier parse(StringReader reader) throws CommandSyntaxException {
++        return Identifier.read(reader);
++    }
++
++    @Override
++    public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
++        return context.getSource() instanceof SharedSuggestionProvider
++            ? SharedSuggestionProvider.suggestResource(((SharedSuggestionProvider)context.getSource()).levels().stream().map(ResourceKey::identifier), builder)
++            : Suggestions.empty();
+     }
+ 
+     @Override
+@@ -52,15 +_,16 @@
+         return EXAMPLES;
+     }
+ 
+-    public static ArgumentType<ResourceKey<Level>> dimension() {
+-        return INSTANCE.toBrigadier();
++    public static DimensionArgument dimension() {
++        return new DimensionArgument();
+     }
+ 
+     public static ServerLevel getDimension(CommandContext<CommandSourceStack> context, String name) throws CommandSyntaxException {
+-        ResourceKey<Level> key = context.getArgument(name, ResourceKey.class);
++        Identifier location = context.getArgument(name, Identifier.class);
++        ResourceKey<Level> key = ResourceKey.create(Registries.DIMENSION, location);
+         ServerLevel level = context.getSource().getServer().getLevel(key);
+         if (level == null) {
+-            throw ERROR_INVALID_VALUE.create(key.identifier());
++            throw ERROR_INVALID_VALUE.create(location);
+         } else {
+             return level;
+         }

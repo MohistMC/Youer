@@ -4,10 +4,10 @@
  package net.minecraft.world.level.material;
  
 +import com.mohistmc.youer.util.tps.TPSUtil;
- import java.util.Optional;
  import net.minecraft.core.BlockPos;
  import net.minecraft.core.Direction;
-@@ -94,7 +_,14 @@
+ import net.minecraft.core.particles.ParticleTypes;
+@@ -78,7 +_,14 @@
                      BlockState blockState = level.getBlockState(testPos);
                      if (blockState.isAir()) {
                          if (this.hasFlammableNeighbours(level, testPos)) {
@@ -23,7 +23,7 @@
                              return;
                          }
                      } else if (blockState.is(BlockTags.BLOCKS_LAVA_FIRE_SPREAD)) {
-@@ -108,8 +_,17 @@
+@@ -92,8 +_,9 @@
                          return;
                      }
  
@@ -31,19 +31,11 @@
 -                        level.setBlockAndUpdate(testPos.above(), BaseFireBlock.getState(level, testPos));
 +                    // Neo: add side context to flammability check
 +                    if (level.isEmptyBlock(testPos.above()) && this.isFlammable(level, testPos, Direction.UP)) {
-+                        // CraftBukkit start - Prevent lava putting something on fire
-+                        BlockPos up = testPos.above();
-+                        if (level.getBlockState(up).getBlock() != Blocks.FIRE) {
-+                            if (org.bukkit.craftbukkit.event.CraftEventFactory.callBlockIgniteEvent(level, up, pos).isCancelled()) {
-+                                continue;
-+                            }
-+                        }
-+                        // CraftBukkit end
 +                        level.setBlockAndUpdate(testPos.above(), net.neoforged.neoforge.event.EventHooks.fireFluidPlaceBlockEvent(level, testPos.above(), pos, BaseFireBlock.getState(level, testPos)));
                      }
                  }
              }
-@@ -118,14 +_,15 @@
+@@ -102,19 +_,20 @@
  
      @Override
      protected void entityInside(Level level, BlockPos pos, Entity entity, InsideBlockEffectApplier effectApplier) {
@@ -51,6 +43,11 @@
          effectApplier.apply(InsideBlockEffectType.CLEAR_FREEZE);
          effectApplier.apply(InsideBlockEffectType.LAVA_IGNITE);
 -        effectApplier.runAfter(InsideBlockEffectType.LAVA_IGNITE, Entity::lavaHurt);
+-    }
+-
+-    @Override
+-    public double getFlowScale(Level level) {
+-        return level.environmentAttributes().getDimensionValue(EnvironmentAttributes.FAST_LAVA) ? 0.007 : 0.0023333333333333335;
 +        effectApplier.runAfter(InsideBlockEffectType.LAVA_IGNITE, ignitedEntity -> ignitedEntity.lavaHurt(savedPos)); // Paper - track lava contact
      }
  
@@ -58,10 +55,15 @@
          for (Direction direction : Direction.values()) {
 -            if (this.isFlammable(level, pos.relative(direction))) {
 +            if (this.isFlammable(level, pos.relative(direction), direction.getOpposite())) {
++                return true;
++            }
++        }
++        for (Direction direction : Direction.values()) {
++            if (this.isFlammable(level, pos.relative(direction), direction.getOpposite())) {
                  return true;
              }
          }
-@@ -133,6 +_,16 @@
+@@ -122,6 +_,16 @@
          return false;
      }
  
@@ -78,19 +80,17 @@
      private boolean isFlammable(LevelReader level, BlockPos pos) {
          return level.isInsideBuildHeight(pos.getY()) && !level.hasChunkAt(pos) ? false : level.getBlockState(pos).ignitedByLava();
      }
-@@ -172,9 +_,21 @@
-         return state.getHeight(level, pos) >= 0.44444445F && other.is(FluidTags.WATER);
-     }
+@@ -153,7 +_,19 @@
  
+     @Override
+     public int getTickDelay(LevelReader level) {
+-        return isFastLava(level) ? 10 : 30;
 +    // DivineMC start - Lag compensation
 +    private int lagCompensation(int original, ServerLevel level) {
 +        return TPSUtil.tt20(original, true, level);
 +    }
 +    // DivineMC end - Lag compensation
 +
-     @Override
-     public int getTickDelay(LevelReader level) {
--        return isFastLava(level) ? 10 : 30;
 +        // DivineMC start - Lag compensation
 +        int original = level.getWorldBorder().world != null ? (isFastLava(level) ? level.getWorldBorder().world.purpurConfig.lavaSpeedNether : level.getWorldBorder().world.purpurConfig.lavaSpeedNotNether) : (isFastLava(level) ? 10 : 30); // Purpur - Make lava flow speed configurable
 +        if (level instanceof ServerLevel serverLevel) {
@@ -101,7 +101,7 @@
      }
  
      @Override
-@@ -196,6 +_,13 @@
+@@ -175,6 +_,13 @@
          level.levelEvent(1501, pos, 0);
      }
  
@@ -115,9 +115,12 @@
      @Override
      protected boolean canConvertToSource(ServerLevel level) {
          return level.getGameRules().get(GameRules.LAVA_SOURCE_CONVERSION);
-@@ -207,7 +_,11 @@
+@@ -184,9 +_,13 @@
+     protected void spreadTo(LevelAccessor level, BlockPos pos, BlockState state, Direction direction, FluidState target) {
+         if (direction == Direction.DOWN) {
              FluidState fluidState = level.getFluidState(pos);
-             if (this.is(FluidTags.LAVA) && fluidState.is(FluidTags.WATER)) {
+-            if (fluidState.is(FluidTags.WATER)) {
++            if (this.is(FluidTags.LAVA) && fluidState.is(FluidTags.WATER)) {
                  if (state.getBlock() instanceof LiquidBlock) {
 -                    level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
 +                    // CraftBukkit start
@@ -128,12 +131,3 @@
                  }
  
                  this.fizz(level, pos);
-@@ -225,7 +_,7 @@
- 
-     @Override
-     protected float getExplosionResistance() {
--        return 100.0F;
-+        return Blocks.LAVA.getExplosionResistance(); // Paper - Get explosion resistance from actual block
-     }
- 
-     @Override

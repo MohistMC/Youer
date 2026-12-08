@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/commands/ReloadCommand.java
 +++ b/net/minecraft/server/commands/ReloadCommand.java
-@@ -16,7 +_,7 @@
+@@ -17,7 +_,7 @@
      private static final Logger LOGGER = LogUtils.getLogger();
  
      public static void reloadPacks(Collection<String> selectedPacks, CommandSourceStack source) {
@@ -9,32 +9,20 @@
              LOGGER.warn("Failed to execute reload", throwable);
              source.sendFailure(Component.translatable("commands.reload.failure"));
              return null;
-@@ -24,7 +_,7 @@
+@@ -25,7 +_,7 @@
      }
  
      private static Collection<String> discoverNewPacks(PackRepository packRepository, WorldData worldData, Collection<String> currentPacks) {
 -        packRepository.reload();
 +        packRepository.reload(true); // Paper - will perform a full reload
-         Collection<String> selected = Lists.newArrayList(currentPacks);
+         Collection<String> selected = new ArrayList<>(currentPacks);
          Collection<String> disabled = worldData.getDataConfiguration().dataPacks().getDisabled();
  
-@@ -34,8 +_,19 @@
+@@ -35,6 +_,7 @@
              }
          }
  
 +        net.neoforged.neoforge.resource.ResourcePackLoader.reorderNewlyDiscoveredPacks(selected, currentPacks, packRepository);
          return selected;
      }
-+
-+    // CraftBukkit start
-+    public static void reload(MinecraftServer server) {
-+        PackRepository packrepository = server.getPackRepository();
-+        WorldData worlddata = server.getWorldData();
-+        Collection<String> selectedIds = packrepository.getSelectedIds();
-+        Collection<String> collection = discoverNewPacks(packrepository, worlddata, selectedIds);
-+        server.reloadResources(collection, io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause.PLUGIN); // Paper - Add ServerResourcesReloadedEvent
-+    }
-+    // CraftBukkit end
  
-     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
-         dispatcher.register(Commands.literal("reload").requires(Commands.hasPermission(Commands.LEVEL_GAMEMASTERS)).executes(s -> {

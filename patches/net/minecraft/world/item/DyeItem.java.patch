@@ -1,6 +1,14 @@
 --- a/net/minecraft/world/item/DyeItem.java
 +++ b/net/minecraft/world/item/DyeItem.java
-@@ -11,6 +_,7 @@
+@@ -3,10 +_,15 @@
+ import net.minecraft.core.component.DataComponents;
+ import net.minecraft.sounds.SoundEvents;
+ import net.minecraft.sounds.SoundSource;
++import net.minecraft.world.InteractionHand;
++import net.minecraft.world.InteractionResult;
++import net.minecraft.world.entity.LivingEntity;
++import net.minecraft.world.entity.animal.sheep.Sheep;
+ import net.minecraft.world.entity.player.Player;
  import net.minecraft.world.level.Level;
  import net.minecraft.world.level.block.entity.SignBlockEntity;
  import net.minecraft.world.level.block.entity.SignTextSlot;
@@ -8,11 +16,16 @@
  
  public class DyeItem extends Item implements SignApplicator {
      public DyeItem(Item.Properties properties) {
-@@ -24,7 +_,17 @@
-             if (dyeColor != null && sheep.getColor() != dyeColor) {
-                 sheep.level().playSound(player, sheep, SoundEvents.DYE_USE, SoundSource.PLAYERS, 1.0F, 1.0F);
-                 if (!player.level().isClientSide()) {
--                    sheep.setColor(dyeColor);
+@@ -14,10 +_,38 @@
+     }
+ 
+     @Override
++    public InteractionResult interactLivingEntity(ItemStack itemStack, Player player, LivingEntity target, InteractionHand type) {
++        if (target instanceof Sheep sheep && sheep.isAlive() && !sheep.isSheared()) {
++            DyeColor dyeColor = itemStack.get(DataComponents.DYE);
++            if (dyeColor != null && sheep.getColor() != dyeColor) {
++                sheep.level().playSound(player, sheep, SoundEvents.DYE_USE, SoundSource.PLAYERS, 1.0F, 1.0F);
++                if (!player.level().isClientSide()) {
 +                    // CraftBukkit start
 +                    byte bColor = (byte) dyeColor.getId();
 +                    org.bukkit.event.entity.SheepDyeWoolEvent event = new org.bukkit.event.entity.SheepDyeWoolEvent((org.bukkit.entity.Sheep) sheep.getBukkitEntity(), org.bukkit.DyeColor.getByWoolData(bColor), (org.bukkit.entity.Player) player.getBukkitEntity());
@@ -24,6 +37,22 @@
 +
 +                    sheep.setColor(DyeColor.byId((byte) event.getColor().getWoolData()));
 +                    // CraftBukkit end
-                     itemStack.shrink(1);
-                 }
- 
++                    itemStack.shrink(1);
++                }
++
++                return InteractionResult.SUCCESS;
++            }
++        }
++
++        return InteractionResult.PASS;
++    }
++
++    @Override
+     public boolean tryApplyToSign(Level level, SignBlockEntity sign, SignTextSlot slot, ItemStack item, Player player) {
+         DyeColor dye = item.get(DataComponents.DYE);
+         if (dye != null && sign.updateText(text -> text.withColor(dye), slot)) {
+-            level.playSound(null, sign.getBlockPos(), SoundEvents.DYE_USE, SoundSource.BLOCKS);
++            level.playSound(null, sign.getBlockPos(), SoundEvents.DYE_USE, SoundSource.BLOCKS, 1.0F, 1.0F);
+             return true;
+         } else {
+             return false;

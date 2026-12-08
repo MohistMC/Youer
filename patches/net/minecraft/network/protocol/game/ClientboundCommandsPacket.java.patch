@@ -1,26 +1,282 @@
 --- a/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java
 +++ b/net/minecraft/network/protocol/game/ClientboundCommandsPacket.java
-@@ -6,6 +_,8 @@
+@@ -2,50 +_,43 @@
+ 
+ import com.mojang.brigadier.arguments.ArgumentType;
+ import com.mojang.brigadier.builder.ArgumentBuilder;
+-import com.mojang.brigadier.suggestion.SuggestionProvider;
+ import com.mojang.brigadier.tree.ArgumentCommandNode;
  import com.mojang.brigadier.tree.CommandNode;
  import com.mojang.brigadier.tree.LiteralCommandNode;
  import com.mojang.brigadier.tree.RootCommandNode;
+-import io.netty.buffer.ByteBuf;
 +import io.netty.buffer.Unpooled;
 +import io.papermc.paper.configuration.GlobalConfiguration;
  import it.unimi.dsi.fastutil.ints.IntOpenHashSet;
  import it.unimi.dsi.fastutil.ints.IntSet;
  import it.unimi.dsi.fastutil.ints.IntSets;
-@@ -28,6 +_,7 @@
++import it.unimi.dsi.fastutil.objects.Object2IntMap;
++import it.unimi.dsi.fastutil.objects.Object2IntMaps;
++import it.unimi.dsi.fastutil.objects.Object2IntOpenHashMap;
+ import it.unimi.dsi.fastutil.objects.ObjectArrayList;
+-import it.unimi.dsi.fastutil.objects.Reference2IntMap;
+-import it.unimi.dsi.fastutil.objects.Reference2IntMaps;
+-import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
+ import java.util.ArrayDeque;
+ import java.util.List;
+ import java.util.Queue;
+ import java.util.function.BiPredicate;
+-import java.util.function.ToIntFunction;
+-import net.minecraft.commands.arguments.SerializableArgument;
+-import net.minecraft.commands.arguments.SerializableArgumentTypes;
+-import net.minecraft.commands.suggestions.CustomSuggestion;
+-import net.minecraft.commands.suggestions.SerializableCustomSuggestion;
+-import net.minecraft.commands.suggestions.SerializableSuggestionTypes;
+-import net.minecraft.core.RegistryAccess;
++import net.minecraft.commands.CommandBuildContext;
++import net.minecraft.commands.synchronization.ArgumentTypeInfo;
++import net.minecraft.commands.synchronization.ArgumentTypeInfos;
+ import net.minecraft.core.registries.BuiltInRegistries;
+-import net.minecraft.network.RegistryFriendlyByteBuf;
++import net.minecraft.network.FriendlyByteBuf;
+ import net.minecraft.network.codec.ByteBufCodecs;
+ import net.minecraft.network.codec.StreamCodec;
+ import net.minecraft.network.protocol.Packet;
  import net.minecraft.network.protocol.PacketType;
- import net.minecraft.resources.Identifier;
+-import net.minecraft.network.protocol.common.ClientCommonPacketListener;
+-import net.minecraft.network.protocol.common.CommonPacketTypes;
++import net.minecraft.resources.Identifier;
  import org.jspecify.annotations.Nullable;
 +import org.spigotmc.SpigotConfig;
  
- public class ClientboundCommandsPacket implements Packet<ClientGamePacketListener> {
-     private static final StreamCodec<FriendlyByteBuf, ClientboundCommandsPacket.Entry> ENTRY_STREAM_CODEC = StreamCodec.of(
-@@ -220,8 +_,20 @@
-         private static <A extends ArgumentType<?>, T extends ArgumentTypeInfo.Template<A>> void serializeCap(
-             FriendlyByteBuf output, ArgumentTypeInfo<A, T> info, ArgumentTypeInfo.Template<A> argumentType
-         ) {
+-public class ClientboundCommandsPacket implements Packet<ClientCommonPacketListener> {
+-    private static final StreamCodec<RegistryFriendlyByteBuf, ClientboundCommandsPacket.Entry> ENTRY_STREAM_CODEC = StreamCodec.of(
++public class ClientboundCommandsPacket implements Packet<ClientGamePacketListener> {
++    private static final StreamCodec<FriendlyByteBuf, ClientboundCommandsPacket.Entry> ENTRY_STREAM_CODEC = StreamCodec.of(
+         (output, entry) -> entry.write(output), ClientboundCommandsPacket::readNode
+     );
+-    private static final StreamCodec<RegistryFriendlyByteBuf, ClientboundCommandsPacket> RAW_STREAM_CODEC = StreamCodec.composite(
++    public static final StreamCodec<FriendlyByteBuf, ClientboundCommandsPacket> STREAM_CODEC = StreamCodec.composite(
+         ENTRY_STREAM_CODEC.apply(ByteBufCodecs.list()), p -> p.entries, ByteBufCodecs.VAR_INT, p -> p.rootIndex, ClientboundCommandsPacket::new
+     );
+-    public static final StreamCodec<ByteBuf, ClientboundCommandsPacket> STREAM_CODEC = RAW_STREAM_CODEC.mapStream(
+-        s -> new RegistryFriendlyByteBuf(s.unwrap(), RegistryAccess.fromRegistryOfRegistries(BuiltInRegistries.REGISTRY))
+-    );
+     private static final byte MASK_TYPE = 3;
+     private static final byte FLAG_EXECUTABLE = 4;
+     private static final byte FLAG_REDIRECT = 8;
+@@ -57,8 +_,8 @@
+     private final int rootIndex;
+     private final List<ClientboundCommandsPacket.Entry> entries;
+ 
+-    public <S, T extends S> ClientboundCommandsPacket(RootCommandNode<T> root, ClientboundCommandsPacket.NodeInspector<S> inspector) {
+-        Reference2IntMap<CommandNode<T>> nodeToId = enumerateNodes(root);
++    public <S> ClientboundCommandsPacket(RootCommandNode<S> root, ClientboundCommandsPacket.NodeInspector<S> inspector) {
++        Object2IntMap<CommandNode<S>> nodeToId = enumerateNodes(root);
+         this.entries = createEntries(nodeToId, inspector);
+         this.rootIndex = nodeToId.getInt(root);
+     }
+@@ -85,8 +_,8 @@
+         validateEntries(entries, ClientboundCommandsPacket.Entry::canResolve);
+     }
+ 
+-    private static <S> Reference2IntMap<CommandNode<S>> enumerateNodes(RootCommandNode<S> root) {
+-        Reference2IntMap<CommandNode<S>> nodeToId = new Reference2IntOpenHashMap<>();
++    private static <S> Object2IntMap<CommandNode<S>> enumerateNodes(RootCommandNode<S> root) {
++        Object2IntMap<CommandNode<S>> nodeToId = new Object2IntOpenHashMap<>();
+         Queue<CommandNode<S>> queue = new ArrayDeque<>();
+         queue.add(root);
+ 
+@@ -105,20 +_,20 @@
+         return nodeToId;
+     }
+ 
+-    private static <S, T extends S> List<ClientboundCommandsPacket.Entry> createEntries(
+-        Reference2IntMap<CommandNode<T>> nodeToId, ClientboundCommandsPacket.NodeInspector<S> inspector
++    private static <S> List<ClientboundCommandsPacket.Entry> createEntries(
++        Object2IntMap<CommandNode<S>> nodeToId, ClientboundCommandsPacket.NodeInspector<S> inspector
+     ) {
+         ObjectArrayList<ClientboundCommandsPacket.Entry> result = new ObjectArrayList<>(nodeToId.size());
+         result.size(nodeToId.size());
+ 
+-        for (Reference2IntMap.Entry<CommandNode<T>> entry : Reference2IntMaps.fastIterable(nodeToId)) {
++        for (Object2IntMap.Entry<CommandNode<S>> entry : Object2IntMaps.fastIterable(nodeToId)) {
+             result.set(entry.getIntValue(), createEntry(entry.getKey(), inspector, nodeToId));
+         }
+ 
+         return result;
+     }
+ 
+-    private static ClientboundCommandsPacket.Entry readNode(RegistryFriendlyByteBuf input) {
++    private static ClientboundCommandsPacket.Entry readNode(FriendlyByteBuf input) {
+         byte flags = input.readByte();
+         int[] children = input.readVarIntArray();
+         int redirect = (flags & 8) != 0 ? input.readVarInt() : 0;
+@@ -126,26 +_,35 @@
+         return new ClientboundCommandsPacket.Entry(stub, flags, redirect, children);
+     }
+ 
+-    private static ClientboundCommandsPacket.@Nullable NodeStub read(RegistryFriendlyByteBuf input, byte flags) {
++    private static ClientboundCommandsPacket.@Nullable NodeStub read(FriendlyByteBuf input, byte flags) {
+         int type = flags & 3;
+         if (type == 2) {
+-            StreamCodec<RegistryFriendlyByteBuf, ? extends ClientboundCommandsPacket.NodeStub> argumentCodec = (flags & 16) != 0
+-                ? ClientboundCommandsPacket.ArgumentNodeStubWithSuggestion.STREAM_CODEC
+-                : ClientboundCommandsPacket.ArgumentNodeStubWithoutSuggestion.STREAM_CODEC;
+-            return argumentCodec.decode(input);
++            String name = input.readUtf();
++            int id = input.readVarInt();
++            ArgumentTypeInfo<?, ?> argumentType = BuiltInRegistries.COMMAND_ARGUMENT_TYPE.byId(id);
++            if (argumentType == null) {
++                return null;
++            }
++
++            ArgumentTypeInfo.Template<?> argument = argumentType.deserializeFromNetwork(input);
++            Identifier suggestionId = (flags & 16) != 0 ? input.readIdentifier() : null;
++            return new ClientboundCommandsPacket.ArgumentNodeStub(name, argument, suggestionId);
++        } else if (type == 1) {
++            String id = input.readUtf();
++            return new ClientboundCommandsPacket.LiteralNodeStub(id);
+         } else {
+-            return type == 1 ? ClientboundCommandsPacket.LiteralNodeStub.STREAM_CODEC.decode(input) : null;
++            return null;
+         }
+     }
+ 
+     private static <S> ClientboundCommandsPacket.Entry createEntry(
+-        CommandNode<S> node, ClientboundCommandsPacket.NodeInspector<? super S> inspector, ToIntFunction<CommandNode<S>> ids
++        CommandNode<S> node, ClientboundCommandsPacket.NodeInspector<S> inspector, Object2IntMap<CommandNode<S>> ids
+     ) {
+         int flags = 0;
+         int redirect;
+         if (node.getRedirect() != null) {
+             flags |= 8;
+-            redirect = ids.applyAsInt(node.getRedirect());
++            redirect = ids.getInt(node.getRedirect());
+         } else {
+             redirect = 0;
+         }
+@@ -160,25 +_,19 @@
+ 
+         ClientboundCommandsPacket.NodeStub nodeStub;
+         switch (node) {
+-            case RootCommandNode<? extends S> ignored:
++            case RootCommandNode<S> ignored:
+                 flags |= 0;
+                 nodeStub = null;
+                 break;
+-            case ArgumentCommandNode<? extends S, ?> arg:
+-                String id = arg.getName();
+-                SerializableArgument<?> type = SerializableArgument.unwrapOrThrow(arg.getType());
++            case ArgumentCommandNode<S, ?> arg:
++                Identifier suggestionId = inspector.suggestionId(arg);
++                nodeStub = new ClientboundCommandsPacket.ArgumentNodeStub(arg.getName(), ArgumentTypeInfos.unpack(arg.getType()), suggestionId);
+                 flags |= 2;
+-                SuggestionProvider<? extends S> customSuggestions = arg.getCustomSuggestions();
+-                if (customSuggestions != null) {
+-                    nodeStub = new ClientboundCommandsPacket.ArgumentNodeStubWithSuggestion(
+-                        id, type, CustomSuggestion.unwrapOrThrow(customSuggestions).serializable()
+-                    );
++                if (suggestionId != null) {
+                     flags |= 16;
+-                } else {
+-                    nodeStub = new ClientboundCommandsPacket.ArgumentNodeStubWithoutSuggestion(id, type);
+                 }
+                 break;
+-            case LiteralCommandNode<? extends S> literal:
++            case LiteralCommandNode<S> literal:
+                 nodeStub = new ClientboundCommandsPacket.LiteralNodeStub(literal.getLiteral());
+                 flags |= 1;
+                 break;
+@@ -186,68 +_,66 @@
+                 throw new UnsupportedOperationException("Unknown node type " + node);
+         }
+ 
+-        int[] childrenIds = node.getChildren().stream().mapToInt(ids).toArray();
++        int[] childrenIds = node.getChildren().stream().mapToInt(ids::getInt).toArray();
+         return new ClientboundCommandsPacket.Entry(nodeStub, flags, redirect, childrenIds);
+     }
+ 
+     @Override
+     public PacketType<ClientboundCommandsPacket> type() {
+-        return CommonPacketTypes.CLIENTBOUND_COMMANDS;
++        return GamePacketTypes.CLIENTBOUND_COMMANDS;
+     }
+ 
+-    public void handle(ClientCommonPacketListener listener) {
++    public void handle(ClientGamePacketListener listener) {
+         listener.handleCommands(this);
+     }
+ 
+-    public <S> RootCommandNode<S> getRoot(ClientboundCommandsPacket.NodeBuilder<S> builder) {
+-        return (RootCommandNode<S>)new ClientboundCommandsPacket.NodeResolver<>(builder, this.entries).resolve(this.rootIndex);
++    public <S> RootCommandNode<S> getRoot(CommandBuildContext context, ClientboundCommandsPacket.NodeBuilder<S> builder) {
++        return (RootCommandNode<S>)new ClientboundCommandsPacket.NodeResolver<>(context, builder, this.entries).resolve(this.rootIndex);
+     }
+ 
+-    private record ArgumentNodeStubWithSuggestion(String id, SerializableArgument<?> argument, SerializableCustomSuggestion customSuggestion)
++    private record ArgumentNodeStub(String id, ArgumentTypeInfo.Template<?> argumentType, @Nullable Identifier suggestionId)
+         implements ClientboundCommandsPacket.NodeStub {
+-        public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundCommandsPacket.ArgumentNodeStubWithSuggestion> STREAM_CODEC = StreamCodec.composite(
+-            ByteBufCodecs.STRING_UTF8,
+-            ClientboundCommandsPacket.ArgumentNodeStubWithSuggestion::id,
+-            SerializableArgumentTypes.STREAM_CODEC,
+-            ClientboundCommandsPacket.ArgumentNodeStubWithSuggestion::argument,
+-            SerializableSuggestionTypes.STREAM_CODEC,
+-            ClientboundCommandsPacket.ArgumentNodeStubWithSuggestion::customSuggestion,
+-            ClientboundCommandsPacket.ArgumentNodeStubWithSuggestion::new
+-        );
+-
+-        @Override
+-        public <S> ArgumentBuilder<S, ?> build(ClientboundCommandsPacket.NodeBuilder<S> builder) {
+-            return builder.createArgument(this.id, this.argument.toBrigadier(), this.customSuggestion);
+-        }
+-
+-        @Override
+-        public void write(RegistryFriendlyByteBuf output) {
+-            STREAM_CODEC.encode(output, this);
+-        }
+-    }
+-
+-    private record ArgumentNodeStubWithoutSuggestion(String id, SerializableArgument<?> argument) implements ClientboundCommandsPacket.NodeStub {
+-        public static final StreamCodec<RegistryFriendlyByteBuf, ClientboundCommandsPacket.ArgumentNodeStubWithoutSuggestion> STREAM_CODEC = StreamCodec.composite(
+-            ByteBufCodecs.STRING_UTF8,
+-            ClientboundCommandsPacket.ArgumentNodeStubWithoutSuggestion::id,
+-            SerializableArgumentTypes.STREAM_CODEC,
+-            ClientboundCommandsPacket.ArgumentNodeStubWithoutSuggestion::argument,
+-            ClientboundCommandsPacket.ArgumentNodeStubWithoutSuggestion::new
+-        );
+-
+-        @Override
+-        public <S> ArgumentBuilder<S, ?> build(ClientboundCommandsPacket.NodeBuilder<S> builder) {
+-            return builder.createArgument(this.id, this.argument.toBrigadier(), null);
+-        }
+-
+-        @Override
+-        public void write(RegistryFriendlyByteBuf output) {
+-            STREAM_CODEC.encode(output, this);
++        @Override
++        public <S> ArgumentBuilder<S, ?> build(CommandBuildContext context, ClientboundCommandsPacket.NodeBuilder<S> builder) {
++            ArgumentType<?> type = this.argumentType.instantiate(context);
++            return builder.createArgument(this.id, type, this.suggestionId);
++        }
++
++        @Override
++        public void write(FriendlyByteBuf output) {
++            output.writeUtf(this.id);
++            serializeCap(output, this.argumentType);
++            if (this.suggestionId != null) {
++                output.writeIdentifier(this.suggestionId);
++            }
++        }
++
++        private static <A extends ArgumentType<?>> void serializeCap(FriendlyByteBuf output, ArgumentTypeInfo.Template<A> argumentType) {
++            serializeCap(output, argumentType.type(), argumentType);
++        }
++
++        private static <A extends ArgumentType<?>, T extends ArgumentTypeInfo.Template<A>> void serializeCap(
++            FriendlyByteBuf output, ArgumentTypeInfo<A, T> info, ArgumentTypeInfo.Template<A> argumentType
++        ) {
 +            // Youer start
 +            Identifier key = BuiltInRegistries.COMMAND_ARGUMENT_TYPE.getKey(info);
 +            if ((!GlobalConfiguration.get().proxies.velocity.enabled && !SpigotConfig.bungee) || ((key != null) && (key.getNamespace().equals("minecraft") || key.getNamespace().equals("brigadier")))) {
@@ -29,8 +285,7 @@
 +                return;
 +            }
 +            output.writeVarInt(-256);
-             output.writeVarInt(BuiltInRegistries.COMMAND_ARGUMENT_TYPE.getId(info));
--            info.serializeToNetwork((T)argumentType, output);
++            output.writeVarInt(BuiltInRegistries.COMMAND_ARGUMENT_TYPE.getId(info));
 +            FriendlyByteBuf payload = new FriendlyByteBuf(Unpooled.buffer());
 +            info.serializeToNetwork((T) argumentType, payload);
 +            output.writeVarInt(payload.readableBytes());
@@ -39,3 +294,83 @@
          }
      }
  
+     private record Entry(ClientboundCommandsPacket.@Nullable NodeStub stub, int flags, int redirect, int[] children) {
+-        public void write(RegistryFriendlyByteBuf output) {
++        public void write(FriendlyByteBuf output) {
+             output.writeByte(this.flags);
+             output.writeVarIntArray(this.children);
+             if ((this.flags & 8) != 0) {
+@@ -275,41 +_,41 @@
+     }
+ 
+     private record LiteralNodeStub(String id) implements ClientboundCommandsPacket.NodeStub {
+-        public static final StreamCodec<ByteBuf, ClientboundCommandsPacket.LiteralNodeStub> STREAM_CODEC = StreamCodec.composite(
+-            ByteBufCodecs.STRING_UTF8, ClientboundCommandsPacket.LiteralNodeStub::id, ClientboundCommandsPacket.LiteralNodeStub::new
+-        );
+-
+         @Override
+-        public <S> ArgumentBuilder<S, ?> build(ClientboundCommandsPacket.NodeBuilder<S> builder) {
++        public <S> ArgumentBuilder<S, ?> build(CommandBuildContext context, ClientboundCommandsPacket.NodeBuilder<S> builder) {
+             return builder.createLiteral(this.id);
+         }
+ 
+         @Override
+-        public void write(RegistryFriendlyByteBuf output) {
+-            STREAM_CODEC.encode(output, this);
++        public void write(FriendlyByteBuf output) {
++            output.writeUtf(this.id);
+         }
+     }
+ 
+     public interface NodeBuilder<S> {
+         ArgumentBuilder<S, ?> createLiteral(String id);
+ 
+-        ArgumentBuilder<S, ?> createArgument(String id, ArgumentType<?> argumentType, @Nullable CustomSuggestion customSuggestion);
++        ArgumentBuilder<S, ?> createArgument(String id, ArgumentType<?> argumentType, @Nullable Identifier suggestionId);
+ 
+         ArgumentBuilder<S, ?> configure(ArgumentBuilder<S, ?> input, boolean executable, boolean restricted);
+     }
+ 
+     public interface NodeInspector<S> {
+-        boolean isExecutable(CommandNode<? extends S> node);
+-
+-        boolean isRestricted(CommandNode<? extends S> node);
++        @Nullable Identifier suggestionId(ArgumentCommandNode<S, ?> node);
++
++        boolean isExecutable(CommandNode<S> node);
++
++        boolean isRestricted(CommandNode<S> node);
+     }
+ 
+     private static class NodeResolver<S> {
++        private final CommandBuildContext context;
+         private final ClientboundCommandsPacket.NodeBuilder<S> builder;
+         private final List<ClientboundCommandsPacket.Entry> entries;
+         private final List<CommandNode<S>> nodes;
+ 
+-        private NodeResolver(ClientboundCommandsPacket.NodeBuilder<S> builder, List<ClientboundCommandsPacket.Entry> entries) {
++        private NodeResolver(CommandBuildContext context, ClientboundCommandsPacket.NodeBuilder<S> builder, List<ClientboundCommandsPacket.Entry> entries) {
++            this.context = context;
+             this.builder = builder;
+             this.entries = entries;
+             ObjectArrayList<CommandNode<S>> nodes = new ObjectArrayList<>();
+@@ -328,7 +_,7 @@
+             if (entry.stub == null) {
+                 result = new RootCommandNode<>();
+             } else {
+-                ArgumentBuilder<S, ?> resultBuilder = entry.stub.build(this.builder);
++                ArgumentBuilder<S, ?> resultBuilder = entry.stub.build(this.context, this.builder);
+                 if ((entry.flags & 8) != 0) {
+                     resultBuilder.redirect(this.resolve(entry.redirect));
+                 }
+@@ -352,8 +_,8 @@
+     }
+ 
+     private interface NodeStub {
+-        <S> ArgumentBuilder<S, ?> build(ClientboundCommandsPacket.NodeBuilder<S> builder);
++        <S> ArgumentBuilder<S, ?> build(CommandBuildContext context, ClientboundCommandsPacket.NodeBuilder<S> builder);
+ 
+-        void write(RegistryFriendlyByteBuf output);
++        void write(FriendlyByteBuf output);
+     }
+ }

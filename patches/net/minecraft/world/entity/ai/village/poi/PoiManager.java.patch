@@ -1,16 +1,11 @@
 --- a/net/minecraft/world/entity/ai/village/poi/PoiManager.java
 +++ b/net/minecraft/world/entity/ai/village/poi/PoiManager.java
-@@ -40,12 +_,137 @@
+@@ -40,7 +_,132 @@
  import net.minecraft.world.level.chunk.storage.SimpleRegionStorage;
  import org.jspecify.annotations.Nullable;
  
 -public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> {
 +public class PoiManager extends SectionStorage<PoiSection, PoiSection.Packed> implements ca.spottedleaf.moonrise.patches.chunk_system.level.poi.ChunkSystemPoiManager { // Paper - rewrite chunk system
-     public static final int MAX_VILLAGE_DISTANCE = 6;
-     public static final int VILLAGE_SECTION_SIZE = 1;
-     private final PoiManager.DistanceTracker distanceTracker;
-     private final LongSet loadedChunks = new LongOpenHashSet();
- 
 +    // Paper start - rewrite chunk system
 +    private final net.minecraft.server.level.ServerLevel world;
 +
@@ -136,18 +131,22 @@
 +    }
 +    // Paper end - rewrite chunk system
 +
-     public PoiManager(
-         RegionStorageInfo info,
-         Path folder,
-@@ -66,6 +_,7 @@
-             levelHeightAccessor
+     public static final int MAX_VILLAGE_DISTANCE = 6;
+     public static final int VILLAGE_SECTION_SIZE = 1;
+     private final PoiManager.DistanceTracker distanceTracker;
+@@ -55,9 +_,10 @@
+             PoiSection::new,
+             registryAccess,
+             level.getServer(),
+-            level
++            levelHeightAccessor
          );
          this.distanceTracker = new PoiManager.DistanceTracker();
 +        this.world = (net.minecraft.server.level.ServerLevel)levelHeightAccessor; // Paper - rewrite chunk system
      }
  
      public @Nullable PoiRecord add(BlockPos pos, Holder<PoiType> type) {
-@@ -85,16 +_,27 @@
+@@ -77,16 +_,27 @@
      }
  
      public Stream<PoiRecord> getInSquare(Predicate<Holder<PoiType>> predicate, BlockPos center, int radius, PoiManager.Occupancy occupancy) {
@@ -182,7 +181,7 @@
      }
  
      @VisibleForDebug
-@@ -109,65 +_,125 @@
+@@ -101,65 +_,125 @@
      public Stream<BlockPos> findAll(
          Predicate<Holder<PoiType>> predicate, Predicate<BlockPos> filter, BlockPos center, int radius, PoiManager.Occupancy occupancy
      ) {
@@ -331,7 +330,7 @@
      public boolean release(BlockPos pos) {
          return this.getOrLoad(SectionPos.asLong(pos))
              .map(section -> section.release(pos))
-@@ -188,8 +_,10 @@
+@@ -180,8 +_,10 @@
      }
  
      public int sectionsToVillage(SectionPos sectionPos) {
@@ -344,40 +343,7 @@
      }
  
      private boolean isVillageCenter(long sectionPos) {
-@@ -201,19 +_,26 @@
- 
-     @Override
-     public void tick(BooleanSupplier haveTime) {
--        super.tick(haveTime);
--        this.distanceTracker.runAllUpdates();
-+        this.villageDistanceTracker.propagateUpdates(); // Paper - rewrite chunk system
-     }
- 
-     @Override
--    protected void setDirty(long sectionPos) {
--        super.setDirty(sectionPos);
--        this.distanceTracker.update(sectionPos, this.distanceTracker.getLevelFromSource(sectionPos), false);
-+    public void setDirty(long sectionPos) {
-+        // Paper start - rewrite chunk system
-+        final int chunkX = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionX(sectionPos);
-+        final int chunkZ = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkSectionZ(sectionPos);
-+        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkHolderManager manager = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.world).moonrise$getChunkTaskScheduler().chunkHolderManager;
-+        final ca.spottedleaf.moonrise.patches.chunk_system.level.poi.PoiChunk chunk = manager.getPoiChunkIfLoaded(chunkX, chunkZ, false);
-+        if (chunk != null) {
-+            chunk.setDirty(true);
-+        }
-+        this.updateDistanceTracking(sectionPos);
-+        // Paper end - rewrite chunk system
-     }
- 
-     @Override
-     protected void onSectionLoad(long sectionPos) {
--        this.distanceTracker.update(sectionPos, this.distanceTracker.getLevelFromSource(sectionPos), false);
-+        this.updateDistanceTracking(sectionPos); // Paper - rewrite chunk system
-     }
- 
-     public void checkConsistencyWithBlocks(SectionPos sectionPos, LevelChunkSection blockSection) {
-@@ -252,7 +_,7 @@
+@@ -243,7 +_,7 @@
              .map(pos -> Pair.of(pos, this.getOrLoad(pos.asLong())))
              .filter(poiSection -> !poiSection.getSecond().map(PoiSection::isValid).orElse(false))
              .map(p -> p.getFirst().chunk())

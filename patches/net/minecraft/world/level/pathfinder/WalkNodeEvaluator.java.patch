@@ -1,29 +1,33 @@
 --- a/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
 +++ b/net/minecraft/world/level/pathfinder/WalkNodeEvaluator.java
-@@ -246,7 +_,7 @@
+@@ -243,7 +_,7 @@
              if ((best == null || best.costMalus < 0.0F)
                  && jumpSize > 0
                  && (pathType != PathType.FENCE || this.canWalkOverFences())
 -                && pathType != PathType.UNPASSABLE_RAIL
 +                && (this.mob.level().purpurConfig.mobsIgnoreRails || pathType != PathType.UNPASSABLE_RAIL) // Purpur - Config to allow mobs to pathfind over rails
-                 && pathType != PathType.TRAPDOOR
+                 && pathType != PathType.DROP_DOWN
                  && pathType != PathType.POWDER_SNOW) {
                  best = this.tryJumpOn(x, y, z, jumpSize, nodeHeight, travelDirection, blockPathTypeCurrent, reusablePos);
-@@ -477,6 +_,13 @@
+@@ -474,6 +_,17 @@
                  for (int dz = -1; dz <= 1; dz++) {
                      if (dx != 0 || dz != 0) {
                          PathType pathType = context.getPathTypeFromState(x + dx, y + dy, z + dz);
 +                        BlockState blockState = context.level().getBlockState(context.currentEvalPos());
 +                        // Neo: let the block declare the path type to apply to adjacent positions
 +                        PathType adjBlockPathType = blockState.getAdjacentBlockPathType(context.level(), context.currentEvalPos(), null, pathType);
-+                        if (adjBlockPathType != null) return adjBlockPathType;
-+                        net.minecraft.world.level.material.FluidState fluidState = blockState.getFluidState();
-+                        PathType adjFluidPathType = fluidState.getAdjacentBlockPathType(context.level(), context.currentEvalPos(), null, pathType);
-+                        if (adjFluidPathType != null) return adjFluidPathType;
++                        if (adjBlockPathType != null) {
++                            return adjBlockPathType;
++                        }
++                        // Neo: let the fluid declare the path type to apply to adjacent positions
++                        PathType adjFluidPathType = blockState.getFluidState().getAdjacentBlockPathType(context.level(), context.currentEvalPos(), null, pathType);
++                        if (adjFluidPathType != null) {
++                            return adjFluidPathType;
++                        }
                          if (pathType == PathType.DAMAGING) {
                              return PathType.DAMAGING_IN_NEIGHBOR;
                          }
-@@ -501,7 +_,14 @@
+@@ -498,7 +_,19 @@
      }
  
      protected static PathType getPathTypeFromState(BlockGetter level, BlockPos pos) {
@@ -36,39 +40,35 @@
 +        // Paper end
 +        PathType type = blockState.getBlockPathType(level, pos, null);
 +        if (type != null) return type;
++        // Neo: let the block declare its path type
++        PathType type = blockState.getBlockPathType(level, pos, null);
++        if (type != null) {
++            return type;
++        }
          Block block = blockState.getBlock();
-         if (blockState.isAir()) {
-             return PathType.OPEN;
-@@ -515,7 +_,7 @@
-             return PathType.POWDER_SNOW;
+ 
+         for (PathType pathType : PathType.values()) {
+@@ -508,6 +_,11 @@
          }
  
--        if (blockState.is(Blocks.CACTUS) || blockState.is(Blocks.SWEET_BERRY_BUSH)) {
-+        if (blockState.is(Blocks.CACTUS) || blockState.is(Blocks.SWEET_BERRY_BUSH) || blockState.is(Blocks.STONECUTTER)) { // Purpur - Stonecutter damage
-             return PathType.DAMAGING;
+         FluidState fluidState = blockState.getFluidState();
++        // Neo: let the fluid declare its non-fluid-loggable path type
++        PathType nonLoggableFluidPathType = fluidState.getBlockPathType(level, pos, null, false);
++        if (nonLoggableFluidPathType != null) {
++            return nonLoggableFluidPathType;
++        }
+         if (fluidState.is(FluidTags.LAVA)) {
+             return PathType.LAVA;
          }
- 
-@@ -529,6 +_,11 @@
- 
-         if (!blockState.is(Blocks.WITHER_ROSE) && !blockState.is(BlockTags.SPELEOTHEMS)) {
-             FluidState fluidState = blockState.getFluidState();
-+            // Neo: let the fluid declare its non-fluid-loggable path type
-+            PathType nonLoggableFluidPathType = fluidState.getBlockPathType(level, pos, null, false);
-+            if (nonLoggableFluidPathType != null) {
-+                return nonLoggableFluidPathType;
-+            }
-             if (fluidState.is(FluidTags.LAVA)) {
-                 return PathType.LAVA;
+@@ -528,6 +_,11 @@
+             if (!blockState.isPathfindable(PathComputationType.LAND)) {
+                 return PathType.BLOCKED;
+             } else {
++                // Neo: let the fluid declare its fluid-loggable path type
++                PathType loggableFluidPathType = fluidState.getBlockPathType(level, pos, null, true);
++                if (loggableFluidPathType != null) {
++                    return loggableFluidPathType;
++                }
+                 return fluidState.is(FluidTags.WATER) ? PathType.WATER : PathType.OPEN;
              }
-@@ -558,6 +_,11 @@
-                     if (!blockState.isPathfindable(PathComputationType.LAND)) {
-                         return PathType.BLOCKED;
-                     } else {
-+                        // Neo: let the fluid declare its fluid-loggable path type
-+                        PathType loggableFluidPathType = fluidState.getBlockPathType(level, pos, null, true);
-+                        if (loggableFluidPathType != null) {
-+                            return loggableFluidPathType;
-+                        }
-                         return fluidState.is(FluidTags.WATER) ? PathType.WATER : PathType.OPEN;
-                     }
-                 } else {
+         } else {

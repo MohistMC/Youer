@@ -1,0 +1,98 @@
+--- a/net/minecraft/commands/arguments/selector/options/EntitySelectorOptions.java
++++ b/net/minecraft/commands/arguments/selector/options/EntitySelectorOptions.java
+@@ -1,12 +_,13 @@
+ package net.minecraft.commands.arguments.selector.options;
+ 
++import com.google.common.collect.Maps;
+ import com.mojang.brigadier.StringReader;
+ import com.mojang.brigadier.exceptions.CommandSyntaxException;
+ import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
+ import com.mojang.brigadier.exceptions.SimpleCommandExceptionType;
+ import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+ import com.mojang.logging.LogUtils;
+-import java.util.HashMap;
++import java.util.Arrays;
+ import java.util.List;
+ import java.util.Locale;
+ import java.util.Map;
+@@ -18,9 +_,9 @@
+ import net.minecraft.advancements.AdvancementProgress;
+ import net.minecraft.advancements.CriterionProgress;
+ import net.minecraft.advancements.predicates.MinMaxBounds;
++import net.minecraft.commands.SharedSuggestionProvider;
+ import net.minecraft.commands.arguments.selector.EntitySelector;
+ import net.minecraft.commands.arguments.selector.EntitySelectorParser;
+-import net.minecraft.commands.suggestions.SuggestionContext;
+ import net.minecraft.core.Holder;
+ import net.minecraft.core.registries.BuiltInRegistries;
+ import net.minecraft.core.registries.Registries;
+@@ -54,7 +_,7 @@
+ 
+ public class EntitySelectorOptions {
+     private static final Logger LOGGER = LogUtils.getLogger();
+-    private static final Map<String, EntitySelectorOptions.Option> OPTIONS = new HashMap<>();
++    private static final Map<String, EntitySelectorOptions.Option> OPTIONS = Maps.newHashMap();
+     private static final Predicate<EntitySelectorParser> ALWAYS_AVAILABLE = var0 -> true;
+     public static final DynamicCommandExceptionType ERROR_UNKNOWN_OPTION = new DynamicCommandExceptionType(
+         name -> Component.translatableEscape("argument.entity.options.unknown", name)
+@@ -168,7 +_,7 @@
+             register("sort", parser -> {
+                 int start = parser.getReader().getCursor();
+                 String name = parser.getReader().readUnquotedString();
+-                parser.setSuggestions((b, n) -> SuggestionContext.suggest(List.of("nearest", "furthest", "random", "arbitrary"), b));
++                parser.setSuggestions((b, n) -> SharedSuggestionProvider.suggest(Arrays.asList("nearest", "furthest", "random", "arbitrary"), b));
+ 
+                 parser.setOrder(switch (name) {
+                     case "nearest" -> EntitySelectorParser.ORDER_NEAREST;
+@@ -254,11 +_,11 @@
+                     parser.setSuggestions(
+                         (b, m) -> {
+                             if (state.canParseNegativeElement()) {
+-                                SuggestionContext.suggestResource(BuiltInRegistries.ENTITY_TYPE.keySet(), b, String.valueOf('!'));
++                                SharedSuggestionProvider.suggestResource(BuiltInRegistries.ENTITY_TYPE.keySet(), b, String.valueOf('!'));
+                             }
+ 
+                             if (state.canParsePositiveElement()) {
+-                                SuggestionContext.suggestResource(BuiltInRegistries.ENTITY_TYPE.keySet(), b);
++                                SharedSuggestionProvider.suggestResource(BuiltInRegistries.ENTITY_TYPE.keySet(), b);
+                             }
+ 
+                             if (state.canParseAnyTag()) {
+@@ -268,8 +_,8 @@
+                                     .filter(state::canParseTag)
+                                     .toList();
+                                 if (!allowedTags.isEmpty()) {
+-                                    SuggestionContext.suggestResource(allowedTags, b, String.valueOf('#'));
+-                                    SuggestionContext.suggestResource(allowedTags, b, "!#");
++                                    SharedSuggestionProvider.suggestResource(allowedTags, b, String.valueOf('#'));
++                                    SharedSuggestionProvider.suggestResource(allowedTags, b, "!#");
+                                 }
+                             }
+ 
+@@ -340,7 +_,7 @@
+             }, ALWAYS_AVAILABLE, Component.translatable("argument.entity.options.nbt.description"));
+             register("scores", parser -> {
+                 StringReader reader = parser.getReader();
+-                Map<String, MinMaxBounds.Ints> expected = new HashMap<>();
++                Map<String, MinMaxBounds.Ints> expected = Maps.newHashMap();
+                 reader.expect('{');
+                 reader.skipWhitespace();
+ 
+@@ -387,7 +_,7 @@
+             }, s -> s.scoresOption().canParse(), Component.translatable("argument.entity.options.scores.description"));
+             register("advancements", parser -> {
+                 StringReader reader = parser.getReader();
+-                Map<Identifier, Predicate<AdvancementProgress>> expected = new HashMap<>();
++                Map<Identifier, Predicate<AdvancementProgress>> expected = Maps.newHashMap();
+                 reader.expect('{');
+                 reader.skipWhitespace();
+ 
+@@ -398,7 +_,7 @@
+                     reader.expect('=');
+                     reader.skipWhitespace();
+                     if (reader.canRead() && reader.peek() == '{') {
+-                        Map<String, Predicate<CriterionProgress>> progress = new HashMap<>();
++                        Map<String, Predicate<CriterionProgress>> progress = Maps.newHashMap();
+                         reader.skipWhitespace();
+                         reader.expect('{');
+                         reader.skipWhitespace();

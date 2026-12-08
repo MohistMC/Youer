@@ -1,41 +1,42 @@
 --- a/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
 +++ b/net/minecraft/world/entity/vehicle/minecart/OldMinecartBehavior.java
-@@ -24,6 +_,11 @@
+@@ -22,6 +_,8 @@
+ import net.minecraft.world.level.block.state.properties.RailShape;
+ import net.minecraft.world.phys.AABB;
  import net.minecraft.world.phys.Vec3;
- import org.jspecify.annotations.Nullable;
- 
-+// CraftBukkit start
 +import org.bukkit.entity.Vehicle;
 +import org.bukkit.event.vehicle.VehicleEntityCollisionEvent;
-+// CraftBukkit end
-+
+ import org.jspecify.annotations.Nullable;
+ 
  public class OldMinecartBehavior extends MinecartBehavior {
-     private static final double MINECART_RIDABLE_THRESHOLD = 0.01;
-     private static final double MAX_SPEED_IN_WATER = 0.2;
-@@ -56,7 +_,7 @@
+@@ -56,7 +_,8 @@
              this.minecart.setOnRails(onRails);
              if (onRails) {
                  this.moveAlongTrack(level);
 -                if (state.is(Blocks.ACTIVATOR_RAIL)) {
++                // Neo: add support for modded activator rails
 +                if (state.getBlock() instanceof PoweredRailBlock poweredRail && poweredRail.isActivatorRail()) {
                      this.minecart.activateMinecart(level, var11.getX(), var11.getY(), var11.getZ(), state.getValue(PoweredRailBlock.POWERED));
                  }
              } else {
-@@ -104,7 +_,7 @@
+@@ -104,7 +_,8 @@
          y = pos.getY();
          boolean powerTrack = false;
          boolean haltTrack = false;
 -        if (state.is(Blocks.POWERED_RAIL)) {
++        // Neo: add support for modded powered rails
 +        if (state.getBlock() instanceof PoweredRailBlock poweredRail && !poweredRail.isActivatorRail()) {
              powerTrack = state.getValue(PoweredRailBlock.POWERED);
              haltTrack = !powerTrack;
          }
-@@ -115,7 +_,7 @@
+@@ -115,7 +_,9 @@
          }
  
          Vec3 movement = this.getDeltaMovement();
 -        RailShape shape = state.getValue(((BaseRailBlock)state.getBlock()).getShapeProperty());
 +        RailShape shape = ((BaseRailBlock)state.getBlock()).getRailDirection(state, this.level(), pos, this.minecart);;
++        // Neo: give modded rails more control over their shape
++        RailShape shape = ((BaseRailBlock)state.getBlock()).getRailDirection(state, this.level(), pos, this.minecart);
          switch (shape) {
              case ASCENDING_EAST:
                  this.setDeltaMovement(movement.add(-slideSpeed, 0.0, 0.0));
@@ -50,7 +51,7 @@
              } else {
                  Vec3 deltaMovement = this.getDeltaMovement();
                  double dx = deltaMovement.x;
-@@ -271,9 +_,10 @@
+@@ -271,9 +_,11 @@
              yt--;
          }
  
@@ -59,11 +60,12 @@
 +        BlockState state = this.level().getBlockState(railPos);
          if (BaseRailBlock.isRail(state)) {
 -            RailShape shape = state.getValue(((BaseRailBlock)state.getBlock()).getShapeProperty());
++            // Neo: give modded rails more control over their shape
 +            RailShape shape = ((BaseRailBlock)state.getBlock()).getRailDirection(state, this.level(), railPos, this.minecart);
              y = yt;
              if (shape.isSlope()) {
                  y = yt + 1;
-@@ -309,9 +_,10 @@
+@@ -309,9 +_,11 @@
              yt--;
          }
  
@@ -72,14 +74,18 @@
 +        BlockState state = this.level().getBlockState(railPos);
          if (BaseRailBlock.isRail(state)) {
 -            RailShape shape = state.getValue(((BaseRailBlock)state.getBlock()).getShapeProperty());
++            // Neo: give modded rails more control over their shape
 +            RailShape shape = ((BaseRailBlock)state.getBlock()).getRailDirection(state, this.level(), railPos, this.minecart);
              Pair<Vec3i, Vec3i> exits = AbstractMinecart.exits(shape);
              Vec3i exit0 = exits.getFirst();
              Vec3i exit1 = exits.getSecond();
-@@ -367,16 +_,42 @@
-                         && !(entity instanceof AbstractMinecart)
-                         && !this.minecart.isVehicle()
-                         && !entity.isPassenger()) {
+@@ -374,9 +_,35 @@
+                 }
+             }
+         } else {
+-            for (Entity entity : this.level().getEntities(this.minecart, hitbox)) {
+-                if (!this.minecart.hasPassenger(entity) && entity.isPushable() && entity instanceof AbstractMinecart) {
+-                    entity.push(this.minecart);
 +                        // CraftBukkit start
 +                        VehicleEntityCollisionEvent collisionEvent = new VehicleEntityCollisionEvent((Vehicle) this.minecart.getBukkitEntity(), entity.getBukkitEntity());
 +                        this.level().getCraftServer().getPluginManager().callEvent(collisionEvent);
@@ -88,8 +94,6 @@
 +                            continue;
 +                        }
 +                        // CraftBukkit end
-                         entity.startRiding(this.minecart);
-                     } else {
 +                        // CraftBukkit start
 +                        if (!this.minecart.isPassengerOfSameVehicle(entity)) {
 +                            VehicleEntityCollisionEvent collisionEvent = new VehicleEntityCollisionEvent((Vehicle) this.minecart.getBukkitEntity(), entity.getBukkitEntity());
@@ -100,14 +104,6 @@
 +                            }
 +                        }
 +                        // CraftBukkit end
-                         entity.push(this.minecart);
-                     }
-                 }
-             }
-         } else {
--            for (Entity entity : this.level().getEntities(this.minecart, hitbox)) {
--                if (!this.minecart.hasPassenger(entity) && entity.isPushable() && entity instanceof AbstractMinecart) {
--                    entity.push(this.minecart);
 +            for (Entity entityx : this.level().getEntities(this.minecart, hitbox)) {
 +                if (!this.minecart.hasPassenger(entityx) && entityx.isPushable() && entityx instanceof AbstractMinecart) {
 +                    // CraftBukkit start
@@ -122,22 +118,17 @@
                  }
              }
          }
-@@ -398,11 +_,18 @@
+@@ -403,6 +_,13 @@
  
      @Override
-     public double getMaxSpeed(ServerLevel level) {
+     public double getSlowdownFactor() {
+-        return this.minecart.isVehicle() ? 0.997 : 0.96;
 +        // CraftBukkit start
 +        Double maxSpeed = this.minecart.maxSpeed;
 +        if (maxSpeed != null) {
 +            return (this.minecart.isInWater() ? maxSpeed / 2.0D : maxSpeed);
 +        }
 +        // CraftBukkit end
-         return this.minecart.isInWater() ? 0.2 : 0.4;
-     }
- 
-     @Override
-     public double getSlowdownFactor() {
--        return this.minecart.isVehicle() ? 0.997 : 0.96;
 +        if (this.minecart.frictionState == net.kyori.adventure.util.TriState.FALSE) return 1; // Paper
 +        return this.minecart.isVehicle() || !this.minecart.slowWhenEmpty ? 0.997D : 0.96D; // CraftBukkit - add !this.slowWhenEmpty
      }

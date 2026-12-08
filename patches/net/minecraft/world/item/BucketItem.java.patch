@@ -1,6 +1,14 @@
 --- a/net/minecraft/world/item/BucketItem.java
 +++ b/net/minecraft/world/item/BucketItem.java
-@@ -31,9 +_,17 @@
+@@ -11,6 +_,7 @@
+ import net.minecraft.sounds.SoundEvents;
+ import net.minecraft.sounds.SoundSource;
+ import net.minecraft.stats.Stats;
++import net.minecraft.tags.FluidTags;
+ import net.minecraft.util.RandomSource;
+ import net.minecraft.world.InteractionHand;
+ import net.minecraft.world.InteractionResult;
+@@ -30,9 +_,17 @@
  import net.minecraft.world.level.material.Fluids;
  import net.minecraft.world.phys.BlockHitResult;
  import net.minecraft.world.phys.HitResult;
@@ -18,7 +26,7 @@
      public final Fluid content;
  
      public BucketItem(Fluid content, Item.Properties properties) {
-@@ -58,8 +_,9 @@
+@@ -57,8 +_,9 @@
          BlockPos directionOffsetPos = pos.relative(direction);
          if (level.mayInteract(player, pos) && player.mayUseItemAt(directionOffsetPos, direction, itemStack)) {
              BlockState clicked = level.getBlockState(pos);
@@ -30,7 +38,7 @@
                  this.checkExtraContent(player, level, itemStack, placePos);
                  if (player instanceof ServerPlayer serverPlayer && this.content != Fluids.EMPTY) {
                      CriteriaTriggers.PLACED_BLOCK.trigger(serverPlayer, placePos, itemStack);
-@@ -72,12 +_,22 @@
+@@ -71,12 +_,22 @@
                  if (this.content == Fluids.EMPTY) {
                      BlockState blockState = level.getBlockState(pos);
                      if (blockState.getBlock() instanceof BucketPickup bucketPickupBlock) {
@@ -47,7 +55,7 @@
                          ItemStack taken = bucketPickupBlock.pickupBlock(player, level, pos, blockState);
                          if (!taken.isEmpty()) {
                              player.awardStat(Stats.ITEM_USED.get(this));
--                            bucketPickupBlock.getPickupSound().ifPresent(soundEvent -> player.playSound(soundEvent, 1.0F, 1.0F));
+-                            bucketPickupBlock.getPickupSound().ifPresent(player::playSound);
 +                            bucketPickupBlock.getPickupSound(blockState).ifPresent(soundEvent -> player.playSound(soundEvent, 1.0F, 1.0F));
                              level.gameEvent(player, GameEvent.FLUID_PICKUP, pos);
 -                            ItemStack result = ItemUtils.createFilledResult(itemStack, player, taken);
@@ -55,7 +63,7 @@
                              if (!level.isClientSide()) {
                                  CriteriaTriggers.FILLED_BUCKET.trigger((ServerPlayer)player, taken);
                              }
-@@ -99,6 +_,13 @@
+@@ -98,6 +_,13 @@
      }
  
      public static ItemStack getEmptySuccessItem(ItemStack itemStack, Player player) {
@@ -69,7 +77,7 @@
          return !player.hasInfiniteMaterials() ? new ItemStack(Items.BUCKET) : itemStack;
      }
  
-@@ -107,7 +_,21 @@
+@@ -106,7 +_,21 @@
      }
  
      @Override
@@ -91,10 +99,12 @@
          if (!(this.content instanceof FlowingFluid flowingFluid)) {
              return false;
          } else {
-@@ -117,9 +_,26 @@
+@@ -115,30 +_,41 @@
+             boolean mayReplace = blockState.canBeReplaced(this.content);
              boolean shiftKeyDown = user != null && user.isShiftKeyDown();
              boolean placeLiquid = mayReplace
-                 || block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, this.content);
+-                || block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, this.content.defaultFluidState());
++                || block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, this.content);
 +            // TODO: The stack is only used as a parameter in the vaporization check. What if the fluidType is different? And should the rest of the method be made stack-aware as well?
 +            var containedFluidStack = containerItem != null ? net.neoforged.neoforge.transfer.fluid.FluidUtil.getFirstStackContained(containerItem) : net.neoforged.neoforge.fluids.FluidStack.EMPTY;
              boolean canPlaceFluidInsideBlock = blockState.isAir() || placeLiquid && (!shiftKeyDown || hitResult == null);
@@ -109,26 +119,49 @@
 +            }
 +            // CraftBukkit end
              if (canPlaceFluidInsideBlock) {
--                if (level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos) && this.content.is(FluidTags.WATER)) {
+-                if (level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos) && this.content == Fluids.WATER) {
+-                    if (level.isInValidBounds(pos)) {
+-                        int x = pos.getX();
+-                        int y = pos.getY();
+-                        int z = pos.getZ();
+-                        RandomSource random = level.getRandom();
+-                        level.playSound(
+-                            user, pos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.5F, 2.6F + (random.nextFloat() - random.nextFloat()) * 0.8F
 +                if (!containedFluidStack.isEmpty() && this.content.getFluidType().isVaporizedOnPlacement(level, pos, containedFluidStack)) {
 +                    this.content.getFluidType().onVaporize(user, level, pos, containedFluidStack);
 +                    return true;
 +                }
 +
 +            if ((level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos) || (level.isTheEnd() && !org.purpurmc.purpur.PurpurConfig.allowWaterPlacementInTheEnd)) && this.content.is(FluidTags.WATER)) { // Purpur - Add allow water in end world option
-                     int x = pos.getX();
-                     int y = pos.getY();
-                     int z = pos.getZ();
-@@ -132,7 +_,7 @@
++                    int x = pos.getX();
++                    int y = pos.getY();
++                    int z = pos.getZ();
++                    RandomSource random = level.getRandom();
++                    level.playSound(user, pos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.5F, 2.6F + (random.nextFloat() - random.nextFloat()) * 0.8F);
++                    if (level instanceof ServerLevel serverLevel) {
++                        serverLevel.sendParticles(
++                            ParticleTypes.LARGE_SMOKE, x, y, z, 8, 1.0, 1.0, 1.0, 0.0, ClientboundLevelParticlesPacket.RandomizationType.ALTERNATIVE
+                         );
+-                        if (level instanceof ServerLevel serverLevel) {
+-                            serverLevel.sendParticles(
+-                                ParticleTypes.LARGE_SMOKE, x, y, z, 8, 1.0, 1.0, 1.0, 0.0, ClientboundLevelParticlesPacket.RandomizationType.ALTERNATIVE
+-                            );
+-                        }
+-
+-                        return true;
+-                    } else {
+-                        return false;
                      }
- 
-                     return true;
 -                } else if (block instanceof LiquidBlockContainer container && this.content == Fluids.WATER) {
+-                    container.placeLiquid(level, pos, blockState, flowingFluid.getSource());
++
++                    return true;
 +                } else if (block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, this.content)) {
-                     container.placeLiquid(level, pos, blockState, flowingFluid.getSource(false));
++                    container.placeLiquid(level, pos, blockState, flowingFluid.getSource(false));
                      this.playEmptySound(user, level, pos);
                      return true;
-@@ -142,6 +_,7 @@
+                 } else {
+@@ -147,6 +_,7 @@
                      }
  
                      if (!level.setBlock(pos, this.content.defaultFluidState().createLegacyBlock(), 11) && !blockState.getFluidState().isSource()) {
@@ -136,7 +169,7 @@
                          return false;
                      }
  
-@@ -149,15 +_,20 @@
+@@ -154,15 +_,20 @@
                      return true;
                  }
              } else {
@@ -147,7 +180,7 @@
      }
  
      protected void playEmptySound(@Nullable LivingEntity user, LevelAccessor level, BlockPos pos) {
--        SoundEvent soundEvent = this.content.is(FluidTags.LAVA) ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY;
+-        SoundEvent soundEvent = this.content == Fluids.LAVA ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY;
 +        SoundEvent soundEvent = this.content.getFluidType().getSound(user, level, pos, net.neoforged.neoforge.common.SoundActions.BUCKET_EMPTY);
 +        if(soundEvent == null) soundEvent = this.content.is(FluidTags.LAVA) ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY;
          level.playSound(user, pos, soundEvent, SoundSource.BLOCKS, 1.0F, 1.0F);

@@ -1,13 +1,14 @@
 --- a/net/minecraft/world/entity/Mob.java
 +++ b/net/minecraft/world/entity/Mob.java
-@@ -4,12 +_,14 @@
- import com.google.common.collect.Maps;
+@@ -3,6 +_,7 @@
+ import com.google.common.annotations.VisibleForTesting;
  import it.unimi.dsi.fastutil.objects.Object2IntMap.Entry;
  import java.util.ArrayList;
 +import java.util.Arrays;
+ import java.util.EnumMap;
  import java.util.HashSet;
  import java.util.List;
- import java.util.Map;
+@@ -10,6 +_,7 @@
  import java.util.Objects;
  import java.util.Optional;
  import java.util.Set;
@@ -15,15 +16,15 @@
  import java.util.function.Predicate;
  import net.minecraft.advancements.triggers.CriteriaTriggers;
  import net.minecraft.core.BlockPos;
-@@ -62,6 +_,7 @@
- import net.minecraft.world.entity.item.ItemEntity;
- import net.minecraft.world.entity.monster.Enemy;
- import net.minecraft.world.entity.player.Player;
+@@ -43,6 +_,7 @@
+ import net.minecraft.world.InteractionResult;
+ import net.minecraft.world.attribute.EnvironmentAttributes;
+ import net.minecraft.world.damagesource.DamageSource;
 +import net.minecraft.world.entity.EntitySelector;
- import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
- import net.minecraft.world.item.Item;
- import net.minecraft.world.item.ItemStack;
-@@ -95,6 +_,16 @@
+ import net.minecraft.world.entity.ai.attributes.Attribute;
+ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
+ import net.minecraft.world.entity.ai.attributes.AttributeModifier;
+@@ -96,6 +_,16 @@
  import net.minecraft.world.phys.AABB;
  import net.minecraft.world.phys.Vec3;
  import net.minecraft.world.ticks.ContainerSingleItem;
@@ -40,17 +41,26 @@
  import org.jspecify.annotations.Nullable;
  
  public abstract class Mob extends LivingEntity implements Targeting, EquipmentUser, Leashable {
-@@ -132,7 +_,8 @@
+@@ -134,24 +_,45 @@
      protected JumpControl jumpControl;
      private final BodyRotationControl bodyRotationControl;
      protected PathNavigation navigation;
 -    public final GoalSelector goalSelector;
+-    public GoalSelector targetSelector;
 +    public GoalSelector goalSelector;
 +    public net.minecraft.world.entity.ai.goal.@Nullable FloatGoal goalFloat; // Paper - Allow nerfed mobs to jump and float
-     public GoalSelector targetSelector;
++    public final GoalSelector targetSelector;
      private @Nullable LivingEntity target;
      private final Sensing sensing;
-@@ -145,13 +_,26 @@
+     private DropChances dropChances = DropChances.DEFAULT;
+     private boolean canPickUpLoot = false;
+-    public boolean persistenceRequired = false;
++    private boolean persistenceRequired = false;
+     private final Map<PathType, Float> pathfindingMalus = new EnumMap<>(PathType.class);
+-    public Optional<ResourceKey<LootTable>> lootTable = Optional.empty();
+-    public long lootTableSeed;
++    private Optional<ResourceKey<LootTable>> lootTable = Optional.empty();
++    private long lootTableSeed;
      private Leashable.@Nullable LeashData leashData;
      private BlockPos homePosition = BlockPos.ZERO;
      private int homeRadius = -1;
@@ -72,14 +82,46 @@
          super(type, level);
          this.goalSelector = new GoalSelector();
          this.targetSelector = new GoalSelector();
--        this.lookControl = new LookControl(this);
--        this.moveControl = new MoveControl<>(this);
 +        this.lookControl = new org.purpurmc.purpur.controller.LookControllerWASD(this); // Purpur - Ridables
 +        this.moveControl = new org.purpurmc.purpur.controller.MoveControllerWASD<>(this); // Purpur - Ridables
++        this.jumpControl = new JumpControl(this);
++        this.bodyRotationControl = this.createBodyControl();
++        this.navigation = this.createNavigation(level);
++        this.goalSelector = new GoalSelector();
++        this.targetSelector = new GoalSelector();
+         this.lookControl = new StandardLookControl(this);
+         this.moveControl = new MoveControl<>(this);
          this.jumpControl = new JumpControl(this);
-         this.bodyRotationControl = this.createBodyControl();
-         this.navigation = this.createNavigation(level);
-@@ -206,6 +_,23 @@
+@@ -184,7 +_,27 @@
+             inheritFrom = riding;
+         } else {
+             inheritFrom = this;
+-        }
++        incrementTicksSinceLastInteraction(); // Purpur - Entity lifespan
++    }
++
++    // Purpur start - Entity lifespan
++    private void incrementTicksSinceLastInteraction() {
++        ++this.ticksSinceLastInteraction;
++        if (getRider() != null) {
++            this.ticksSinceLastInteraction = 0;
++            return;
++        }
++        if (this.level().purpurConfig.entityLifeSpan <= 0) {
++            return; // feature disabled
++        }
++        if (!this.removeWhenFarAway(0) || isPersistenceRequired() || requiresCustomPersistence() || hasCustomName()) {
++            return; // mob persistent
++        }
++        if (this.ticksSinceLastInteraction > this.level().purpurConfig.entityLifeSpan) {
++            this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
++        }
++    }
++    // Purpur end - Entity lifespan
+ 
+         Float malus = inheritFrom.pathfindingMalus.get(pathType);
+         return malus == null ? pathType.getMalus() : malus;
+@@ -208,6 +_,23 @@
          return this.lookControl;
      }
  
@@ -103,107 +145,23 @@
      public MoveControl getMoveControl() {
          return this.getControlledVehicle() instanceof Mob riding ? riding.getMoveControl() : this.moveControl;
      }
-@@ -245,12 +_,65 @@
-         }
+@@ -266,7 +_,11 @@
      }
  
-+    // CraftBukkit start - allows the Bukkit bridge to drop a target a plugin has set that this mob cannot attack
-+    public @Nullable LivingEntity pruneInvalidTarget(@Nullable LivingEntity target) {
-+        return this.asValidTarget(target);
-+    }
-+    // CraftBukkit end
-+
-     protected final @Nullable LivingEntity getTargetFromBrain() {
-         return this.asValidTarget(this.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null));
-     }
- 
-+    private EntityTargetEvent.@Nullable TargetReason reason = EntityTargetEvent.TargetReason.UNKNOWN;
-+    public AtomicBoolean canSetTarget = new AtomicBoolean(true);
-+    public void setTargetReason(org.bukkit.event.entity.EntityTargetEvent.@Nullable TargetReason reason) {
-+        this.reason = reason;
-+    }
-+
-+    /**
-+     * The reason that is reported to Bukkit for the target change that is currently being processed.
-+     * {@code null} means that no Bukkit event has to be fired for it.
-+     */
-+    public EntityTargetEvent.@Nullable TargetReason getTargetReason() {
-+        return this.reason;
-+    }
-+
      public void setTarget(@Nullable LivingEntity target) {
 -        this.target = this.asValidTarget(target);
-+        this.setTarget(target, this.reason);
-+    }
-+
-+    public boolean setTarget(@Nullable LivingEntity target, org.bukkit.event.entity.EntityTargetEvent.@Nullable TargetReason reason) {
-+        LivingEntity currentTarget = this.getTargetUnchecked();
-+        boolean unchanged = Objects.equals(currentTarget, target);
-+        LivingEntity originalTarget = target;
 +        target = this.asValidTarget(target);
-+        EntityTargetEvent.TargetReason targetReason = reason;
-+        if (targetReason != null) {
-+            if (unchanged) {
-+                targetReason = null; // the target is not changing, no Bukkit event
-+            } else if (target != originalTarget) { // target got pruned in asValidTarget
-+                targetReason = CraftEventFactory.getForgotTargetReason(this, currentTarget, true);
-+            } else if (targetReason == EntityTargetEvent.TargetReason.FORGOT_TARGET
-+                    || (targetReason == EntityTargetEvent.TargetReason.UNKNOWN && target == null)) { // try to get a more relevant reason
-+                targetReason = CraftEventFactory.getForgotTargetReason(this, currentTarget, false);
-+            }
++        var event = net.neoforged.neoforge.common.CommonHooks.onLivingChangeTarget(this, target, net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent.LivingTargetType.MOB_TARGET);
++        if (!event.isCanceled()) {
++             this.target = event.getNewAboutToBeSetTarget();
 +        }
-+        this.reason = targetReason;
-+        boolean changed = true;
-+        try {
-+            net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent changeTargetEvent = net.neoforged.neoforge.common.CommonHooks.onLivingChangeTarget(this, target, net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent.LivingTargetType.MOB_TARGET);
-+            if(!changeTargetEvent.isCanceled()) {
-+                 this.target = changeTargetEvent.getNewAboutToBeSetTarget();
-+                if (target instanceof net.minecraft.server.level.ServerPlayer) this.ticksSinceLastInteraction = 0; // Purpur - Entity lifespan
-+            } else {
-+                changed = false;
-+            }
-+        } finally {
-+            this.reason = EntityTargetEvent.TargetReason.UNKNOWN;
-+        }
-+        boolean allowed = canSetTarget.getAndSet(true);
-+        return changed && !unchanged && allowed;
      }
  
      @Override
-@@ -291,7 +_,27 @@
-         }
- 
-         profiler.pop();
--    }
-+        incrementTicksSinceLastInteraction(); // Purpur - Entity lifespan
-+    }
-+
-+    // Purpur start - Entity lifespan
-+    private void incrementTicksSinceLastInteraction() {
-+        ++this.ticksSinceLastInteraction;
-+        if (getRider() != null) {
-+            this.ticksSinceLastInteraction = 0;
-+            return;
-+        }
-+        if (this.level().purpurConfig.entityLifeSpan <= 0) {
-+            return; // feature disabled
-+        }
-+        if (!this.removeWhenFarAway(0) || isPersistenceRequired() || requiresCustomPersistence() || hasCustomName()) {
-+            return; // mob persistent
-+        }
-+        if (this.ticksSinceLastInteraction > this.level().purpurConfig.entityLifeSpan) {
-+            this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
-+        }
-+    }
-+    // Purpur end - Entity lifespan
- 
-     @Override
-     protected void playHurtSound(DamageSource source) {
-@@ -346,6 +_,14 @@
-         if (!this.level().isClientSide() && this.tickCount % 5 == 0) {
+@@ -363,6 +_,14 @@
              this.updateControlFlags();
          }
-+
+ 
 +        // Neo: tick armor on animals
 +        if (this.canUseSlot(EquipmentSlot.BODY)) {
 +            ItemStack stack = this.getBodyArmorItem();
@@ -211,26 +169,41 @@
 +                stack.onAnimalArmorTick(level(), this);
 +            }
 +        }
++
+         this.overrideLookControl = false;
      }
  
-     protected void updateControlFlags() {
-@@ -365,6 +_,12 @@
+@@ -379,9 +_,15 @@
+         this.bodyRotationControl.clientTick();
+     }
+ 
+-    public @Nullable SoundEvent getAmbientSound() {
++    protected @Nullable SoundEvent getAmbientSound() {
          return null;
      }
- 
++
 +    // CraftBukkit start - Add delegate method
 +    public SoundEvent getAmbientSound0() {
 +        return getAmbientSound();
 +    }
 +    // CraftBukkit end
-+
+ 
      @Override
      protected void addAdditionalSaveData(ValueOutput output) {
-         super.addAdditionalSaveData(output);
-@@ -389,13 +_,32 @@
+@@ -407,13 +_,35 @@
          if (this.isNoAi()) {
              output.putBoolean("NoAI", this.isNoAi());
          }
++        if (this.spawnType != null) {
++            output.putString("neoforge:spawn_type", this.spawnType.name());
++        }
+     }
+ 
+     @Override
+     protected void readAdditionalSaveData(ValueInput input) {
+         super.readAdditionalSaveData(input);
+-        this.setCanPickUpLoot(input.getBooleanOr("CanPickUpLoot", false));
+-        this.persistenceRequired = input.getBooleanOr("PersistenceRequired", false);
 +        output.putBoolean("Bukkit.Aware", this.aware); // CraftBukkit
 +        if (this.spawnType != null) {
 +            output.putString("neoforge:spawn_type", this.spawnType.name());
@@ -241,13 +214,6 @@
 +        }
 +        // Paper end - allow changing despawnInPeaceful
 +        output.putInt("Purpur.ticksSinceLastInteraction", this.ticksSinceLastInteraction); // Purpur - Entity lifespan
-     }
- 
-     @Override
-     protected void readAdditionalSaveData(ValueInput input) {
-         super.readAdditionalSaveData(input);
--        this.setCanPickUpLoot(input.getBooleanOr("CanPickUpLoot", false));
--        this.persistenceRequired = input.getBooleanOr("PersistenceRequired", false);
 +        // CraftBukkit start - If looting or persistence is false only use it if it was set after we started using it
 +        boolean canPickUpLoot = input.getBooleanOr("CanPickUpLoot", false);
 +        if (isLevelAtLeast(input, 1) || canPickUpLoot) {
@@ -262,10 +228,24 @@
          this.dropChances = input.read("drop_chances", DropChances.CODEC).orElse(DropChances.DEFAULT);
          this.readLeashData(input);
          this.homeRadius = input.getIntOr("home_radius", -1);
-@@ -407,12 +_,22 @@
+@@ -425,12 +_,30 @@
          this.lootTable = input.read("DeathLootTable", LootTable.KEY_CODEC);
          this.lootTableSeed = input.getLongOr("DeathLootTableSeed", 0L);
          this.setNoAi(input.getBooleanOr("NoAI", false));
++
++        input.getString("neoforge:spawn_type")
++                .ifPresent(spawnType -> {
++                    try {
++                        this.spawnType = EntitySpawnReason.valueOf(spawnType);
++                    } catch (Exception ignored) {
++                    }
++                });
+     }
+ 
+     @Override
+     protected void dropFromLootTable(ServerLevel level, DamageSource source, boolean playerKilled) {
+         super.dropFromLootTable(level, source, playerKilled);
+-        this.lootTable = Optional.empty();
 +        this.aware = input.getBooleanOr("Bukkit.Aware", true); // CraftBukkit
 +        this.ticksSinceLastInteraction = input.getIntOr("Purpur.ticksSinceLastInteraction", 0); // Purpur- Entity lifespan
 +        input.getString("neoforge:spawn_type")
@@ -276,17 +256,11 @@
 +                    }
 +                });
 +        this.despawnInPeacefulOverride = input.read("Paper.DespawnInPeacefulOverride", io.papermc.paper.util.PaperCodecs.TRI_STATE_CODEC).orElse(net.kyori.adventure.util.TriState.NOT_SET); // Paper - allow changing despawnInPeaceful
-     }
- 
-     @Override
-     protected void dropFromLootTable(ServerLevel level, DamageSource source, boolean playerKilled) {
-         super.dropFromLootTable(level, source, playerKilled);
--        this.lootTable = Optional.empty();
 +        this.postDeathEventTasks.add(() -> this.lootTable = Optional.empty()); // Paper
      }
  
      @Override
-@@ -455,9 +_,7 @@
+@@ -473,9 +_,7 @@
      @Override
      public void aiStep() {
          super.aiStep();
@@ -297,7 +271,7 @@
  
          ProfilerFiller profiler = Profiler.get();
          profiler.push("looting");
-@@ -465,12 +_,17 @@
+@@ -483,12 +_,17 @@
              && this.canPickUpLoot()
              && this.isAlive()
              && !this.dead
@@ -316,7 +290,7 @@
                      this.pickUpItem(serverLevel, entity);
                  }
              }
-@@ -479,6 +_,13 @@
+@@ -497,6 +_,13 @@
          profiler.pop();
      }
  
@@ -330,7 +304,7 @@
      protected EquipmentSlot sunProtectionSlot() {
          return EquipmentSlot.HEAD;
      }
-@@ -492,22 +_,14 @@
+@@ -510,22 +_,14 @@
                      sunBlocker.hurtAndBreak(this.random.nextInt(2), this, slot);
                  }
              } else {
@@ -355,7 +329,7 @@
      }
  
      protected Vec3i getPickupReach() {
-@@ -516,53 +_,65 @@
+@@ -534,53 +_,65 @@
  
      protected void pickUpItem(ServerLevel level, ItemEntity entity) {
          ItemStack itemStack = entity.getItem();
@@ -445,7 +419,17 @@
      }
  
      protected boolean attemptToShearEquipment(Player player, InteractionHand hand, ItemStack heldItem) {
-@@ -642,6 +_,8 @@
+@@ -603,7 +_,8 @@
+     protected void shearItem(Player player, InteractionHand hand, ItemStack heldItem, EquipmentSlot slot, ItemStack itemStackToShear) {
+         heldItem.hurtAndBreak(1, player, hand.asEquipmentSlot());
+         Vec3 equipmentSpawnOffset = this.getAttachments().getAverage(EntityAttachment.PASSENGER);
+-        this.setItemSlot(slot, ItemStack.EMPTY);
++                    this.droppedEquipmentSlots.add(slot); // Paper
++                    this.postDeathEventTasks.add(() -> this.setItemSlot(slot, ItemStack.EMPTY)); // Paper
+         this.gameEvent(GameEvent.SHEAR, player);
+         if (this.level() instanceof ServerLevel serverLevel && this.spawnAtLocation(serverLevel, itemStackToShear, equipmentSpawnOffset) != null) {
+             CriteriaTriggers.PLAYER_SHEARED_EQUIPMENT.trigger((ServerPlayer)player, itemStackToShear, this);
+@@ -660,6 +_,8 @@
      private double getApproximateAttributeWith(ItemStack itemStack, Holder<Attribute> attribute, EquipmentSlot slot) {
          double baseValue = this.getAttributes().hasAttribute(attribute) ? this.getAttributeBaseValue(attribute) : 0.0;
          ItemAttributeModifiers attributeModifiers = itemStack.getOrDefault(DataComponents.ATTRIBUTE_MODIFIERS, ItemAttributeModifiers.EMPTY);
@@ -454,7 +438,7 @@
          return attributeModifiers.compute(attribute, baseValue, slot);
      }
  
-@@ -681,37 +_,51 @@
+@@ -699,37 +_,54 @@
  
      @Override
      public void checkDespawn() {
@@ -522,84 +506,13 @@
 +            return;
 +        }
 +        // Paper end - Allow nerfed mobs to jump and float
++        ProfilerFiller profiler = Profiler.get();
++        profiler.push("sensing");
++        this.sensing.tick();
          ProfilerFiller profiler = Profiler.get();
          profiler.push("sensing");
          this.sensing.tick();
-@@ -882,20 +_,82 @@
-             public boolean stillValid(Player player) {
-                 return player.getVehicle() == Mob.this || player.isWithinEntityInteractionRange(Mob.this, 4.0);
-             }
-+
-+            // CraftBukkit start - add fields and methods
-+            public List<HumanEntity> transaction = new java.util.ArrayList<HumanEntity>();
-+            private int maxStack = MAX_STACK;
-+
-+            @Override
-+            public List<ItemStack> getContents() {
-+                return Arrays.asList(this.getTheItem());
-+            }
-+
-+            @Override
-+            public void onOpen(CraftHumanEntity who) {
-+                transaction.add(who);
-+            }
-+
-+            @Override
-+            public void onClose(CraftHumanEntity who) {
-+                transaction.remove(who);
-+            }
-+
-+            @Override
-+            public List<HumanEntity> getViewers() {
-+                return transaction;
-+            }
-+
-+            @Override
-+            public int getMaxStackSize() {
-+                return maxStack;
-+            }
-+
-+            @Override
-+            public void setMaxStackSize(int size) {
-+                maxStack = size;
-+            }
-+
-+            @Override
-+            public InventoryHolder getOwner() {
-+                return (InventoryHolder) Mob.this.getBukkitEntity();
-+            }
-+
-+            @Override
-+            public Location getLocation() {
-+                return Mob.this.getBukkitEntity().getLocation();
-+            }
-+            // CraftBukkit end
-         };
-     }
- 
-+    // Paper start
-+    protected Set<EquipmentSlot> droppedEquipmentSlots = new java.util.HashSet<>();
-+    protected boolean guaranteedToDropUndamaged(EquipmentSlot slot) {
-+        return false;
-+    }
-+    // Paper end
-+
-     @Override
-     protected void dropCustomDeathLoot(ServerLevel level, DamageSource source, boolean killedByPlayer) {
-         super.dropCustomDeathLoot(level, source, killedByPlayer);
- 
-+        this.droppedEquipmentSlots.clear(); // Paper
-         for (EquipmentSlot slot : EquipmentSlot.VALUES) {
-             ItemStack itemStack = this.getItemBySlot(slot);
-+            // Paper start
-+            if (this.guaranteedToDropUndamaged(slot)) {
-+                this.spawnAtLocation(level, itemStack);
-+                this.droppedEquipmentSlots.add(slot);
-+                this.postDeathEventTasks.add(() -> this.setItemSlot(slot, ItemStack.EMPTY));
-+                continue;
-+            }
-+            // Paper end
-             float dropChance = this.dropChances.byEquipment(slot);
+@@ -916,7 +_,8 @@
              if (dropChance != 0.0F) {
                  boolean preserve = this.dropChances.isPreserved(slot);
                  if (source.getEntity() instanceof LivingEntity livingSource && this.level() instanceof ServerLevel serverLevel) {
@@ -609,17 +522,7 @@
                  }
  
                  if (!itemStack.isEmpty()
-@@ -909,7 +_,8 @@
-                     }
- 
-                     this.spawnAtLocation(level, itemStack);
--                    this.setItemSlot(slot, ItemStack.EMPTY);
-+                    this.droppedEquipmentSlots.add(slot); // Paper
-+                    this.postDeathEventTasks.add(() -> this.setItemSlot(slot, ItemStack.EMPTY)); // Paper
-                 }
-             }
-         }
-@@ -928,11 +_,17 @@
+@@ -949,11 +_,17 @@
  
          for (EquipmentSlot slot : EquipmentSlot.VALUES) {
              ItemStack itemStack = this.getItemBySlot(slot);
@@ -639,7 +542,7 @@
                      this.spawnAtLocation(level, itemStack);
                  }
              }
-@@ -1077,6 +_,8 @@
+@@ -1098,6 +_,8 @@
          }
      }
  
@@ -648,26 +551,27 @@
      public @Nullable SpawnGroupData finalizeSpawn(
          ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, @Nullable SpawnGroupData groupData
      ) {
-@@ -1088,7 +_,8 @@
+@@ -1109,7 +_,9 @@
              );
          }
  
 -        this.setLeftHanded(random.nextFloat() < 0.05F);
 +        this.setLeftHanded(random.nextFloat() < level.getLevel().purpurConfig.entityLeftHandedChance); // Purpur - Changeable Mob Left Handed Chance
 +        this.spawnType = spawnReason;
++        this.spawnType = spawnReason;
          return groupData;
      }
  
-@@ -1175,7 +_,7 @@
-     }
- 
-     protected InteractionResult mobInteract(Player player, InteractionHand hand) {
--        return InteractionResult.PASS;
+@@ -1143,7 +_,7 @@
+     @Override
+     public InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
+         if (!this.isAlive()) {
+-            return InteractionResult.PASS;
 +        return tryRide(player, hand); // Purpur - Ridables
-     }
- 
-     protected void usePlayerItem(Player player, InteractionHand hand, ItemStack itemStack) {
-@@ -1226,30 +_,69 @@
+         } else {
+             InteractionResult interactionResult = this.checkAndHandleImportantInteractions(player, hand);
+             if (interactionResult.consumesAction()) {
+@@ -1247,32 +_,72 @@
      public <T extends Mob> @Nullable T convertTo(
          EntityType<T> entityType, ConversionParams params, EntitySpawnReason spawnReason, ConversionParams.AfterConversion<T> afterConversion
      ) {
@@ -742,6 +646,8 @@
  
      public <T extends Mob> @Nullable T convertTo(EntityType<T> entityType, ConversionParams params, ConversionParams.AfterConversion<T> afterConversion) {
 -        return this.convertTo(entityType, params, EntitySpawnReason.CONVERSION, afterConversion);
+-    }
+-
 +        // Paper start - entity zap event - allow cancellation of conversion post creation
 +        return this.convertTo(entityType, params, afterConversion, EntityTransformEvent.TransformReason.UNKNOWN, CreatureSpawnEvent.SpawnReason.DEFAULT);
 +    }
@@ -753,10 +659,13 @@
 +    public <T extends Mob> @Nullable T convertTo(EntityType<T> entityType, ConversionParams params, ConversionParams.CancellingAfterConversion<T> afterConversion, EntityTransformEvent.@Nullable TransformReason transformReason, CreatureSpawnEvent.@Nullable SpawnReason creatureSpawnReason) {
 +        return this.convertTo(entityType, params, EntitySpawnReason.CONVERSION, afterConversion, transformReason, creatureSpawnReason);
 +        // Paper end - entity zap event - allow cancellation of conversion post creation
-     }
- 
++    }
++
++    @Override
      @Override
-@@ -1290,7 +_,17 @@
+     public Leashable.@Nullable LeashData getLeashData() {
+         return this.leashData;
+@@ -1311,7 +_,17 @@
      public boolean startRiding(Entity entity, boolean force, boolean sendEventAndTriggers) {
          boolean result = super.startRiding(entity, force, sendEventAndTriggers);
          if (result && this.isLeashed()) {
@@ -775,34 +684,17 @@
          }
  
          return result;
-@@ -1394,13 +_,25 @@
+@@ -1423,7 +_,8 @@
+         if (this.getNavigation().canFloat()) {
+             super.jumpInLiquid(fluidTypes);
+         } else {
+-            this.addDeltaMovement(0.0, 0.3, 0.0);
++            // Neo: apply swim speed attribute to swimmable fluids
++            this.jumpInLiquid(fluidTypes, 0.0, 0.3, 0.0);
          }
- 
-         this.postPiercingAttack();
-+        if (target instanceof net.minecraft.server.level.ServerPlayer) this.ticksSinceLastInteraction = 0; // Purpur - Entity lifespan
-         return wasHurt;
      }
  
-+    /// @deprecated Neo: use [#jumpInFluid] instead
-+    @Deprecated
-     @Override
-     protected void jumpInLiquid(TagKey<Fluid> type) {
-+        this.jumpInLiquidInternal(() -> super.jumpInLiquid(type));
-+    }
-+
-+    @Override
-+    public void jumpInFluid(net.neoforged.neoforge.fluids.FluidType type) {
-+        this.jumpInLiquidInternal(() -> super.jumpInFluid(type));
-+    }
-+
-+    private void jumpInLiquidInternal(Runnable onSuper) {
-         if (this.getNavigation().canFloat()) {
--            super.jumpInLiquid(type);
-+            onSuper.run();
-         } else {
-             this.setDeltaMovement(this.getDeltaMovement().add(0.0, 0.3, 0.0));
-         }
-@@ -1459,7 +_,7 @@
+@@ -1485,7 +_,7 @@
                  Set<WrappedGoal> availableGoals = this.goalSelector.getAvailableGoals();
                  List<DebugGoalInfo.DebugGoal> goalInfo = new ArrayList<>(availableGoals.size());
                  availableGoals.forEach(
@@ -811,10 +703,11 @@
                  );
                  return new DebugGoalInfo(goalInfo);
              }
-@@ -1481,4 +_,89 @@
+@@ -1506,5 +_,36 @@
+ 
      public void swing(InteractionHand hand, SwingAnimation animation) {
          this.swing(hand, animation, false);
-     }
++    }
 +
 +    /// {@return the type of spawn that created this mob, if applicable}
 +    /// If it could not be determined, this will return null.
@@ -845,59 +738,5 @@
 +            throw new UnsupportedOperationException("Late invocations of Mob#setSpawnCancelled are not permitted.");
 +        }
 +        this.spawnCancelled = cancel;
-+    }
-+
-+    // Purpur start - Ridables
-+    public double getMaxY() {
-+        return level().getHeight();
-+    }
-+
-+    public InteractionResult tryRide(Player player, InteractionHand hand) {
-+        return tryRide(player, hand, InteractionResult.PASS);
-+    }
-+
-+    public InteractionResult tryRide(Player player, InteractionHand hand, InteractionResult result) {
-+        if (!isRidable()) {
-+            return result;
-+        }
-+        if (hand != InteractionHand.MAIN_HAND) {
-+            return InteractionResult.PASS;
-+        }
-+        if (player.isShiftKeyDown()) {
-+            return InteractionResult.PASS;
-+        }
-+        if (!player.getItemInHand(hand).isEmpty()) {
-+            return InteractionResult.PASS;
-+        }
-+        if (!passengers.isEmpty() || player.isPassenger()) {
-+            return InteractionResult.PASS;
-+        }
-+        if (this instanceof TamableAnimal tamable) {
-+            if (tamable.isTame() && !tamable.isOwnedBy(player)) {
-+                return InteractionResult.PASS;
-+            }
-+            if (!tamable.isTame() && !level().purpurConfig.untamedTamablesAreRidable) {
-+                return InteractionResult.PASS;
-+            }
-+        }
-+        if (this instanceof AgeableMob ageable) {
-+            if (ageable.isBaby() && !level().purpurConfig.babiesAreRidable) {
-+                return InteractionResult.PASS;
-+            }
-+        }
-+        if (!player.getBukkitEntity().hasPermission("allow.ride." + net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(getType()).getPath())) {
-+            if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
-+                serverPlayer.sendMiniMessage(org.purpurmc.purpur.PurpurConfig.cannotRideMob);
-+            }
-+            return InteractionResult.PASS;
-+        }
-+        player.setYRot(this.getYRot());
-+        player.setXRot(this.getXRot());
-+        if (player.startRiding(this)) {
-+            return InteractionResult.SUCCESS;
-+        } else {
-+            return InteractionResult.PASS;
-+        }
-+    }
-+    // Purpur end - Ridables
+     }
  }

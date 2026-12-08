@@ -1,121 +1,39 @@
 --- a/net/minecraft/world/item/BlockItem.java
 +++ b/net/minecraft/world/item/BlockItem.java
-@@ -4,6 +_,7 @@
- import net.minecraft.advancements.triggers.CriteriaTriggers;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.component.DataComponents;
-+import net.minecraft.server.level.ServerLevel;
- import net.minecraft.server.level.ServerPlayer;
- import net.minecraft.server.permissions.Permissions;
- import net.minecraft.sounds.SoundEvent;
-@@ -26,6 +_,8 @@
- import net.minecraft.world.level.gameevent.GameEvent;
- import net.minecraft.world.level.storage.TagValueOutput;
- import net.minecraft.world.phys.shapes.CollisionContext;
-+import org.bukkit.craftbukkit.block.CraftBlock;
-+import org.bukkit.event.block.BlockCanBuildEvent;
- import org.jspecify.annotations.Nullable;
- 
- import net.neoforged.neoforge.common.extensions.BlockItemExtension;
-@@ -71,6 +_,7 @@
-         }
- 
-         BlockState placementState = this.getPlacementState(updatedPlaceContext);
-+        final org.bukkit.block.BlockState previousState = org.bukkit.craftbukkit.block.CraftBlockStates.getBlockState(updatedPlaceContext.getLevel(), updatedPlaceContext.getClickedPos()); // Paper - Reset placed block on exception
-         if (placementState == null) {
-             return InteractionResult.FAIL;
-         }
-@@ -84,27 +_,63 @@
-         Player player = updatedPlaceContext.getPlayer();
-         ItemStack itemStack = updatedPlaceContext.getItemInHand();
-         BlockState placedState = level.getBlockState(pos);
-+        java.util.function.UnaryOperator<InteractionResult.PaperSuccessContext> context = c -> c.placedBlockAt(pos.immutable()); // Paper - track placed block position from block item
-         if (placedState.is(placementState.getBlock())) {
--            placedState = updateBlockStateFromTag(pos, level, itemStack, placedState);
--            updateCustomBlockEntityTag(level, player, pos, itemStack);
--            updateBlockEntityComponents(level, pos, itemStack);
-+            placedState = this.updateBlockStateFromTag(pos, level, itemStack, placedState);
-+            // Paper start - Reset placed block on exception
-+            try {
-+                boolean updatedBlockEntity = this.updateCustomBlockEntityTag(pos, level, player, itemStack, placedState);
-+                context = context.andThen(c -> c.updatedBlockEntity(updatedBlockEntity))::apply; // track whether the block entity got updated or not
-+                updateBlockEntityComponents(level, pos, itemStack);
-+            } catch (Exception ex) {
-+                ((org.bukkit.craftbukkit.block.CraftBlockState) previousState).revertPlace(false);
-+                placedState.getBlock().forgetPlacer(); // Purpur - Store placer on Block when placed
-+                if (player instanceof ServerPlayer serverPlayer) {
-+                    net.minecraft.server.MinecraftServer.LOGGER.warn("Player {} tried placing invalid block", player.getScoreboardName(), ex);
-+                    serverPlayer.connection.disconnect(net.minecraft.network.chat.Component.literal("Packet processing error"), org.bukkit.event.player.PlayerKickEvent.Cause.ILLEGAL_ACTION);
-+                    return InteractionResult.FAIL;
-+                }
-+                throw ex; // Rethrow exception if not placed by a player
-+            }
-+            // Paper end - Reset placed block on exception
+@@ -90,13 +_,16 @@
+             updateCustomBlockEntityTag(level, player, pos, itemStack);
+             updateBlockEntityComponents(level, pos, itemStack);
              placedState.getBlock().setPlacedBy(level, pos, placedState, player, itemStack);
-+            placedState.getBlock().forgetPlacer(); // Purpur - Store placer on Block when placed
-+            // CraftBukkit start - special case for handling block placement with water lilies, frog spawn and snow buckets
-+            if (player != null && (this instanceof PlaceOnWaterBlockItem || this instanceof SolidBucketItem)) {
-+                org.bukkit.event.block.BlockPlaceEvent placeEvent = org.bukkit.craftbukkit.event.CraftEventFactory.callBlockPlaceEvent((net.minecraft.server.level.ServerLevel) level, player, updatedPlaceContext.getHand(), previousState, pos);
-+                if (placeEvent.isCancelled() || !placeEvent.canBuild()) {
-+                    ((org.bukkit.craftbukkit.block.CraftBlockState) previousState).revertPlace(false);
-+                    placedState.getBlock().forgetPlacer(); // Purpur - Store placer on Block when placed
-+
-+                    player.containerMenu.forceHeldSlot(updatedPlaceContext.getHand());
-+                    return InteractionResult.FAIL;
-+                }
-+            }
-+            // CraftBukkit end
++            // Neo: add post-placement callback on the block item
++            this.onBlockPlacedBy(updatedPlaceContext, level, pos, placedState, player, itemStack);
              if (player instanceof ServerPlayer serverPlayer) {
                  CriteriaTriggers.PLACED_BLOCK.trigger(serverPlayer, pos, itemStack);
              }
          }
  
--        SoundType soundType = placedState.getSoundType();
--        level.playSound(player, pos, this.getPlaceSound(placedState), SoundSource.BLOCKS, (soundType.getVolume() + 1.0F) / 2.0F, soundType.getPitch() * 0.8F);
-+        SoundType soundType = placedState.getSoundType(level, pos, placeContext.getPlayer());
-+        if (player == null) // Paper - Fix block place logic; reintroduce this for the dispenser (i.e the shulker)
-+            level.playSound(player, pos, this.getPlaceSound(placedState, level, pos, placeContext.getPlayer()), SoundSource.BLOCKS, (soundType.getVolume() + 1.0F) / 2.0F, soundType.getPitch() * 0.8F);
-         level.gameEvent(GameEvent.BLOCK_PLACE, pos, GameEvent.Context.of(player, placedState));
-         itemStack.consume(1, player);
--        return InteractionResult.SUCCESS;
-+        return InteractionResult.SUCCESS.configurePaper(context); // Paper
-     }
- 
-+    /// Neo: use [#getPlaceSound(BlockState, Level, BlockPos, Player)]
-+    @Deprecated
-     protected SoundEvent getPlaceSound(BlockState blockState) {
-         return blockState.getSoundType().getPlaceSound();
-     }
- 
-+    /// Neo: level-sensitive version of [#getPlaceSound(BlockState)]
-+    protected SoundEvent getPlaceSound(BlockState state, Level level, BlockPos pos, Player entity) {
-+        return state.getSoundType(level, pos, entity).getPlaceSound();
-+    }
-+
-     public @Nullable BlockPlaceContext updatePlacementContext(BlockPlaceContext context) {
-         return context;
-     }
-@@ -117,6 +_,19 @@
+-        BlockSoundSet blockSoundSet = placedState.getSounds(level);
+-        Holder<SoundEvent> placeSound = this.getPlaceSound(blockSoundSet);
++        // Neo: use level-sensitive sound type getter and placement sound resolution method
++        BlockSoundSet blockSoundSet = placedState.getSounds(level, pos, player);
++        Holder<SoundEvent> placeSound = this.getPlaceSound(placedState, level, pos, player);
+         if (placeSound != null) {
+             level.playSound(player, pos, placeSound, SoundSource.BLOCKS, (blockSoundSet.volume() + 1.0F) / 2.0F, blockSoundSet.pitch() * 0.8F);
          }
+@@ -106,6 +_,13 @@
+         return InteractionResult.SUCCESS;
      }
  
-+    protected boolean updateCustomBlockEntityTag(BlockPos pos, Level level, @Nullable Player player, ItemStack itemStack, BlockState placedState) {
-+        // Purpur start - Persistent BlockEntity Lore and DisplayName
-+        boolean handled = updateCustomBlockEntityTag(level, player, pos, itemStack);
-+        if (level.purpurConfig.persistentTileEntityLore) {
-+            BlockEntity blockEntity1 = level.getBlockEntity(pos);
-+            if (blockEntity1 != null) {
-+                blockEntity1.setPersistentLore(itemStack.getOrDefault(DataComponents.LORE, net.minecraft.world.item.component.ItemLore.EMPTY));
-+            }
-+        }
-+        return handled;
-+        // Purpur end - Persistent BlockEntity Lore and DisplayName
++    /// Neo: level-sensitive overload of [#getPlaceSound(BlockSoundSet)]
++    protected @Nullable Holder<SoundEvent> getPlaceSound(BlockState state, Level level, BlockPos pos, @Nullable Player player) {
++        return state.getSounds(level, pos, player).placeSound().orElse(null);
 +    }
 +
-     protected @Nullable BlockState getPlacementState(BlockPlaceContext context) {
-         BlockState stateForPlacement = this.getBlock().getStateForPlacement(context);
-         return stateForPlacement != null && this.canPlace(context, stateForPlacement) ? stateForPlacement : null;
-@@ -138,8 +_,20 @@
++    /// Neo: use [#getPlaceSound(BlockState, Level, BlockPos, Player)] instead
++    @Deprecated
+     protected @Nullable Holder<SoundEvent> getPlaceSound(BlockSoundSet blockSoundSet) {
+         return blockSoundSet.placeSound().orElse(null);
+     }
+@@ -143,8 +_,20 @@
  
      protected boolean canPlace(BlockPlaceContext context, BlockState stateForPlacement) {
          Player player = context.getPlayer();
@@ -138,7 +56,7 @@
      }
  
      protected boolean mustSurvive() {
-@@ -164,9 +_,11 @@
+@@ -169,9 +_,11 @@
                      return false;
                  }
  
@@ -153,11 +71,3 @@
  
                  return false;
              }
-@@ -204,6 +_,7 @@
-     public void onDestroyed(ItemEntity entity) {
-         ItemContainerContents container = entity.getItem().set(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
-         if (container != null) {
-+            if (entity.level().purpurConfig.shulkerBoxItemDropContentsWhenDestroyed && this.getBlock() instanceof ShulkerBoxBlock) // Purpur - option to disable shulker box items from dropping contents when destroyed
-             ItemUtils.onContainerDestroyed(entity, container.nonEmptyItemCopyStream());
-         }
-     }

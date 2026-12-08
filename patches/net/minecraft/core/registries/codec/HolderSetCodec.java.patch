@@ -9,7 +9,7 @@
  
      private static <E> Codec<List<Holder<E>>> directCodec(Codec<Holder<E>> elementCodec, boolean alwaysUseList) {
          Codec<List<Holder<E>>> listCodec = elementCodec.listOf();
-@@ -33,16 +_,23 @@
+@@ -33,27 +_,35 @@
      private HolderSetCodec(ResourceKey<? extends Registry<E>> registryKey, Codec<Holder<E>> elementCodec, boolean alwaysUseList) {
          this.registryKey = registryKey;
          this.tagKeyOrValuesCodec = Codec.either(TagKey.hashedCodec(registryKey), directCodec(elementCodec, alwaysUseList));
@@ -33,8 +33,14 @@
 +                            tagOrList -> tagOrList.map(
                              tagKey -> {
                                  if (ops instanceof RegistryOps<T> registryOps) {
-                                     Optional<HolderGetter<E>> maybeRegistry = registryOps.getter(this.registryKey);
-@@ -54,6 +_,7 @@
+-                                    Optional<? extends HolderGetter<E>> maybeRegistry = registryOps.getter(this.registryKey);
++                                    Optional<HolderGetter<E>> maybeRegistry = registryOps.getter(this.registryKey);
+                                     return maybeRegistry.isPresent()
+-                                        ? lookupTag((HolderGetter<E>)maybeRegistry.get(), (TagKey<E>)tagKey)
++                                        ? lookupTag(maybeRegistry.get(), (TagKey<E>)tagKey)
+                                         : DataResult.error(() -> "Registry " + this.registryKey.identifier() + " is not available in this context");
+                                 } else {
+                                     return DataResult.error(() -> "Registries are not available in this context");
                                  }
                              },
                              values -> DataResult.success(HolderSet.direct((List<? extends Holder<E>>)values))

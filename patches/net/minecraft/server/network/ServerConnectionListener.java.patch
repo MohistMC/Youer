@@ -8,7 +8,7 @@
  import net.minecraft.network.PacketSendListener;
  import net.minecraft.network.RateKickingConnection;
  import net.minecraft.network.chat.Component;
-@@ -42,7 +_,9 @@
+@@ -42,10 +_,14 @@
  import org.slf4j.Logger;
  
  public class ServerConnectionListener {
@@ -18,126 +18,62 @@
      private final MinecraftServer server;
      public volatile boolean running;
      private volatile @Nullable UUID sessionId;
-@@ -56,12 +_,30 @@
++    public volatile boolean running;
++    private volatile @Nullable UUID sessionId;
+     private final List<ChannelFuture> channels = Collections.synchronizedList(new ArrayList<>());
+     private final List<Connection> connections = Collections.synchronizedList(new ArrayList<>());
+     private final Queue<Connection> pendingConnections = new ConcurrentLinkedQueue<>();
+@@ -56,6 +_,10 @@
      }
  
      public void startTcpServerListener(@Nullable InetAddress address, int port) throws IOException {
-+        // Paper start - Unix domain socket support
-+        if (address == null) address = new java.net.InetSocketAddress(port).getAddress();
++        if (address == null) {
++            address = new java.net.InetSocketAddress(port).getAddress();
++        }
 +        net.neoforged.neoforge.network.DualStackUtils.checkIPv6(address);
-+        this.startTcpServerListener(new java.net.InetSocketAddress(address, port));
-+    }
-+
-+    public void startTcpServerListener(SocketAddress address) throws IOException {
-+        // Paper end - Unix domain socket support
          synchronized (this.channels) {
              EventLoopGroupHolder eventLoopGroupHolder = EventLoopGroupHolder.remote(this.server.useNativeTransport());
-+            // Paper start - Warn people with console access that HAProxy is in use.
-+            if (io.papermc.paper.configuration.GlobalConfiguration.get().proxies.proxyProtocol) {
-+                LOGGER.warn("Using HAProxy, please ensure the server port is adequately firewalled.");
-+            }
-+            // Paper end - Warn people with console access that HAProxy is in use.
-+            // Paper start - Use Velocity cipher
-+            ServerConnectionListener.LOGGER.info("Paper: Using " + com.velocitypowered.natives.util.Natives.compress.getLoadedVariant() + " compression from Velocity.");
-+            ServerConnectionListener.LOGGER.info("Paper: Using " + com.velocitypowered.natives.util.Natives.cipher.getLoadedVariant() + " cipher from Velocity.");
-+            // Paper end - Use Velocity cipher
              this.channels
-                 .add(
-                     new ServerBootstrap()
-                         .channel(eventLoopGroupHolder.serverChannelCls())
-+                        .childAttr(io.papermc.paper.adventure.PaperAdventure.LOCALE_ATTRIBUTE, java.util.Locale.US) // Paper - adventure
-                         .childHandler(
-                             new ChannelInitializer<Channel>() {
-                                 @Override
-@@ -71,7 +_,8 @@
+@@ -71,9 +_,11 @@
                                      } catch (ChannelException var5) {
                                      }
  
 -                                    ChannelPipeline pipeline = channel.pipeline().addLast("timeout", new ReadTimeoutHandler(30));
+-                                    int rateLimitPacketsPerSecond = ServerConnectionListener.this.server.getRateLimitPacketsPerSecond();
+-                                    Connection connection = rateLimitPacketsPerSecond > 0
 +                                    if (!disableFlushConsolidation) channel.pipeline().addFirst(new io.netty.handler.flush.FlushConsolidationHandler()); // Paper - Optimize network
 +                                    ChannelPipeline pipeline = channel.pipeline().addLast("timeout", new ReadTimeoutHandler(READ_TIMEOUT));
-                                     if (ServerConnectionListener.this.server.repliesToStatus()) {
-                                         pipeline.addLast("legacy_query", new LegacyQueryHandler(ServerConnectionListener.this.getServer()));
-                                     }
-@@ -81,22 +_,63 @@
-                                     Connection connection = rateLimitPacketsPerSecond > 0
++                                    if (ServerConnectionListener.this.server.repliesToStatus()) {
++                                        pipeline.addLast("legacy_query", new LegacyQueryHandler(ServerConnectionListener.this.getServer()));
++                                    }
                                          ? new RateKickingConnection(rateLimitPacketsPerSecond)
                                          : new Connection(PacketFlow.SERVERBOUND);
-+                                    // Paper start - Add support for Proxy Protocol
-+                                    if (io.papermc.paper.configuration.GlobalConfiguration.get().proxies.proxyProtocol) {
-+                                        channel.pipeline().addAfter(HandlerNames.TIMEOUT, "haproxy-decoder", new io.netty.handler.codec.haproxy.HAProxyMessageDecoder());
-+                                        channel.pipeline().addAfter("haproxy-decoder", "haproxy-handler", new ChannelInboundHandlerAdapter() {
-+                                            @Override
-+                                            public void channelRead(ChannelHandlerContext ctx, Object msg) throws Exception {
-+                                                if (msg instanceof io.netty.handler.codec.haproxy.HAProxyMessage message) {
-+                                                    if (message.command() == io.netty.handler.codec.haproxy.HAProxyCommand.PROXY) {
-+                                                        String realAddress = message.sourceAddress();
-+                                                        int realPort = message.sourcePort();
-+
-+                                                        SocketAddress socketAddr = new java.net.InetSocketAddress(realAddress, realPort);
-+
-+                                                        Connection connection = (Connection) channel.pipeline().get(HandlerNames.PACKET_HANDLER);
-+                                                        connection.address = socketAddr;
-+                                                        // Paper start - Add API to get player's proxy address
-+                                                        final String proxyAddress = message.destinationAddress();
-+                                                        final int proxyPort = message.destinationPort();
-+
-+                                                        connection.haProxyAddress = new java.net.InetSocketAddress(proxyAddress, proxyPort);
-+                                                        // Paper end - Add API to get player's proxy address
-+                                                    }
-+                                                } else {
-+                                                    super.channelRead(ctx, msg);
-+                                                }
-+                                            }
-+                                        });
-+                                    }
-+                                    // Paper end - Add support for proxy protocol
-                                     ServerConnectionListener.this.pendingConnections.add(connection);
-                                     connection.configurePacketHandler(pipeline);
-                                     connection.setListenerForServerboundHandshake(
-                                         new ServerHandshakePacketListenerImpl(ServerConnectionListener.this.server, connection)
-                                     );
-+                                    io.papermc.paper.network.ChannelInitializeListenerHolder.callListeners(channel); // Paper - Add Channel initialization listeners
+                                     if (ServerConnectionListener.this.server.repliesToStatus() && ServerConnectionListener.this.server.enableLegacyStatus()) {
+@@ -89,7 +_,8 @@
                                  }
                              }
                          )
 -                        .group(eventLoopGroupHolder.eventLoopGroup())
--                        .localAddress(address, port)
++                        // Neo: use dedicated event group for thread identification
 +                        .group(eventLoopGroupHolder.serverEventLoopGroup())
-+                        .localAddress(address) // Paper - Unix domain socket support
-+                        .option(ChannelOption.AUTO_READ, false) // CraftBukkit
+                         .localAddress(address, port)
                          .bind()
                          .syncUninterruptibly()
-                 );
-         }
-     }
- 
-+    // CraftBukkit start
-+    public void acceptConnections() {
-+        synchronized (this.channels) {
-+            for (ChannelFuture future : this.channels) {
-+                future.channel().config().setAutoRead(true);
-+            }
-+        }
-+    }
-+    // CraftBukkit end
-+
-     public SocketAddress startMemoryChannel() {
-         ChannelFuture newChannel;
-         synchronized (this.channels) {
-@@ -124,7 +_,7 @@
+@@ -124,7 +_,8 @@
                          }
                      }
                  )
 -                .group(EventLoopGroupHolder.local().eventLoopGroup())
++                // Neo: use dedicated event group for thread identification
 +                .group(EventLoopGroupHolder.local().serverEventLoopGroup())
                  .localAddress(LocalAddress.ANY)
                  .bind()
                  .syncUninterruptibly();
-@@ -137,9 +_,26 @@
-     public void stop() {
-         this.running = false;
+@@ -139,7 +_,24 @@
  
+         for (ChannelFuture channel : this.channels) {
+             try {
+-                channel.channel().close().sync();
 +        // Paper start - Add maximum time to wait for channels to close
 +        for (final ChannelFuture channel : this.channels) {
 +            channel.channel().close();
@@ -145,9 +81,6 @@
 +
 +        final long startTime = System.nanoTime();
 +        // Paper end - Add maximum time to wait for channels to close
-         for (ChannelFuture channel : this.channels) {
-             try {
--                channel.channel().close().sync();
 +                // Paper start - Add maximum time to wait for channels to close
 +                final ChannelFuture closeFuture = channel.channel().closeFuture();
 +                if (!closeFuture.await(TimeUnit.SECONDS.toNanos(30) - (System.nanoTime() - startTime), TimeUnit.NANOSECONDS)) {

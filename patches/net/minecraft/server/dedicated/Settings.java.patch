@@ -1,14 +1,15 @@
 --- a/net/minecraft/server/dedicated/Settings.java
 +++ b/net/minecraft/server/dedicated/Settings.java
-@@ -19,6 +_,7 @@
+@@ -19,45 +_,114 @@
  import java.util.function.IntFunction;
  import java.util.function.Supplier;
  import java.util.function.UnaryOperator;
+-import net.minecraft.core.HolderGetter;
 +import joptsimple.OptionSet;
- import net.minecraft.core.RegistryAccess;
++import net.minecraft.core.RegistryAccess;
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
-@@ -26,38 +_,106 @@
+ 
  public abstract class Settings<T extends Settings<T>> {
      private static final Logger LOGGER = LogUtils.getLogger();
      public final Properties properties;
@@ -159,13 +160,17 @@
          return result;
      }
  
--    protected abstract T reload(final RegistryAccess registryAccess, final Properties properties);
+-    protected abstract T reload(HolderGetter.Provider registryAccess, Properties properties);
 +    protected abstract T reload(final RegistryAccess registryAccess, final Properties properties, OptionSet optionset); // CraftBukkit
  
      public class MutableValue<V> implements Supplier<V> {
          private final String key;
-@@ -196,7 +_,7 @@
-         public T update(RegistryAccess registryAccess, V value) {
+@@ -193,10 +_,10 @@
+             return this.value;
+         }
+ 
+-        public T update(HolderGetter.Provider registryAccess, V value) {
++        public T update(RegistryAccess registryAccess, V value) {
              Properties properties = Settings.this.cloneProperties();
              properties.put(this.key, this.serializer.apply(value));
 -            return Settings.this.reload(registryAccess, properties);

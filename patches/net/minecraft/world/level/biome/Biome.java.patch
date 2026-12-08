@@ -1,14 +1,6 @@
 --- a/net/minecraft/world/level/biome/Biome.java
 +++ b/net/minecraft/world/level/biome/Biome.java
-@@ -34,16 +_,15 @@
- import net.minecraft.world.level.levelgen.synth.SimplexNoise;
- import net.minecraft.world.level.material.FluidState;
- import net.minecraft.world.level.material.Fluids;
--import org.jspecify.annotations.Nullable;
--
- import net.neoforged.fml.common.asm.enumextension.IExtensibleEnum;
-+import org.jspecify.annotations.Nullable;
- 
+@@ -51,9 +_,9 @@
  public final class Biome {
      public static final Codec<Biome> DIRECT_CODEC = RecordCodecBuilder.create(
          i -> i.group(
@@ -21,29 +13,30 @@
                  BiomeGenerationSettings.CODEC.forGetter(b -> b.generationSettings)
              )
              .apply(i, Biome::new)
-@@ -73,9 +_,12 @@
+@@ -83,10 +_,13 @@
      @Deprecated(forRemoval = true)
      public static final Noise BIOME_INFO_NOISE = new SimplexNoise(new WorldgenRandom(new LegacyRandomSource(2345L)), true);
      private static final int TEMPERATURE_CACHE_SIZE = 1024;
 +    /// Neo: Field accesses are redirected to [#getModifiedClimateSettings()] with a coremod.
      private final Biome.ClimateSettings climateSettings;
      private final BiomeGenerationSettings generationSettings;
+     private static final InclusiveRange<Integer> ALLOWED_FEATURE_DOMAIN_XZ = new InclusiveRange<>(-16, 31);
 +    /// Neo: Field accesses are redirected to [#getModifiedEnvironmentAttributes()] with a coremod.
      private final EnvironmentAttributeMap attributes;
 +    /// Neo: Field accesses are redirected to [#getModifiedSpecialEffects()] with a coremod.
      private final BiomeSpecialEffects specialEffects;
      private final ThreadLocal<Long2FloatLinkedOpenHashMap> temperatureCache = ThreadLocal.withInitial(() -> {
          Long2FloatLinkedOpenHashMap map = new Long2FloatLinkedOpenHashMap(1024, 0.25F) {
-@@ -86,6 +_,8 @@
-         map.defaultReturnValue(Float.NaN);
-         return map;
-     });
+@@ -159,6 +_,8 @@
+ 
+         return domain;
+     }
 +    /// Neo: Grant ability to modify Biomes in specific ways such as adding new features or change temperature
 +    private final net.neoforged.neoforge.common.world.ModifiableBiomeInfo modifiableBiomeInfo;
  
      private Biome(
          Biome.ClimateSettings climateSettings,
-@@ -97,6 +_,7 @@
+@@ -170,6 +_,7 @@
          this.attributes = attributes;
          this.specialEffects = specialEffects;
          this.generationSettings = generationSettings;
@@ -51,7 +44,7 @@
      }
  
      public boolean hasPrecipitation() {
-@@ -124,20 +_,7 @@
+@@ -197,20 +_,7 @@
  
      @Deprecated
      public float getTemperature(BlockPos pos, int seaLevel) {
@@ -73,7 +66,7 @@
      }
  
      public boolean shouldFreeze(LevelReader level, BlockPos pos) {
-@@ -198,7 +_,8 @@
+@@ -271,7 +_,8 @@
      }
  
      public BiomeGenerationSettings getGenerationSettings() {
@@ -83,7 +76,7 @@
      }
  
      public int getGrassColor(double x, double z) {
-@@ -253,6 +_,29 @@
+@@ -326,6 +_,29 @@
          return this.specialEffects.waterColor();
      }
  
@@ -113,7 +106,7 @@
      public static class BiomeBuilder {
          private boolean hasPrecipitation = true;
          private @Nullable Float temperature;
-@@ -381,6 +_,8 @@
+@@ -454,6 +_,8 @@
          }
      }
  
@@ -122,7 +115,7 @@
      public enum TemperatureModifier implements StringRepresentable, IExtensibleEnum {
          NONE("none") {
              @Override
-@@ -406,11 +_,22 @@
+@@ -479,11 +_,33 @@
          };
  
          private final String name;
@@ -131,13 +124,26 @@
          public static final Codec<Biome.TemperatureModifier> CODEC = StringRepresentable.fromEnum(Biome.TemperatureModifier::values);
  
 -        public abstract float modifyTemperature(final BlockPos pos, final float baseTemperature);
+-
+-        TemperatureModifier(String name) {
 +        // Neo: make non-abstract and defer to delegate modifier
 +        public float modifyTemperature(final BlockPos pos, final float baseTemperature) {
 +            return delegate.modifyTemperature(pos, baseTemperature);
 +        }
- 
++
 +        @net.neoforged.fml.common.asm.enumextension.ReservedConstructor
-         TemperatureModifier(String name) {
++        TemperatureModifier(String name) {
++            this(name, (_, temperature) -> temperature);
++        }
++
++        TemperatureModifier(String name, TemperatureOverride delegate) {
++            this.delegate = delegate;
++            this.name = name;
++        }
++
++
++        @net.neoforged.fml.common.asm.enumextension.ReservedConstructor
++        TemperatureModifier(String name) {
 +            this(name, (_, temperature) -> temperature);
 +        }
 +
@@ -146,7 +152,7 @@
              this.name = name;
          }
  
-@@ -421,6 +_,16 @@
+@@ -494,6 +_,16 @@
          @Override
          public String getSerializedName() {
              return this.name;

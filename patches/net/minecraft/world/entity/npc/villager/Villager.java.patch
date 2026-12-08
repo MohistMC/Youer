@@ -1,18 +1,16 @@
 --- a/net/minecraft/world/entity/npc/villager/Villager.java
 +++ b/net/minecraft/world/entity/npc/villager/Villager.java
-@@ -93,8 +_,11 @@
+@@ -92,6 +_,9 @@
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.AABB;
  import net.minecraft.world.timeline.Timelines;
 +import org.bukkit.Bukkit;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
 +import org.bukkit.event.entity.EntityTransformEvent;
 +import org.bukkit.event.entity.VillagerReplenishTradeEvent;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
  
- public class Villager extends AbstractVillager implements VillagerDataHolder, ReputationEventHandler {
-     private static final Logger LOGGER = LogUtils.getLogger();
-@@ -117,7 +_,7 @@
+@@ -116,12 +_,12 @@
      private static final EntityDimensions BABY_DIMENSIONS = EntityDimensions.scalable(0.49F, 0.98F).withEyeHeight(0.63F);
      private @Nullable Player lastTradedPlayer;
      private int foodLevel = 0;
@@ -21,7 +19,13 @@
      private long lastGossipTime;
      private long lastGossipDecayTime = 0L;
      private int villagerXp = 0;
-@@ -145,7 +_,7 @@
+     private long lastRestockGameTime = 0L;
+-    public int numberOfRestocksToday = 0;
++    private int numberOfRestocksToday = 0;
+     private long lastRestockCheckDay;
+     private static final Brain.Provider<Villager> BRAIN_PROVIDER = Brain.<Villager>provider(
+         List.of(
+@@ -144,7 +_,7 @@
                  activities.add(
                      ActivityData.create(
                          Activity.WORK,
@@ -30,16 +34,19 @@
                          ImmutableSet.of(Pair.of(MemoryModuleType.JOB_SITE, MemoryStatus.VALUE_PRESENT))
                      )
                  );
-@@ -178,6 +_,8 @@
+@@ -175,8 +_,10 @@
+         MemoryModuleType.POTENTIAL_JOB_SITE,
+         (villager, poiType) -> VillagerProfession.ALL_ACQUIRABLE_JOBS.test(poiType),
          MemoryModuleType.MEETING_POINT,
-         (villager, poiType) -> poiType.is(PoiTypes.MEETING)
+-        (villager, poiType) -> poiType.is(PoiTypeIds.MEETING)
++        (villager, poiType) -> poiType.is(PoiTypes.MEETING)
      );
 +    private boolean isLobotomized = false; public boolean isLobotomized() { return this.isLobotomized; } // Purpur - Lobotomize stuck villagers
 +    private int notLobotomizedCount = 0; // Purpur - Lobotomize stuck villagers
  
      public Villager(EntityType<? extends Villager> entityType, Level level) {
          super(entityType, level);
-@@ -187,6 +_,127 @@
+@@ -186,6 +_,127 @@
          this.setCanPickUpLoot(true);
      }
  
@@ -167,7 +174,7 @@
      @Override
      public Brain<Villager> getBrain() {
          return (Brain<Villager>) super.getBrain();
-@@ -225,14 +_,49 @@
+@@ -224,14 +_,49 @@
      }
  
      public static AttributeSupplier.Builder createAttributes() {
@@ -220,7 +227,7 @@
          profiler.pop();
          if (this.lastTradedPlayer != null) {
              level.onReputationEvent(ReputationEventType.TRADE, this.lastTradedPlayer, this);
-@@ -240,7 +_,7 @@
+@@ -239,7 +_,7 @@
              this.lastTradedPlayer = null;
          }
  
@@ -229,7 +236,7 @@
              Raid raid = level.getRaidAt(this.blockPosition());
              if (raid != null && raid.isActive() && !raid.isOver()) {
                  level.broadcastEntityEvent(this, (byte)42);
-@@ -251,6 +_,7 @@
+@@ -250,6 +_,7 @@
              this.stopTrading();
          }
  
@@ -237,8 +244,8 @@
          super.customServerAiStep(level);
      }
  
-@@ -270,10 +_,14 @@
-         if (itemStack.is(Items.VILLAGER_SPAWN_EGG) || !this.isAlive() || this.isTrading() || this.isSleeping()) {
+@@ -268,10 +_,18 @@
+         if (!this.isAlive() || this.isTrading() || this.isSleeping()) {
              return super.mobInteract(player, hand);
          }
 +        // Neo: allow bypassing villager UI by crouching
@@ -249,25 +256,36 @@
          if (this.isBaby()) {
              this.setUnhappy();
 -            return InteractionResult.SUCCESS;
++        // Neo: allow bypassing villager UI by crouching
++        if (player.isSecondaryUseActive()) {
++            return super.mobInteract(player, hand);
++        }
 +            return tryRide(player, hand, InteractionResult.SUCCESS); // Purpur - Ridables
          }
  
          if (!this.level().isClientSide()) {
-@@ -287,9 +_,12 @@
+@@ -285,7 +_,10 @@
              }
  
              if (noOffers) {
 -                return InteractionResult.CONSUME;
 +                return tryRide(player, hand, InteractionResult.CONSUME); // Purpur - Ridables
-             }
- 
 +            if (level().purpurConfig.villagerRidable && itemStack.isEmpty()) return tryRide(player, hand); // Purpur - Ridables
 +
 +            if (this.level().purpurConfig.villagerAllowTrading) // Purpur - Add config for villager trading
-             this.startTrading(player);
-         }
+             }
  
-@@ -340,7 +_,13 @@
+             this.startTrading(player);
+@@ -294,7 +_,7 @@
+         return InteractionResult.SUCCESS;
+     }
+ 
+-    public void setUnhappy() {
++    private void setUnhappy() {
+         this.setUnhappyCounter(40);
+         if (!this.level().isClientSide()) {
+             this.makeSound(SoundEvents.VILLAGER_NO);
+@@ -338,7 +_,19 @@
          this.updateDemand();
  
          for (MerchantOffer offer : this.getOffers()) {
@@ -276,17 +294,6 @@
 +            VillagerReplenishTradeEvent event = new VillagerReplenishTradeEvent((org.bukkit.entity.Villager) this.getBukkitEntity(), offer.asBukkit());
 +            Bukkit.getPluginManager().callEvent(event);
 +            if (!event.isCancelled()) {
-+                offer.resetUses();
-+            }
-+            // CraftBukkit end
-         }
- 
-         Player tradingPlayer = this.getTradingPlayer();
-@@ -390,7 +_,13 @@
-         int missedUpdates = 2 - this.numberOfRestocksToday;
-         if (missedUpdates > 0) {
-             for (MerchantOffer offer : this.getOffers()) {
--                offer.resetUses();
 +                // CraftBukkit start
 +                VillagerReplenishTradeEvent event = new VillagerReplenishTradeEvent((org.bukkit.entity.Villager) this.getBukkitEntity(), offer.asBukkit());
 +                Bukkit.getPluginManager().callEvent(event);
@@ -294,19 +301,53 @@
 +                    offer.resetUses();
 +                }
 +                // CraftBukkit end
-             }
++            }
++            // CraftBukkit end
          }
  
-@@ -406,7 +_,7 @@
+         Player tradingPlayer = this.getTradingPlayer();
+@@ -402,13 +_,13 @@
+         }
+     }
  
-     public void updateDemand() {
+-    public void updateDemand() {
++    private void updateDemand() {
          for (MerchantOffer offer : this.getOffers()) {
 -            offer.updateDemand();
 +            offer.updateDemand(this.level().purpurConfig.villagerMinimumDemand); // Purpur - Configurable minimum demand for trades
          }
      }
  
-@@ -562,14 +_,14 @@
+-    public void updateSpecialPrices(Player player) {
++    private void updateSpecialPrices(Player player) {
+         this.resetSpecialPrices();
+         int reputation = this.getPlayerReputation(player);
+         MobEffectInstance heroOfTheVillage = player.getEffect(MobEffects.HERO_OF_THE_VILLAGE);
+@@ -505,7 +_,7 @@
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getAmbientSound() {
++    protected @Nullable SoundEvent getAmbientSound() {
+         if (this.isSleeping()) {
+             return null;
+         } else {
+@@ -514,12 +_,12 @@
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.VILLAGER_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.VILLAGER_DEATH;
+     }
+ 
+@@ -560,14 +_,14 @@
          if (this.shouldIncreaseLevel()) {
              if (this.level() instanceof ServerLevel serverLevel) {
                  this.increaseMerchantCareer(serverLevel);
@@ -323,7 +364,7 @@
          }
      }
  
-@@ -587,7 +_,7 @@
+@@ -585,7 +_,7 @@
  
      @Override
      public void die(DamageSource source) {
@@ -332,7 +373,16 @@
          Entity murderer = source.getEntity();
          if (murderer != null) {
              this.tellWitnessesThatIWasMurdered(murderer);
-@@ -635,7 +_,7 @@
+@@ -595,7 +_,7 @@
+         super.die(source);
+     }
+ 
+-    public void releaseAllPois() {
++    private void releaseAllPois() {
+         this.releasePoi(MemoryModuleType.HOME);
+         this.releasePoi(MemoryModuleType.JOB_SITE);
+         this.releasePoi(MemoryModuleType.POTENTIAL_JOB_SITE);
+@@ -633,7 +_,7 @@
  
      @Override
      public boolean canBreed() {
@@ -341,7 +391,7 @@
      }
  
      private boolean hungry() {
-@@ -688,7 +_,7 @@
+@@ -686,7 +_,7 @@
          return VillagerData.canLevelUp(currentLevel) && this.villagerXp >= VillagerData.getMaxXpPerLevel(currentLevel);
      }
  
@@ -350,32 +400,20 @@
          this.setVillagerData(this.getVillagerData().withLevel(this.getVillagerData().level() + 1));
          this.updateTrades(level);
      }
-@@ -744,13 +_,21 @@
+@@ -742,10 +_,11 @@
  
      @Override
      public void thunderHit(ServerLevel level, LightningBolt lightningBolt) {
 -        if (level.getDifficulty() != Difficulty.PEACEFUL) {
--            LOGGER.info("Villager {} was struck by lightning {}.", this, lightningBolt);
 +        if (level.getDifficulty() != Difficulty.PEACEFUL && net.neoforged.neoforge.event.EventHooks.canLivingConvert(this, EntityTypes.WITCH, (timer) -> {})) {
-+            // Paper - Add EntityZapEvent; move log down, event can cancel
+             LOGGER.info("Villager {} was struck by lightning {}.", this, lightningBolt);
              Witch witch = this.convertTo(EntityTypes.WITCH, ConversionParams.single(this, false, false), w -> {
-+                // Paper start - Add EntityZapEvent
-+                if (org.bukkit.craftbukkit.event.CraftEventFactory.callEntityZapEvent(this, lightningBolt, w).isCancelled()) {
-+                    return false;
-+                }
-+                if (org.spigotmc.SpigotConfig.logVillagerDeaths) LOGGER.info("Villager {} was struck by lightning {}.", this, lightningBolt); // Move down
-+                // Paper end - Add EntityZapEvent
                  w.finalizeSpawn(level, level.getCurrentDifficultyAt(w.blockPosition()), EntitySpawnReason.CONVERSION, null);
 +                net.neoforged.neoforge.event.EventHooks.onLivingConvert(this, w);
                  w.setPersistenceRequired();
                  this.releaseAllPois();
--            });
-+                return true; // Paper - Add EntityZapEvent
-+            }, EntityTransformEvent.TransformReason.LIGHTNING, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.LIGHTNING); // CraftBukkit
-             if (witch == null) {
-                 super.thunderHit(level, lightningBolt);
-             }
-@@ -767,10 +_,14 @@
+             });
+@@ -765,10 +_,14 @@
      @Override
      public boolean wantsToPickUp(ServerLevel level, ItemStack itemStack) {
          Item item = itemStack.getItem();
@@ -390,7 +428,7 @@
              )
              && this.getInventory().canAddItem(itemStack);
      }
-@@ -798,16 +_,22 @@
+@@ -796,16 +_,22 @@
      }
  
      public boolean hasFarmSeeds() {
@@ -416,7 +454,7 @@
              if (SharedConstants.DEBUG_UNLOCK_ALL_TRADES && data.level() < 5) {
                  this.increaseMerchantCareer(level);
              }
-@@ -817,6 +_,7 @@
+@@ -815,6 +_,7 @@
                  this.updateSpecialPrices(tradingPlayer);
              }
          }
@@ -424,7 +462,7 @@
      }
  
      public void gossip(ServerLevel level, Villager target, long timestamp) {
-@@ -844,6 +_,7 @@
+@@ -842,6 +_,7 @@
      }
  
      public void spawnGolemIfNeeded(ServerLevel level, long timestamp, int villagersNeededToAgree) {
@@ -432,7 +470,7 @@
          if (this.wantsToSpawnGolem(timestamp)) {
              AABB villagerSearchBox = this.getBoundingBox().inflate(10.0, 10.0, 10.0);
              List<Villager> nearbyVillagers = level.getEntitiesOfClass(Villager.class, villagerSearchBox);
-@@ -861,9 +_,11 @@
+@@ -859,9 +_,11 @@
                          8,
                          6,
                          SpawnUtil.Strategy.LEGACY_IRON_GOLEM,

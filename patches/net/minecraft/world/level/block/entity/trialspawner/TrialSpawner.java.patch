@@ -13,15 +13,22 @@
  public final class TrialSpawner implements IOwnedSpawner {
      private static final Logger LOGGER = LogUtils.getLogger();
      public static final int DETECT_PLAYER_SPAWN_BUFFER = 40;
-@@ -62,7 +_,7 @@
+@@ -61,12 +_,12 @@
+     private static final int MAX_MOB_TRACKING_DISTANCE_SQR = Mth.square(47);
      private static final float SPAWNING_AMBIENT_SOUND_CHANCE = 0.02F;
      private final TrialSpawnerStateData data = new TrialSpawnerStateData();
-     public TrialSpawner.FullConfig config;
+-    public TrialSpawner.FullConfig config;
 -    private final TrialSpawner.StateAccessor stateAccessor;
++    private TrialSpawner.FullConfig config;
 +    public final TrialSpawner.StateAccessor stateAccessor;
      private PlayerDetector playerDetector;
      private final PlayerDetector.EntitySelector entitySelector;
      private boolean overridePeacefulAndMobSpawnRule;
+-    public boolean isOminous;
++    private boolean isOminous;
+ 
+     public TrialSpawner(
+         TrialSpawner.FullConfig config, TrialSpawner.StateAccessor stateAccessor, PlayerDetector playerDetector, PlayerDetector.EntitySelector entitySelector
 @@ -213,15 +_,22 @@
                  }
  
@@ -49,7 +56,7 @@
                  return Optional.empty();
              }
  
-@@ -237,7 +_,22 @@
+@@ -237,9 +_,24 @@
          LootTable lootTable = level.getServer().reloadableRegistries().getLootTable(ejectingLootTable);
          LootParams params = new LootParams.Builder(level).create(LootContextParamSets.EMPTY);
          ObjectArrayList<ItemStack> lootDrops = lootTable.getRandomItems(params);
@@ -70,8 +77,11 @@
 +            lootDrops = new ObjectArrayList<>(spawnerDispenseLootEvent.getDispensedLoot().stream().map(org.bukkit.craftbukkit.inventory.CraftItemStack::asNMSCopy).toList());
 +            // CraftBukkit end
              for (ItemStack item : lootDrops) {
-                 DefaultDispenseItemBehavior.spawnItem(level, item, 2, Direction.UP, Vec3.atBottomCenterOf(pos).relative(Direction.UP, 1.2));
+-                DropItemDispenseBehavior.spawnItem(level, item, 2, Direction.UP, Vec3.atBottomCenterOf(pos).relative(Direction.UP, 1.2));
++                DefaultDispenseItemBehavior.spawnItem(level, item, 2, Direction.UP, Vec3.atBottomCenterOf(pos).relative(Direction.UP, 1.2));
              }
+ 
+             level.levelEvent(3014, pos, 0);
 @@ -416,6 +_,35 @@
                  this.requiredPlayerRange
              );

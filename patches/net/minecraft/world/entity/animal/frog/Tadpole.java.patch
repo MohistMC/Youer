@@ -1,14 +1,21 @@
 --- a/net/minecraft/world/entity/animal/frog/Tadpole.java
 +++ b/net/minecraft/world/entity/animal/frog/Tadpole.java
-@@ -56,12 +_,50 @@
-         var0 -> TadpoleAi.getActivities()
-     );
+@@ -49,7 +_,7 @@
+     public static int ticksToBeFrog = Math.abs(-24000);
+     public static final float HITBOX_WIDTH = 0.4F;
+     public static final float HITBOX_HEIGHT = 0.3F;
+-    public int age = 0;
++    private int age = 0;
+     protected int ageLockParticleTimer = 0;
+     private static final Brain.Provider<Tadpole> BRAIN_PROVIDER = Brain.<Tadpole>provider(
+         List.of(SensorType.NEAREST_LIVING_ENTITIES, SensorType.NEAREST_PLAYERS, SensorType.HURT_BY, SensorType.FROG_TEMPTATIONS),
+@@ -58,7 +_,45 @@
  
-+    private org.purpurmc.purpur.controller.WaterMoveControllerWASD purpurController; // Purpur - Ridables
-+
      public Tadpole(EntityType<? extends AbstractFish> type, Level level) {
          super(type, level);
 -        this.moveControl = new SmoothSwimmingMoveControl<>(this, 85, 10, 0.02F, 0.1F, true);
++    private org.purpurmc.purpur.controller.WaterMoveControllerWASD purpurController; // Purpur - Ridables
++
 +        // Purpur start - Ridables
 +        this.purpurController = new org.purpurmc.purpur.controller.WaterMoveControllerWASD<>(this, 0.5F);
 +        this.moveControl = new SmoothSwimmingMoveControl<>(this, 85, 10, 0.02F, 0.1F, true) {
@@ -24,9 +31,6 @@
 +            }
 +        };
 +        // Purpur end - Ridables
-         this.lookControl = new SmoothSwimmingLookControl(this, 10);
-     }
- 
 +    // Purpur start - Ridables
 +    @Override
 +    public boolean isRidable() {
@@ -49,9 +53,9 @@
 +    }
 +    // Purpur end - Ridables
 +
-     @Override
-     protected PathNavigation createNavigation(Level level) {
-         return new WaterBoundPathNavigation(this, level);
+         this.lookControl = new SmoothSwimmingLookControl(this, 10);
+     }
+ 
 @@ -86,6 +_,7 @@
      protected void customServerAiStep(ServerLevel level) {
          ProfilerFiller profiler = Profiler.get();
@@ -69,6 +73,27 @@
          this.entityData.set(AGE_LOCKED, locked);
      }
  
+@@ -137,17 +_,17 @@
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getAmbientSound() {
++    protected @Nullable SoundEvent getAmbientSound() {
+         return null;
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getHurtSound(DamageSource source) {
++    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.TADPOLE_HURT;
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getDeathSound() {
++    protected @Nullable SoundEvent getDeathSound() {
+         return SoundEvents.TADPOLE_DEATH;
+     }
+ 
 @@ -158,6 +_,11 @@
              this.feed(player, itemStack);
              return InteractionResult.SUCCESS;
@@ -81,7 +106,7 @@
              AgeableMob.setAgeLocked(this, this::isAgeLocked, player, itemStack, mob -> this.setAgeLockedData());
              return InteractionResult.SUCCESS;
          } else {
-@@ -236,13 +_,22 @@
+@@ -236,8 +_,12 @@
      }
  
      private void ageUp() {
@@ -89,20 +114,8 @@
 +            return;
 +        }
          if (this.level() instanceof ServerLevel serverLevel) {
--            this.convertTo(EntityTypes.FROG, ConversionParams.single(this, false, false), frog -> {
-+            Frog converted = this.convertTo(EntityTypes.FROG, ConversionParams.single(this, false, false), frog -> { // CraftBukkit
+             this.convertTo(EntityTypes.FROG, ConversionParams.single(this, false, false), frog -> {
 +                net.neoforged.neoforge.event.EventHooks.onLivingConvert(this, frog);
                  frog.finalizeSpawn(serverLevel, serverLevel.getCurrentDifficultyAt(frog.blockPosition()), EntitySpawnReason.CONVERSION, null);
                  frog.setPersistenceRequired();
                  frog.fudgePositionAfterSizeChange(this.getDimensions(this.getPose()));
-                 this.playSound(SoundEvents.TADPOLE_GROW_UP, 0.15F, 1.0F);
--            });
-+            // CraftBukkit start
-+            }, org.bukkit.event.entity.EntityTransformEvent.TransformReason.METAMORPHOSIS, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.METAMORPHOSIS);
-+            if (converted == null) {
-+                this.setAge(0); // Sets the age to 0 for avoid a loop if the event is canceled
-+            }
-+            // CraftBukkit end
-         }
-     }
- 

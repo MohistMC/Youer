@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java
 +++ b/net/minecraft/world/entity/projectile/arrow/AbstractArrow.java
-@@ -27,6 +_,7 @@
+@@ -26,11 +_,13 @@
  import net.minecraft.world.damagesource.DamageSource;
  import net.minecraft.world.entity.Entity;
  import net.minecraft.world.entity.EntityType;
@@ -8,32 +8,42 @@
  import net.minecraft.world.entity.LivingEntity;
  import net.minecraft.world.entity.MoverType;
  import net.minecraft.world.entity.OminousItemSpawner;
-@@ -51,6 +_,13 @@
- import net.minecraft.world.phys.shapes.VoxelShape;
- import org.jspecify.annotations.Nullable;
- 
-+// CraftBukkit start
+ import net.minecraft.world.entity.SlotAccess;
+ import net.minecraft.world.entity.ai.attributes.Attributes;
 +import net.minecraft.world.entity.item.ItemEntity;
+ import net.minecraft.world.entity.player.Player;
+ import net.minecraft.world.entity.projectile.Projectile;
+ import net.minecraft.world.entity.projectile.ProjectileDeflection;
+@@ -48,6 +_,9 @@
+ import net.minecraft.world.phys.HitResult;
+ import net.minecraft.world.phys.Vec3;
+ import net.minecraft.world.phys.shapes.VoxelShape;
 +import org.bukkit.event.entity.EntityCombustByEntityEvent;
 +import org.bukkit.event.entity.EntityRemoveEvent;
 +import org.bukkit.event.player.PlayerPickupArrowEvent;
-+// CraftBukkit end
-+
+ import org.jspecify.annotations.Nullable;
+ 
  public abstract class AbstractArrow extends Projectile {
-     private static final double ARROW_BASE_DAMAGE = 2.0;
-     private static final int SHAKE_TIME = 7;
-@@ -75,8 +_,9 @@
+@@ -69,13 +_,14 @@
+     protected int inGroundTime;
+     public AbstractArrow.Pickup pickup = AbstractArrow.Pickup.DISALLOWED;
+     public int shakeTime = 0;
+-    public int life = 0;
+-    public double baseDamage = 2.0;
++    private int life = 0;
++    private double baseDamage = 2.0;
      private SoundEvent soundEvent = this.getDefaultHitGroundSoundEvent();
      private @Nullable IntOpenHashSet piercingIgnoreEntityIds;
      private @Nullable List<Entity> piercedAndKilledEntities;
 -    private ItemStack pickupItemStack = this.getDefaultPickupItem();
+-    public @Nullable ItemStack firedFromWeapon = null;
 +    public ItemStack pickupItemStack = this.getDefaultPickupItem();
-     public @Nullable ItemStack firedFromWeapon = null;
 +    public net.minecraft.world.item.enchantment.ItemEnchantments actualEnchantments = net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY; // Purpur - Add an option to fix MC-3304 projectile looting
++    private @Nullable ItemStack firedFromWeapon = null;
  
      protected AbstractArrow(EntityType<? extends AbstractArrow> type, Level level) {
          super(type, level);
-@@ -85,7 +_,16 @@
+@@ -84,7 +_,16 @@
      protected AbstractArrow(
          EntityType<? extends AbstractArrow> type, double x, double y, double z, Level level, ItemStack pickupItemStack, @Nullable ItemStack firedFromWeapon
      ) {
@@ -50,7 +60,7 @@
          this.pickupItemStack = pickupItemStack.copy();
          this.applyComponentsFromItemStack(pickupItemStack);
          Unit intangible = pickupItemStack.remove(DataComponents.INTANGIBLE_PROJECTILE);
-@@ -110,8 +_,8 @@
+@@ -109,8 +_,8 @@
      protected AbstractArrow(
          EntityType<? extends AbstractArrow> type, LivingEntity mob, Level level, ItemStack pickupItemStack, @Nullable ItemStack firedFromWeapon
      ) {
@@ -61,29 +71,32 @@
      }
  
      public void setSoundEvent(SoundEvent soundEvent) {
-@@ -145,7 +_,11 @@
+@@ -138,7 +_,11 @@
      @Override
-     public void lerpMotion(Vec3 movement) {
-         super.lerpMotion(movement);
+     public void shoot(double xd, double yd, double zd, float pow, float uncertainty) {
+         super.shoot(xd, yd, zd, pow, uncertainty);
 -        this.life = 0;
 +        // Paper start - Fix loophole for arrow immunity
 +        if (!this.level().paperConfig().entities.spawning.maxArrowDespawnInvulnerability.enabled()) {
 +            this.life = 0;
 +        }
 +        // Paper end - Fix loophole for arrow immunity
-         if (this.isInGround() && movement.lengthSqr() > 0.0) {
-             this.setInGround(false);
-         }
-@@ -184,7 +_,7 @@
+     }
+ 
+     @Override
+@@ -183,7 +_,10 @@
              this.shakeTime--;
          }
  
 -        if (this.isInWaterOrRain()) {
 +        if (this.isInWaterOrRain() || this.getFluidInteraction().isInFluidMatching(this, (entity, type, _) -> entity.canFluidExtinguish(type))) {
++            this.clearFire();
++        } else if (this.isInFluidMatching(this, (entity, fluid, _) -> entity.canFluidExtinguish(fluid.value()))) {
++            // Neo: allow non-water fluids to extinguish burning arrows
              this.clearFire();
          }
  
-@@ -206,6 +_,10 @@
+@@ -205,6 +_,10 @@
                  this.setSharedFlagOnFire(this.getRemainingFireTicks() > 0);
              }
          } else {
@@ -94,7 +107,7 @@
              this.inGroundTime = 0;
              Vec3 originalPosition = this.position();
              if (this.isInWater()) {
-@@ -263,7 +_,7 @@
+@@ -262,7 +_,7 @@
      }
  
      @Override
@@ -103,25 +116,26 @@
          return 0.99F;
      }
  
-@@ -282,11 +_,15 @@
+@@ -281,11 +_,17 @@
  
              if (entitiesHit.isEmpty()) {
                  if (this.isAlive() && blockHitResult.getType() != HitResult.Type.MISS) {
--                    this.hitTargetOrDeflectSelf(blockHitResult);
-+                    if (net.neoforged.neoforge.event.EventHooks.onProjectileImpact(this, blockHitResult))
++                    if (net.neoforged.neoforge.event.EventHooks.onProjectileImpact(this, blockHitResult)) {
 +                        break;
-+                    this.preHitTargetOrDeflectSelf(blockHitResult); // CraftBukkit - projectile hit event
++                    }
+                     this.hitTargetOrDeflectSelf(blockHitResult);
                      this.needsSync = true;
                  }
                  break;
 -            } else if (this.isAlive() && !this.noPhysics) {
 +            } else if (this.isAlive() && !this.noPhysics && firstEntityHit.getType() != HitResult.Type.MISS) {
-+                if (net.neoforged.neoforge.event.EventHooks.onProjectileImpact(this, firstEntityHit))
++                if (net.neoforged.neoforge.event.EventHooks.onProjectileImpact(this, firstEntityHit)) {
 +                    break;
++                }
                  ProjectileDeflection deflection = this.hitTargetsOrDeflectSelf(entitiesHit);
                  this.needsSync = true;
                  if (this.getPierceLevel() > 0 && deflection == ProjectileDeflection.NONE) {
-@@ -299,7 +_,7 @@
+@@ -298,7 +_,7 @@
  
      private ProjectileDeflection hitTargetsOrDeflectSelf(Collection<EntityHitResult> entityHitResults) {
          for (EntityHitResult e : entityHitResults) {
@@ -130,8 +144,8 @@
              if (!this.isAlive() || deflection != ProjectileDeflection.NONE) {
                  return deflection;
              }
-@@ -331,8 +_,21 @@
-         }
+@@ -312,8 +_,21 @@
+         this.setDeltaMovement(movement.scale(inertia));
      }
  
 -    @Override
@@ -154,7 +168,7 @@
          return 0.05;
      }
  
-@@ -344,7 +_,11 @@
+@@ -325,10 +_,14 @@
          this.setInGround(false);
          Vec3 deltaMovement = this.getDeltaMovement();
          this.setDeltaMovement(deltaMovement.multiply(this.random.nextFloat() * 0.2F, this.random.nextFloat() * 0.2F, this.random.nextFloat() * 0.2F));
@@ -166,8 +180,12 @@
 +        // Paper end - Fix loophole for arrow immunity
      }
  
-     public boolean isInGround() {
-@@ -370,8 +_,8 @@
+-    public boolean isInGround() {
++    protected boolean isInGround() {
+         return this.entityData.get(IN_GROUND);
+     }
+ 
+@@ -351,8 +_,8 @@
  
      protected void tickDespawn() {
          this.life++;
@@ -178,7 +196,7 @@
          }
      }
  
-@@ -405,9 +_,9 @@
+@@ -386,9 +_,9 @@
      }
  
      @Override
@@ -190,7 +208,7 @@
          }
      }
  
-@@ -434,7 +_,7 @@
+@@ -415,7 +_,7 @@
              }
  
              if (this.piercingIgnoreEntityIds.size() >= this.getPierceLevel() + 1) {
@@ -199,15 +217,14 @@
                  return;
              }
  
-@@ -450,12 +_,25 @@
-             livingOwner.setLastHurtMob(entity);
+@@ -432,8 +_,21 @@
          }
  
-+        if (this.isCritArrow()) damageSource = damageSource.critical(); // Paper - add critical damage API
-+        boolean isEnderman = entity.is(EntityTypes.ENDERMAN);
          int remainingFireTicks = entity.getRemainingFireTicks();
 -        if (this.isOnFire()) {
 -            entity.igniteForSeconds(5.0F);
++        if (this.isCritArrow()) damageSource = damageSource.critical(); // Paper - add critical damage API
++        boolean isEnderman = entity.is(EntityTypes.ENDERMAN);
 +
 +        if (this.isOnFire() && !isEnderman) {
 +            // CraftBukkit start
@@ -217,17 +234,14 @@
 +                entity.igniteForSeconds(combustEvent.getDuration(), false);
 +            }
 +            // CraftBukkit end
-         }
- 
-         if (entity.hurtOrSimulate(damageSource, damage)) {
 +            if (isEnderman) {
 +                return;
 +            }
 +
-             if (entity instanceof LivingEntity mob) {
-                 if (!this.level().isClientSide() && this.getPierceLevel() <= 0) {
-                     mob.setArrowCount(mob.getArrowCount() + 1);
-@@ -486,7 +_,7 @@
+         }
+ 
+         if (entity.hurtOrSimulate(damageSource, damage)) {
+@@ -467,7 +_,7 @@
  
              this.playSound(this.soundEvent, 1.0F, 1.2F / (this.random.nextFloat() * 0.2F + 0.9F));
              if (this.getPierceLevel() <= 0) {
@@ -236,7 +250,7 @@
              }
          } else if (entity.projectileReceivesSideEffectsOnHit(false)) {
              entity.setRemainingFireTicks(remainingFireTicks);
-@@ -496,7 +_,7 @@
+@@ -477,7 +_,7 @@
                      this.spawnAtLocation(level, this.getPickupItem(), 0.1F);
                  }
  
@@ -245,7 +259,7 @@
              }
          }
      }
-@@ -509,7 +_,7 @@
+@@ -490,7 +_,7 @@
              double knockbackResistance = Math.max(0.0, 1.0 - mob.getAttributeValue(Attributes.KNOCKBACK_RESISTANCE));
              Vec3 movement = this.getDeltaMovement().multiply(1.0, 0.0, 1.0).normalize().scale(knockback * 0.6 * knockbackResistance);
              if (movement.lengthSqr() > 0.0) {
@@ -254,7 +268,7 @@
              }
          }
      }
-@@ -556,6 +_,12 @@
+@@ -537,11 +_,17 @@
          return this.firedFromWeapon;
      }
  
@@ -267,7 +281,13 @@
      protected SoundEvent getDefaultHitGroundSoundEvent() {
          return SoundEvents.ARROW_HIT;
      }
-@@ -609,7 +_,7 @@
+ 
+-    public final SoundEvent getHitGroundSoundEvent() {
++    protected final SoundEvent getHitGroundSoundEvent() {
+         return this.soundEvent;
+     }
+ 
+@@ -590,7 +_,7 @@
          this.lastState = input.read("inBlockState", BlockState.CODEC).orElse(null);
          this.shakeTime = input.getByteOr("shake", (byte)0) & 255;
          this.setInGround(input.getBooleanOr("inGround", false));
@@ -276,7 +296,7 @@
          this.pickup = input.read("pickup", AbstractArrow.Pickup.LEGACY_CODEC).orElse(AbstractArrow.Pickup.DISALLOWED);
          this.setCritArrow(input.getBooleanOr("crit", false));
          this.setPierceLevel(input.getByteOr("PierceLevel", (byte)0));
-@@ -620,7 +_,14 @@
+@@ -601,7 +_,14 @@
  
      @Override
      public void setOwner(@Nullable Entity owner) {
@@ -291,7 +311,7 @@
  
          this.pickup = switch (owner) {
              case Player ignored when this.pickup == AbstractArrow.Pickup.DISALLOWED -> AbstractArrow.Pickup.ALLOWED;
-@@ -632,17 +_,32 @@
+@@ -613,22 +_,37 @@
      @Override
      public void playerTouch(Player player) {
          if (!this.level().isClientSide() && (this.isInGround() || this.isNoPhysics()) && this.shakeTime <= 0) {
@@ -328,7 +348,31 @@
              case CREATIVE_ONLY -> player.hasInfiniteMaterials();
          };
      }
-@@ -737,7 +_,7 @@
+ 
+-    public ItemStack getPickupItem() {
++    protected ItemStack getPickupItem() {
+         return this.pickupItemStack.copy();
+     }
+ 
+@@ -656,7 +_,7 @@
+         this.setFlag(1, critArrow);
+     }
+ 
+-    public void setPierceLevel(byte pieceLevel) {
++    private void setPierceLevel(byte pieceLevel) {
+         this.entityData.set(PIERCE_LEVEL, pieceLevel);
+     }
+ 
+@@ -669,7 +_,7 @@
+         }
+     }
+ 
+-    public void setPickupItemStack(ItemStack itemStack) {
++    protected void setPickupItemStack(ItemStack itemStack) {
+         if (!itemStack.isEmpty()) {
+             this.pickupItemStack = itemStack;
+         } else {
+@@ -718,7 +_,7 @@
          return true;
      }
  

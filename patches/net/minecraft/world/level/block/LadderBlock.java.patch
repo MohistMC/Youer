@@ -1,0 +1,43 @@
+--- a/net/minecraft/world/level/block/LadderBlock.java
++++ b/net/minecraft/world/level/block/LadderBlock.java
+@@ -4,11 +_,8 @@
+ import net.minecraft.core.BlockPos;
+ import net.minecraft.core.Direction;
+ import net.minecraft.util.RandomSource;
+-import net.minecraft.world.damagesource.FellFromLocation;
+-import net.minecraft.world.entity.LivingEntity;
+ import net.minecraft.world.item.context.BlockPlaceContext;
+ import net.minecraft.world.level.BlockGetter;
+-import net.minecraft.world.level.Level;
+ import net.minecraft.world.level.LevelReader;
+ import net.minecraft.world.level.ScheduledTickAccess;
+ import net.minecraft.world.level.block.state.BlockBehaviour;
+@@ -84,13 +_,13 @@
+         BlockState state = this.defaultBlockState();
+         LevelReader level = context.getLevel();
+         BlockPos pos = context.getClickedPos();
+-        FluidState replacedFluidState = context.getClickedFluidState();
++        FluidState replacedFluidState = context.getLevel().getFluidState(context.getClickedPos());
+ 
+         for (Direction direction : context.getNearestLookingDirections()) {
+             if (direction.getAxis().isHorizontal()) {
+                 state = state.setValue(FACING, direction.getOpposite());
+                 if (state.canSurvive(level, pos)) {
+-                    return state.setValue(WATERLOGGED, replacedFluidState.isSourceOfType(Fluids.WATER));
++                    return state.setValue(WATERLOGGED, replacedFluidState.is(Fluids.WATER));
+                 }
+             }
+         }
+@@ -115,11 +_,6 @@
+ 
+     @Override
+     protected FluidState getFluidState(BlockState state) {
+-        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
+-    }
+-
+-    @Override
+-    protected FellFromLocation getFellFromLocation(BlockState state, Level level, BlockPos pos, LivingEntity mob) {
+-        return FellFromLocation.LADDER;
++        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
+     }
+ }

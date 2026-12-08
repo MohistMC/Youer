@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/level/GenerationChunkHolder.java
 +++ b/net/minecraft/server/level/GenerationChunkHolder.java
-@@ -15,6 +_,7 @@
+@@ -16,6 +_,7 @@
  import net.minecraft.world.level.ChunkPos;
  import net.minecraft.world.level.chunk.ChunkAccess;
  import net.minecraft.world.level.chunk.ImposterProtoChunk;
@@ -8,20 +8,21 @@
  import net.minecraft.world.level.chunk.ProtoChunk;
  import net.minecraft.world.level.chunk.status.ChunkStatus;
  import net.minecraft.world.level.chunk.status.ChunkStep;
-@@ -26,253 +_,104 @@
-     public static final ChunkResult<ChunkAccess> UNLOADED_CHUNK = ChunkResult.error("Unloaded chunk");
-     public static final CompletableFuture<ChunkResult<ChunkAccess>> UNLOADED_CHUNK_FUTURE = CompletableFuture.completedFuture(UNLOADED_CHUNK);
-     protected final ChunkPos pos;
--    private volatile @Nullable ChunkStatus highestAllowedStatus;
--    private final AtomicReference<@Nullable ChunkStatus> startedWork = new AtomicReference<>();
--    private final AtomicReferenceArray<@Nullable CompletableFuture<ChunkResult<ChunkAccess>>> futures = new AtomicReferenceArray<>(CHUNK_STATUSES.size());
--    private final AtomicReference<@Nullable ChunkGenerationTask> task = new AtomicReference<>();
--    private final AtomicInteger generationRefCount = new AtomicInteger();
--    private volatile CompletableFuture<Void> generationSaveSyncFuture = CompletableFuture.completedFuture(null);
+@@ -33,257 +_,110 @@
+     private final AtomicReference<@Nullable ChunkGenerationTask> task = new AtomicReference<>();
+     private final AtomicInteger generationRefCount = new AtomicInteger();
+     private volatile CompletableFuture<Void> generationSaveSyncFuture = CompletableFuture.completedFuture(null);
+-
+-    public GenerationChunkHolder(ChunkPos pos) {
++    /// Neo: Used to bypass future chain when loading chunks.
++    public net.minecraft.world.level.chunk.@Nullable LevelChunk currentlyLoading;
++
++    public static final ChunkResult<ChunkAccess> UNLOADED_CHUNK = ChunkResult.error("Unloaded chunk");
++    public static final CompletableFuture<ChunkResult<ChunkAccess>> UNLOADED_CHUNK_FUTURE = CompletableFuture.completedFuture(UNLOADED_CHUNK);
++    protected final ChunkPos pos;
 +    // Paper - rewrite chunk system
 +    public net.minecraft.world.level.chunk.@Nullable LevelChunk currentlyLoading;
- 
--    public GenerationChunkHolder(ChunkPos pos) {
++
 +    public GenerationChunkHolder(final ChunkPos pos) {
          this.pos = pos;
          if (!pos.isValid()) {
@@ -53,7 +54,17 @@
 -        } else {
 -            return this.acquireStatusBump(step.targetStatus()) ? chunkMap.applyStep(this, step, cache).handle((chunk, exception) -> {
 -                if (exception != null) {
+-                    ChunkAccess latestChunk = this.getLatestChunk();
 -                    CrashReport report = CrashReport.forThrowable(exception, "Exception chunk generation/loading");
+-                    CrashReportCategory chunkBeingLoaded = report.addCategory("Chunk being loaded");
+-                    chunkBeingLoaded.setDetail("Position", this.pos);
+-                    chunkBeingLoaded.setDetail("Target Status", step.targetStatus());
+-                    if (latestChunk != null) {
+-                        chunkBeingLoaded.setDetail("Persisted Status", latestChunk.getPersistedStatus());
+-                        chunkBeingLoaded.setDetail("Retrogen", latestChunk.getRetroGen());
+-                        chunkBeingLoaded.setDetail("Has BlendingData", latestChunk.isOldNoiseGeneration());
+-                    }
+-
 -                    BlockableEventLoop.relayDelayCrash(report);
 -                } else {
 -                    this.completeFuture(step.targetStatus(), chunk);
@@ -339,7 +350,7 @@
      }
  
      public ChunkPos getPos() {
-@@ -280,7 +_,7 @@
+@@ -291,7 +_,7 @@
      }
  
      public FullChunkStatus getFullStatus() {
@@ -348,7 +359,7 @@
      }
  
      public abstract int getTicketLevel();
-@@ -289,23 +_,14 @@
+@@ -300,23 +_,14 @@
  
      @VisibleForDebug
      public List<Pair<ChunkStatus, @Nullable CompletableFuture<ChunkResult<ChunkAccess>>>> getAllFutures() {

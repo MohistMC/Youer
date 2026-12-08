@@ -1,22 +1,23 @@
 --- a/net/minecraft/world/entity/animal/parrot/Parrot.java
 +++ b/net/minecraft/world/entity/animal/parrot/Parrot.java
-@@ -77,9 +_,11 @@
+@@ -74,9 +_,11 @@
      private static final EntityDataAccessor<Integer> DATA_VARIANT_ID = SynchedEntityData.defineId(Parrot.class, EntityDataSerializers.INT);
-     private static final Predicate<Mob> NOT_PARROT_PREDICATE = new Predicate<Mob>() {
-         public boolean test(@Nullable Mob input) {
--            return input != null && Parrot.MOB_SOUND_MAP.containsKey(input.getType());
-+            return input != null && (Parrot.MOB_SOUND_MAP.containsKey(input.getType()) || input.getData(net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps.PARROT_IMITATIONS) != null);
+     private static final Predicate<Mob> PARROT_CAN_IMITATE_SOUND = new Predicate<Mob>() {
+         public boolean test(Mob input) {
+-            return !input.isSilent() && Parrot.MOB_SOUND_MAP.containsKey(input.getType());
++            return !input.isSilent() && input.getData(net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps.PARROT_IMITATIONS) != null;
          }
      };
 +    /// @deprecated Neo: use the [`data map`][net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps#PARROT_IMITATIONS] instead
 +    @Deprecated
-     private static final Map<EntityType<?>, SoundEvent> MOB_SOUND_MAP = Util.make(Maps.newHashMap(), map -> {
-         map.put(EntityTypes.BLAZE, SoundEvents.PARROT_IMITATE_BLAZE);
-         map.put(EntityTypes.BOGGED, SoundEvents.PARROT_IMITATE_BOGGED);
-@@ -133,14 +_,99 @@
-     private boolean partyParrot;
-     private @Nullable BlockPos jukebox;
+     private static final Map<EntityType<?>, SoundEvent> MOB_SOUND_MAP = ImmutableMap.<EntityType<?>, SoundEvent>builder()
+         .put(EntityTypes.BLAZE, SoundEvents.PARROT_IMITATE_BLAZE)
+         .put(EntityTypes.BOGGED, SoundEvents.PARROT_IMITATE_BOGGED)
+@@ -132,7 +_,92 @@
  
+     public Parrot(EntityType<? extends Parrot> type, Level level) {
+         super(type, level);
+-        this.moveControl = new FlyingMoveControl<>(this, 10, false);
 +    // Purpur start - Make entity breeding times configurable
 +    @Override
 +    public int getPurpurBreedTime() {
@@ -24,9 +25,6 @@
 +    }
 +    // Purpur end - Make entity breeding times configurable
 +
-     public Parrot(EntityType<? extends Parrot> type, Level level) {
-         super(type, level);
--        this.moveControl = new FlyingMoveControl<>(this, 10, false);
 +        // Purpur start - Ridables
 +        final org.purpurmc.purpur.controller.FlyingWithSpacebarMoveControllerWASD flyingController = new org.purpurmc.purpur.controller.FlyingWithSpacebarMoveControllerWASD<>(this, 0.3F);
 +        class ParrotMoveControl<T extends Mob> extends FlyingMoveControl<T> {
@@ -50,11 +48,6 @@
 +        }
 +        this.moveControl = new ParrotMoveControl(this, 10, false);
 +        // Purpur end - Ridables
-         this.setPathfindingMalus(PathType.FIRE_IN_NEIGHBOR, -1.0F);
-         this.setPathfindingMalus(PathType.FIRE, -1.0F);
-         this.setPathfindingMalus(PathType.COCOA, -1.0F);
-     }
- 
 +    // Purpur start - Ridables
 +    @Override
 +    public boolean isRidable() {
@@ -111,32 +104,41 @@
 +    }
 +    // Purpur end - Mobs always drop experience
 +
-     @Override
-     public @Nullable SpawnGroupData finalizeSpawn(
-         ServerLevelAccessor level, DifficultyInstance difficulty, EntitySpawnReason spawnReason, @Nullable SpawnGroupData groupData
-@@ -160,8 +_,11 @@
+         this.setPathfindingMalus(PathType.FIRE_IN_NEIGHBOR, -1.0F);
+         this.setPathfindingMalus(PathType.FIRE, -1.0F);
+         this.setPathfindingMalus(PathType.AVOID_IN_AIR, -1.0F);
+@@ -157,7 +_,10 @@
  
      @Override
      protected void registerGoals() {
 -        this.goalSelector.addGoal(0, new TamableAnimal.TamableAnimalPanicGoal(1.25));
 +        //this.goalSelector.addGoal(0, new TamableAnimal.TamableAnimalPanicGoal(1.25)); // Purpur - move down
-         this.goalSelector.addGoal(0, new FloatGoal(this));
 +        if (this.level().purpurConfig.parrotBreedable) this.goalSelector.addGoal(1, new net.minecraft.world.entity.ai.goal.BreedGoal(this, 1.0D)); // Purpur - Breedable parrots
 +        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
 +        this.goalSelector.addGoal(1, new TamableAnimal.TamableAnimalPanicGoal(1.25D)); // Purpur - Ridables
+         this.goalSelector.addGoal(0, new FloatGoal(this));
          this.goalSelector.addGoal(1, new LookAtPlayerGoal(this, Player.class, 8.0F));
          this.goalSelector.addGoal(2, new SitWhenOrderedToGoal(this));
-         this.goalSelector.addGoal(2, new FollowOwnerGoal(this, 1.0, 5.0F, 1.0F));
-@@ -268,7 +_,7 @@
+@@ -232,7 +_,8 @@
+             List<Mob> mobsToImitate = level.getEntitiesOfClass(Mob.class, entity.getBoundingBox().inflate(20.0), PARROT_CAN_IMITATE_SOUND);
+             if (!mobsToImitate.isEmpty()) {
+                 Mob mob = Util.getRandom(mobsToImitate, random);
+-                SoundEvent soundEvent = MOB_SOUND_MAP.get(mob.getType());
++                var imitation = mob.getData(net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps.PARROT_IMITATIONS);
++                SoundEvent soundEvent = imitation != null ? imitation.sound() : SoundEvents.PARROT_AMBIENT;
+                 level.playSound(null, entity.getX(), entity.getY(), entity.getZ(), soundEvent, entity.getSoundSource(), 0.7F, getPitch(random));
+                 return true;
+             } else {
+@@ -263,7 +_,7 @@
              }
  
              if (!this.level().isClientSide()) {
 -                if (this.random.nextInt(10) == 0) {
-+                if (((this.level().purpurConfig.alwaysTameInCreative && player.hasInfiniteMaterials()) || this.random.nextInt(10) == 0) && !org.bukkit.craftbukkit.event.CraftEventFactory.callEntityTameEvent(this, player).isCancelled()) { // CraftBukkit // Purpur - Config to always tame in Creative
++                if (this.random.nextInt(10) == 0 && !net.neoforged.neoforge.event.EventHooks.onAnimalTame(this, player)) {
                      this.tame(player);
                      this.level().broadcastEntityEvent(this, (byte)7);
                  } else {
-@@ -276,6 +_,7 @@
+@@ -271,6 +_,7 @@
                  }
              }
  
@@ -144,7 +146,7 @@
              return InteractionResult.SUCCESS;
          } else if (!itemStack.is(ItemTags.PARROT_POISONOUS_FOOD)) {
              if (!this.isFlying() && this.isTame() && this.isOwnedBy(player)) {
-@@ -289,7 +_,7 @@
+@@ -284,7 +_,7 @@
              }
          } else {
              this.usePlayerItem(player, hand, itemStack);
@@ -153,7 +155,7 @@
              if (player.isCreative() || !this.isInvulnerable()) {
                  this.hurt(this.damageSources().playerAttack(player), Float.MAX_VALUE);
              }
-@@ -300,10 +_,11 @@
+@@ -295,25 +_,27 @@
  
      @Override
      public boolean isFood(ItemStack itemStack) {
@@ -167,7 +169,10 @@
          return level.getBlockState(pos.below()).is(BlockTags.PARROTS_SPAWNABLE_ON) && isBrightEnoughToSpawn(level, pos);
      }
  
-@@ -313,12 +_,12 @@
++
+     @Override
+     protected void checkFallDamage(boolean onGround, BlockState onState, BlockPos pos) {
+     }
  
      @Override
      public boolean canMate(Animal partner) {
@@ -182,29 +187,35 @@
      }
  
      @Override
-@@ -328,7 +_,10 @@
+@@ -323,20 +_,23 @@
  
      public static SoundEvent getAmbient(Level level, RandomSource random) {
          if (level.getDifficulty() != Difficulty.PEACEFUL && random.nextInt(1000) == 0) {
--            List<EntityType<?>> keys = Lists.newArrayList(MOB_SOUND_MAP.keySet());
+-            List<SoundEvent> values = List.copyOf(MOB_SOUND_MAP.values());
+-            return Util.getRandom(values, random);
 +            final var entities = new java.util.HashSet<>(MOB_SOUND_MAP.keySet());
 +            final var registry = level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENTITY_TYPE);
 +            registry.getDataMap(net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps.PARROT_IMITATIONS).keySet().forEach(key -> entities.add(registry.getValue(key)));
 +            List<EntityType<?>> keys = Lists.newArrayList(entities);
-             return getImitatedSound(keys.get(random.nextInt(keys.size())));
++            return getImitatedSound(keys.get(random.nextInt(keys.size())));
          } else {
              return SoundEvents.PARROT_AMBIENT;
-@@ -336,7 +_,8 @@
-     }
- 
-     private static SoundEvent getImitatedSound(EntityType<?> id) {
--        return MOB_SOUND_MAP.getOrDefault(id, SoundEvents.PARROT_AMBIENT);
-+        var imitation = id.builtInRegistryHolder().getData(net.neoforged.neoforge.registries.datamaps.builtin.NeoForgeDataMaps.PARROT_IMITATIONS);
-+        return imitation != null ? imitation.sound() : SoundEvents.PARROT_AMBIENT;
+         }
      }
  
      @Override
-@@ -380,8 +_,8 @@
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.PARROT_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.PARROT_DEATH;
+     }
+ 
+@@ -371,8 +_,8 @@
      }
  
      @Override
@@ -215,10 +226,12 @@
      }
  
      @Override
-@@ -395,10 +_,16 @@
-     public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
-         if (this.isInvulnerableTo(level, source)) {
+@@ -388,15 +_,22 @@
              return false;
+         }
+ 
+-        this.setOrderedToSit(false);
+-        return super.hurtServer(level, source, damage);
 +        } else {
 +            // CraftBukkit start
 +            boolean result = super.hurtServer(level, source, damage);
@@ -228,10 +241,14 @@
 +            // CraftBukkit end
 +            this.setOrderedToSit(false);
 +            return result; // CraftBukkit
-         }
--
--        this.setOrderedToSit(false);
--        return super.hurtServer(level, source, damage);
      }
  
      public Parrot.Variant getVariant() {
+         return Parrot.Variant.byId(this.entityData.get(DATA_VARIANT_ID));
+     }
+ 
+-    public void setVariant(Parrot.Variant variant) {
++    private void setVariant(Parrot.Variant variant) {
+         this.entityData.set(DATA_VARIANT_ID, variant.id);
+     }
+ 

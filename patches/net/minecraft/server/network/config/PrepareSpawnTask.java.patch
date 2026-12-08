@@ -110,15 +110,10 @@
  
          private Preparing(ServerLevel spawnLevel, CompletableFuture<Vec3> spawnPosition, Vec2 spawnAngle) {
              this.spawnLevel = spawnLevel;
-@@ -133,12 +_,56 @@
+@@ -133,11 +_,55 @@
  
              Vec3 spawnPosition = this.spawnPosition.join();
              if (this.chunkLoadFuture == null) {
--                ChunkPos spawnChunk = ChunkPos.containing(BlockPos.containing(spawnPosition));
--                this.chunkLoadCounter
--                    .track(
--                        this.spawnLevel,
--                        () -> this.chunkLoadFuture = this.spawnLevel.getChunkSource().addTicketAndLoadWithRadius(TicketType.PLAYER_SPAWN, spawnChunk, 3)
 +                // Paper start - PlayerSpawnLocationEvent
 +                if (this.eventFuture == null && org.spigotmc.event.player.PlayerSpawnLocationEvent.getHandlerList().getRegisteredListeners().length != 0) {
 +                    ServerPlayer player;
@@ -136,7 +131,6 @@
 +                    org.spigotmc.event.player.PlayerSpawnLocationEvent ev = new org.spigotmc.event.player.PlayerSpawnLocationEvent(
 +                            player.getBukkitEntity(),
 +                            org.bukkit.craftbukkit.util.CraftLocation.toBukkit(spawnPosition, this.spawnLevel, this.spawnAngle.x, this.spawnAngle.y)
-                     );
 +                    ev.callEvent();
 +                    spawnPosition = io.papermc.paper.util.MCUtil.toVec3(ev.getSpawnLocation());
 +                    if (ev.getSpawnLocation().getWorld() != null) this.spawnLevel = ((org.bukkit.craftbukkit.CraftWorld) ev.getSpawnLocation().getWorld()).getHandle();
@@ -167,61 +161,20 @@
 +                    this.spawnAngle = new Vec2(location.getYaw(), location.getPitch());
 +                }
 +                // Paper end - PlayerSpawnLocationEvent
-+                ChunkPos spawnChunk = ChunkPos.containing(BlockPos.containing(spawnPosition));
+                 ChunkPos spawnChunk = ChunkPos.containing(BlockPos.containing(spawnPosition));
+-                this.chunkLoadCounter
+-                    .track(
+-                        this.spawnLevel,
+-                        () -> this.chunkLoadFuture = this.spawnLevel.getChunkSource().addTicketAndLoadWithRadius(TicketType.PLAYER_SPAWN, spawnChunk, 3)
 +                this.chunkLoadFuture = ((ca.spottedleaf.moonrise.patches.chunk_system.MoonriseChunkLoadCounter)this.chunkLoadCounter).trackLoadWithRadius(this.spawnLevel, spawnChunk, 3, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, ca.spottedleaf.concurrentutil.util.Priority.HIGH, () -> { Preparing.this.spawnLevel.getChunkSource().addTicketWithRadius(TicketType.PLAYER_SPAWN, spawnChunk, 3); }); // Paper - rewrite chunk system
+                     );
                  PrepareSpawnTask.this.loadListener.start(LevelLoadListener.Stage.LOAD_PLAYER_CHUNKS, this.chunkLoadCounter.totalChunks());
                  PrepareSpawnTask.this.loadListener.updateFocus(this.spawnLevel.dimension(), spawnChunk);
-             }
-@@ -172,14 +_,48 @@
-         public ServerPlayer spawn(Connection connection, CommonListenerCookie cookie) {
-             ChunkPos spawnChunk = ChunkPos.containing(BlockPos.containing(this.spawnPosition));
-             this.spawnLevel.waitForEntities(spawnChunk, 3);
--            ServerPlayer player = new ServerPlayer(PrepareSpawnTask.this.server, this.spawnLevel, cookie.gameProfile(), cookie.clientInformation());
-+            // Paper start - configuration api - possibly use legacy saved server player instance
-+            ServerPlayer player;
-+            if (connection.savedPlayerForLegacyEvents != null) {
-+                player = connection.savedPlayerForLegacyEvents;
-+                connection.savedPlayerForLegacyEvents = null;
-+                // Update the existing instance
-+                player.gameProfile = cookie.gameProfile();
-+                player.updateOptionsNoEvents(cookie.clientInformation());
-+                player.setServerLevel(this.spawnLevel);
-+            } else {
-+                player = new ServerPlayer(PrepareSpawnTask.this.server, this.spawnLevel, cookie.gameProfile(), cookie.clientInformation());
-+            }
-+            // Paper end - configuration api - possibly use legacy saved server player instance
- 
-             try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(player.problemPath(), PrepareSpawnTask.LOGGER)) {
-                 Optional<ValueInput> input = PrepareSpawnTask.this.server
--                    .getPlayerList()
--                    .loadPlayerData(PrepareSpawnTask.this.nameAndId)
--                    .map(tag -> TagValueInput.create(reporter, PrepareSpawnTask.this.server.registryAccess(), tag));
-+                        .getPlayerList()
-+                        .loadPlayerData(PrepareSpawnTask.this.nameAndId)
-+                        // CraftBukkit start
-+                        .map(tag -> {
-+                            org.bukkit.craftbukkit.entity.CraftPlayer craftPlayer = player.getBukkitEntity();
-+                            // Only update first played if it is older than the one we have
-+                            long modified = new java.io.File(PrepareSpawnTask.this.server.getPlayerList().playerIo.getPlayerDir(), player.getStringUUID() + ".dat").lastModified();
-+                            if (modified < craftPlayer.getFirstPlayed()) {
-+                                craftPlayer.setFirstPlayed(modified);
-+                            }
-+                            return tag;
-+                        })
-+                        // CraftBukkit end
-+                        .map(tag -> TagValueInput.create(reporter, PrepareSpawnTask.this.server.registryAccess(), tag));
+@@ -180,6 +_,7 @@
+                     .loadPlayerData(PrepareSpawnTask.this.nameAndId)
+                     .map(tag -> TagValueInput.create(reporter, PrepareSpawnTask.this.server.registryAccess(), tag));
                  input.ifPresent(player::load);
 +                net.neoforged.neoforge.event.EventHooks.firePlayerLoadingEvent(player, PrepareSpawnTask.this.server.getPlayerList(), player.getStringUUID());
-+                // CraftBukkit start - Better rename detection
-+                if (input.isPresent()) {
-+                    player.lastKnownName = input.flatMap(t -> t.child("bukkit")).flatMap(t -> t.getString("lastKnownName")).orElse(null);
-+                }
-+                // CraftBukkit end - Better rename detection
-+                // Paper start - Entity#getEntitySpawnReason
-+                if (input.isEmpty()) {
-+                    player.spawnReason = org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT; // set Player SpawnReason to DEFAULT on first login
-+                }
-+                // Paper end - Entity#getEntitySpawnReason
                  player.snapTo(this.spawnPosition, this.spawnAngle.x, this.spawnAngle.y);
                  PrepareSpawnTask.this.server.getPlayerList().placeNewPlayer(connection, player, cookie);
                  input.ifPresent(tag -> {

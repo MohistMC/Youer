@@ -4,15 +4,16 @@
  
  public class PacketProcessor implements AutoCloseable {
      private static final Logger LOGGER = LogUtils.getLogger();
--    private final Queue<PacketProcessor.ListenerAndPacket<?>> packetsToBeHandled = Queues.newConcurrentLinkedQueue();
-+    private final Queue<net.neoforged.neoforge.network.handling.QueuedPacket> packetsToBeHandled = Queues.newConcurrentLinkedQueue();
+-    private final Queue<PacketProcessor.ListenerAndPacket<?>> packetsToBeHandled = new ConcurrentLinkedQueue<>();
++    private final Queue<net.neoforged.neoforge.network.handling.QueuedPacket> packetsToBeHandled = new ConcurrentLinkedQueue<>();
      private final Thread runningThread;
      private boolean closed;
  
-@@ -21,16 +_,54 @@
-         this.runningThread = runningThread;
-     }
+@@ -30,7 +_,57 @@
+             throw new RejectedExecutionException("Server already shutting down");
+         }
  
+-        this.packetsToBeHandled.add(new PacketProcessor.ListenerAndPacket<>(listener, packet));
 +    // Paper start - improve tick loop
 +    public final boolean executeSinglePacket() {
 +        if (this.closed) {
@@ -29,12 +30,6 @@
 +    }
 +    // Paper end - improve tick loop
 +
-     public boolean isSameThread() {
-         return Thread.currentThread() == this.runningThread;
-     }
- 
-     public <T extends PacketListener> void scheduleIfPossible(T listener, Packet<T> packet) {
-         if (this.closed) {
 +            throw new io.papermc.paper.util.ServerStopRejectedExecutionException("Server already shutting down"); // Paper - do not prematurely disconnect players on stop
 +        }
 +
@@ -57,70 +52,19 @@
 +    @org.jetbrains.annotations.ApiStatus.Internal
 +    public void scheduleIfPossible(Runnable task) {
 +        if (this.closed) {
-             throw new RejectedExecutionException("Server already shutting down");
 +        } else {
 +            this.packetsToBeHandled.add(new net.neoforged.neoforge.network.handling.QueuedPacket.CustomPayload(task));
-         }
--
--        this.packetsToBeHandled.add(new PacketProcessor.ListenerAndPacket<>(listener, packet));
++    }
++
++    /// Neo: Enqueue a main thread task from a custom payload packet handler.
++    /// Use via [net.neoforged.neoforge.network.handling.IPayloadContext#enqueueWork]
++    @org.jetbrains.annotations.ApiStatus.Internal
++    public void scheduleIfPossible(Runnable task) {
++        if (this.closed) {
++            throw new RejectedExecutionException("Server already shutting down");
++        } else {
++            this.packetsToBeHandled.add(new net.neoforged.neoforge.network.handling.QueuedPacket.CustomPayload(task));
++        }
      }
  
      public void processQueuedPackets() {
-@@ -46,21 +_,47 @@
-         this.closed = true;
-     }
- 
-+    // Paper start - detailed watchdog information
-+    public static final java.util.concurrent.ConcurrentLinkedDeque<PacketListener> packetProcessing = new java.util.concurrent.ConcurrentLinkedDeque<>();
-+    static final java.util.concurrent.atomic.AtomicLong totalMainThreadPacketsProcessed = new java.util.concurrent.atomic.AtomicLong();
-+
-+    public static long getTotalProcessedPackets() {
-+        return totalMainThreadPacketsProcessed.get();
-+    }
-+
-+    public static java.util.List<PacketListener> getCurrentPacketProcessors() {
-+        java.util.List<PacketListener> listeners = new java.util.ArrayList<>(4);
-+        for (PacketListener listener : packetProcessing) {
-+            listeners.add(listener);
-+        }
-+
-+        return listeners;
-+    }
-+    // Paper end - detailed watchdog information
-+
-     private record ListenerAndPacket<T extends PacketListener>(T listener, Packet<T> packet) implements QueuedPacket {
-         public void handle() {
--            if (this.listener.shouldHandleMessage(this.packet)) {
--                try {
--                    this.packet.handle(this.listener);
--                } catch (Exception e) {
--                    if (e instanceof ReportedException re && re.getCause() instanceof OutOfMemoryError) {
--                        throw PacketUtils.makeReportedException(e, this.packet, this.listener);
-+            packetProcessing.push(this.listener); // Paper - detailed watchdog information
-+            try { // Paper - detailed watchdog information
-+                if (this.listener.shouldHandleMessage(this.packet)) {
-+                    try {
-+                        this.packet.handle(this.listener);
-+                    } catch (Exception e) {
-+                        if (e instanceof ReportedException re && re.getCause() instanceof OutOfMemoryError) {
-+                            throw PacketUtils.makeReportedException(e, this.packet, this.listener);
-+                        }
-+
-+                        this.listener.onPacketError(this.packet, e);
-                     }
--
--                    this.listener.onPacketError(this.packet, e);
-+                } else {
-+                    PacketProcessor.LOGGER.debug("Ignoring packet due to disconnection: {}", this.packet);
-                 }
--            } else {
--                PacketProcessor.LOGGER.debug("Ignoring packet due to disconnection: {}", this.packet);
-+                // Paper start - detailed watchdog information
-+            } finally {
-+                totalMainThreadPacketsProcessed.getAndIncrement();
-+                packetProcessing.pop();
-             }
-+            // Paper end - detailed watchdog information
-         }
-     }
- }

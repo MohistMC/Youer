@@ -20,7 +20,7 @@
                      LootItemFunctions.CODEC.optionalFieldOf("modifier").forGetter(t -> t.modifier)
                  )
                  .apply(i, LootTable::new)
-@@ -47,23 +_,33 @@
+@@ -47,16 +_,23 @@
      );
      public static final Codec<Holder<LootTable>> CODEC = RegistryCodecs.holder(Registries.LOOT_TABLE, DIRECT_CODEC);
      public static final Codec<HolderSet<LootTable>> LIST_CODEC = RegistryCodecs.holderSet(Registries.LOOT_TABLE, DIRECT_CODEC);
@@ -31,34 +31,21 @@
      private final Optional<Identifier> randomSequence;
      private final List<LootPool> pools;
      private final Optional<Holder<LootItemFunction>> modifier;
--
--    private LootTable(ContextKeySet paramSet, Optional<Identifier> randomSequence, List<LootPool> pools, Optional<Holder<LootItemFunction>> modifier) {
 +    /// Neo: holds the ID of this loot table, if available
 +    @org.jspecify.annotations.Nullable
 +    private Identifier lootTableId;
 +    /// Neo: indicates whether this pool has been frozen to prevent manipulation outside of Neo APIs
 +    private boolean isFrozen = false;
-+
-+    public CraftLootTable craftLootTable; // CraftBukkit
-+
-+ 	private LootTable(ContextKeySet paramSet, Optional<Identifier> randomSequence, List<LootPool> pools, Optional<Holder<LootItemFunction>> modifier) {
+ 
+     private LootTable(ContextKeySet paramSet, Optional<Identifier> randomSequence, List<LootPool> pools, Optional<Holder<LootItemFunction>> modifier) {
          this.paramSet = paramSet;
          this.randomSequence = randomSequence;
 -        this.pools = pools;
 +        // Neo: keep pools list mutable
-+        this.pools = Lists.newArrayList(pools);
++        this.pools = new ArrayList<>(pools);
          this.modifier = modifier;
      }
  
-     public static Consumer<ItemStack> createStackSplitter(ServerLevel level, Consumer<ItemStack> output) {
-+        boolean skipSplitter = level != null && !level.paperConfig().fixes.splitOverstackedLoot; // Paper - preserve overstacked items
-         return result -> {
-             if (result.isItemEnabled(level.enabledFeatures())) {
--                if (result.getCount() < result.getMaxStackSize()) {
-+                if (skipSplitter || result.getCount() < result.getMaxStackSize()) { // Paper - preserve overstacked items
-                     output.accept(result);
-                 } else {
-                     int count = result.getCount();
 @@ -78,10 +_,14 @@
          };
      }
@@ -109,7 +96,7 @@
          return result;
      }
  
-@@ -141,9 +_,22 @@
+@@ -141,7 +_,20 @@
      }
  
      public void fill(Container container, LootParams params, long optionalRandomSeed) {
@@ -121,8 +108,6 @@
 +    public void fill(Container container, LootParams params, RandomSource randomSource, boolean plugin) {
 +        // CraftBukkit end
 +        LootContext context = new LootContext.Builder(params).withOptionalRandomSource(randomSource).create(this.randomSequence);
-         ObjectArrayList<ItemStack> itemStacks = this.getRandomItems(context);
-         RandomSource random = context.getRandom();
 +        // CraftBukkit start
 +        org.bukkit.event.world.LootGenerateEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callLootGenerateEvent(container, this, context, itemStacks, plugin);
 +        if (event.isCancelled()) {
@@ -130,9 +115,9 @@
 +        }
 +        itemStacks = event.getLoot().stream().map(org.bukkit.craftbukkit.inventory.CraftItemStack::asNMSCopy).collect(ObjectArrayList.toList());
 +        // CraftBukkit end
+         ObjectArrayList<ItemStack> itemStacks = this.getRandomItems(context);
+         RandomSource random = context.getRandom();
          List<Integer> availableSlots = this.getAvailableSlots(container, random);
-         this.shuffleAndSplitItems(itemStacks, availableSlots.size(), random);
- 
 @@ -209,6 +_,67 @@
          return slots;
      }
@@ -201,7 +186,7 @@
      public static LootTable.Builder lootTable() {
          return new LootTable.Builder();
      }
-@@ -218,6 +_,7 @@
+@@ -218,9 +_,11 @@
          private final ImmutableList.Builder<Holder<LootItemFunction>> functions = ImmutableList.builder();
          private ContextKeySet paramSet = LootTable.DEFAULT_PARAM_SET;
          private Optional<Identifier> randomSequence = Optional.empty();
@@ -209,6 +194,10 @@
  
          public LootTable.Builder withPool(LootPool.Builder pool) {
              this.pools.add(pool.build());
++            this.pools.add(pool.build());
+             return this;
+         }
+ 
 @@ -245,6 +_,20 @@
  
          public LootTable build() {

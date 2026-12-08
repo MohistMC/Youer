@@ -1,0 +1,31 @@
+--- a/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplateManager.java
++++ b/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplateManager.java
+@@ -77,8 +_,15 @@
+         this.sources = sources.build();
+     }
+ 
+-    public StructureTemplate getOrEmpty(Identifier id) {
+-        return this.get(id).orElse(StructureTemplate.EMPTY);
++    public StructureTemplate getOrCreate(Identifier id) {
++        Optional<StructureTemplate> cachedTemplate = this.get(id);
++        if (cachedTemplate.isPresent()) {
++            return cachedTemplate.get();
++        }
++
++        StructureTemplate template = new StructureTemplate();
++        this.structureRepository.put(id, Optional.of(template));
++        return template;
+     }
+ 
+     public Optional<StructureTemplate> get(Identifier id) {
+@@ -106,10 +_,6 @@
+     public void onResourceManagerReload(ResourceManager resourceManager) {
+         this.resourceManagerSource.setResourceManager(resourceManager);
+         this.structureRepository.clear();
+-    }
+-
+-    public void store(Identifier id, StructureTemplate template) {
+-        this.structureRepository.put(id, Optional.of(template));
+     }
+ 
+     public boolean save(Identifier id) {

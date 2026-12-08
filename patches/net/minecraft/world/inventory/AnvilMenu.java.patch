@@ -8,8 +8,8 @@
 +import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
  import net.minecraft.server.level.ServerPlayer;
  import net.minecraft.tags.BlockTags;
- import net.minecraft.util.Mth;
-@@ -18,6 +_,7 @@
+ import net.minecraft.util.StringUtil;
+@@ -17,6 +_,7 @@
  import net.minecraft.world.item.enchantment.ItemEnchantments;
  import net.minecraft.world.level.block.AnvilBlock;
  import net.minecraft.world.level.block.state.BlockState;
@@ -17,7 +17,18 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
-@@ -43,6 +_,16 @@
+@@ -28,8 +_,8 @@
+     private static final boolean DEBUG_COST = false;
+     public static final int MAX_NAME_LENGTH = 50;
+     public int repairItemCountCost;
+-    public @Nullable String itemName;
+-    public final DataSlot cost = DataSlot.standalone();
++    private @Nullable String itemName;
++    private final DataSlot cost = DataSlot.standalone();
+     private boolean onlyRenaming = false;
+     private static final int COST_FAIL = 0;
+     private static final int COST_BASE = 1;
+@@ -42,6 +_,16 @@
      private static final int ADDITIONAL_SLOT_X_PLACEMENT = 76;
      private static final int RESULT_SLOT_X_PLACEMENT = 134;
      private static final int SLOT_Y_PLACEMENT = 47;
@@ -34,16 +45,12 @@
  
      public AnvilMenu(int containerId, Inventory inventory) {
          this(containerId, inventory, ContainerLevelAccess.NULL);
-@@ -68,11 +_,25 @@
+@@ -67,11 +_,35 @@
  
      @Override
      protected boolean mayPickup(Player player, boolean hasItem) {
 -        return (player.hasInfiniteMaterials() || player.experienceLevel >= this.cost.get()) && this.cost.get() > 0;
 +        return (player.hasInfiniteMaterials() || player.experienceLevel >= this.cost.get()) && (this.bypassCost || this.cost.get() > AnvilMenu.DEFAULT_DENIED_COST) && hasItem; // CraftBukkit - allow cost 0 like a free item // Purpur - Anvil API
-     }
- 
-     @Override
-     protected void onTake(Player player, ItemStack carried) {
 +        // Purpur start - Anvil API
 +        ItemStack itemstack = this.activeQuickItem != null ? this.activeQuickItem : carried;
 +        if (org.purpurmc.purpur.event.inventory.AnvilTakeResultEvent.getHandlerList().getRegisteredListeners().length > 0) new org.purpurmc.purpur.event.inventory.AnvilTakeResultEvent(player.getBukkitEntity(), getBukkitView(), org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(itemstack)).callEvent();
@@ -58,10 +65,24 @@
 +        ItemStack leftInputSnapshot = this.inputSlots.getItem(0).copy();
 +        ItemStack rightInputSnapshot = this.inputSlots.getItem(1).copy();
 +
+     }
+ 
+     @Override
+     protected void onTake(Player player, ItemStack carried) {
++        // Neo: Fire the AnvilCraftEvent.Pre here, before any changes are made to the anvil or the contained items.
++        // If a user cancels the event, we presume they are handling any of the below logic themselves.
++        var event = net.neoforged.neoforge.common.CommonHooks.fireAnvilCraftPre(this, player, carried, this.inputSlots.getItem(0), this.inputSlots.getItem(1));
++        if (event.isCanceled()) {
++            return;
++        }
++
++        ItemStack leftInputSnapshot = this.inputSlots.getItem(0).copy();
++        ItemStack rightInputSnapshot = this.inputSlots.getItem(1).copy();
++
          if (!player.hasInfiniteMaterials()) {
              player.giveExperienceLevels(-this.cost.get());
          }
-@@ -89,7 +_,7 @@
+@@ -88,7 +_,7 @@
              this.inputSlots.setItem(1, ItemStack.EMPTY);
          }
  
@@ -70,7 +91,7 @@
          if (player instanceof ServerPlayer serverPlayer
              && !StringUtil.isBlank(this.itemName)
              && !this.inputSlots.getItem(0).getHoverName().getString().equals(this.itemName)) {
-@@ -101,6 +_,16 @@
+@@ -100,6 +_,16 @@
              BlockState state = level.getBlockState(pos);
              if (!player.hasInfiniteMaterials() && state.is(BlockTags.ANVIL) && player.getRandom().nextFloat() < 0.12F) {
                  BlockState newBlockState = AnvilBlock.damage(state);
@@ -87,7 +108,7 @@
                  if (newBlockState == null) {
                      level.removeBlock(pos, false);
                      level.levelEvent(1029, pos, 0);
-@@ -112,17 +_,42 @@
+@@ -111,10 +_,28 @@
                  level.levelEvent(1030, pos, 0);
              }
          });
@@ -108,31 +129,16 @@
 +        net.neoforged.neoforge.common.CommonHooks.onAnvilUpdate(this, leftInput, rightInput, resultSlots, itemName, this.player);
 +    }
 +
-+    /**
-+     * Neo: This is the original createResult() method, which is called by the above method ({@link #createResult()}.
-+     * <p>
-+     * If you would normally override {@link #createResult()}, you should override this method instead.
-+     *
-+     * @implNote This replacement exists so we can fire the AnvilUpdateEvent with the vanilla result, despite the multiple returns in the original method.
-+     */
++    /// Neo: This is the original createResult() method, which is called by the above method ([#createResult()].
++    ///
++    /// If you would normally override [#createResult()], you should override this method instead.
++    ///
++    /// @implNote This replacement exists so we can fire the `AnvilUpdateEvent` with the vanilla result, despite the multiple returns in the original method.
 +    protected void createResultInternal() {
-+        // Purpur start - Anvil API
-+        this.bypassCost = false;
-+        this.canDoUnsafeEnchants = false;
-+        if (org.purpurmc.purpur.event.inventory.AnvilUpdateResultEvent.getHandlerList().getRegisteredListeners().length > 0) new org.purpurmc.purpur.event.inventory.AnvilUpdateResultEvent(getBukkitView()).callEvent();
-+        // Purpur end - Anvil API
          ItemStack input = this.inputSlots.getItem(0);
          this.onlyRenaming = false;
          this.cost.set(1);
-         int price = 0;
-         long tax = 0L;
-         int namingCost = 0;
--        if (!input.isEmpty() && EnchantmentHelper.canStoreEnchantments(input)) {
-+        if (!input.isEmpty() && this.canDoUnsafeEnchants || EnchantmentHelper.canStoreEnchantments(input)) { // Purpur - Anvil API
-             ItemStack result = input.copy();
-             ItemStack addition = this.inputSlots.getItem(1);
-             ItemEnchantments.Mutable enchantments = new ItemEnchantments.Mutable(EnchantmentHelper.getEnchantmentsForCrafting(result));
-@@ -133,8 +_,8 @@
+@@ -132,8 +_,8 @@
                  if (result.isDamageableItem() && input.isValidRepairItem(addition)) {
                      int repairAmount = Math.min(result.getDamageValue(), result.getMaxDamage() / 4);
                      if (repairAmount <= 0) {
@@ -143,7 +149,7 @@
                          return;
                      }
  
-@@ -149,8 +_,8 @@
+@@ -148,8 +_,8 @@
                      this.repairItemCountCost = count;
                  } else {
                      if (!usingBook && (!result.is(addition.getItem()) || !result.isDamageableItem())) {
@@ -154,7 +160,7 @@
                          return;
                      }
  
-@@ -180,23 +_,34 @@
+@@ -179,8 +_,10 @@
                          int level = entry.getIntValue();
                          level = current == level ? level + 1 : Math.max(level, current);
                          Enchantment enchantment = enchantmentHolder.value();
@@ -162,40 +168,12 @@
 -                        if (this.player.hasInfiniteMaterials() || input.is(Items.ENCHANTED_BOOK)) {
 +                        // Neo: Respect IItemExtension#supportsEnchantment - we also delegate the logic for Enchanted Books to this method.
 +                        // Though we still allow creative players to combine any item with any enchantment in the anvil here.
-+                        boolean compatible = input.supportsEnchantment(enchantmentHolder) || this.canDoUnsafeEnchants || org.purpurmc.purpur.PurpurConfig.allowInapplicableEnchants || enchantment.canEnchant(input); // whether the enchantment can be applied on specific item type
++                        boolean compatible = input.supportsEnchantment(enchantmentHolder);
 +                        if (this.player.hasInfiniteMaterials()) {
                              compatible = true;
                          }
--
-+                        // Purpur start - Config to allow unsafe enchants
-+                        boolean canEnchant1 = true; // whether two incompatible enchantments can be applied on a single item
-+                        // Purpur end - Config to allow unsafe enchants
-+                        java.util.Set<Holder<Enchantment>> removedEnchantments = new java.util.HashSet<>(); // Purpur - Config to allow unsafe enchants
-                         for (Holder<Enchantment> other : enchantments.keySet()) {
-                             if (!other.equals(enchantmentHolder) && !Enchantment.areCompatible(enchantmentHolder, other)) {
--                                compatible = false;
-+                                canEnchant1 = this.canDoUnsafeEnchants || org.purpurmc.purpur.PurpurConfig.allowIncompatibleEnchants; // Purpur - Anvil API // Purpur - canEnchant -> canEnchant1 - Config to allow unsafe enchants
-+                                // Purpur start - Config to allow unsafe enchants
-+                                if (!canEnchant1 && org.purpurmc.purpur.PurpurConfig.replaceIncompatibleEnchants) {
-+                                    removedEnchantments.add(other);
-+                                    canEnchant1 = true;
-+                                }
-+                                // Purpur end - Config to allow unsafe enchants
-                                 price++;
-                             }
-                         }
  
--                        if (!compatible) {
-+                        if (!compatible || !canEnchant1) { // Purpur - Config to allow unsafe enchants
-                             isAnyEnchantmentNotCompatible = true;
-                         } else {
-                             isAnyEnchantmentCompatible = true;
--                            if (level > enchantment.getMaxLevel()) {
-+                            if (!org.purpurmc.purpur.PurpurConfig.allowHigherEnchantsLevels && level > enchantment.getMaxLevel() && !this.bypassEnchantmentLevelRestriction) { // Paper - bypass anvil level restrictions // Purpur - Config to allow unsafe enchants
-                                 level = enchantment.getMaxLevel();
-                             }
- 
-@@ -214,8 +_,8 @@
+@@ -213,8 +_,8 @@
                      }
  
                      if (isAnyEnchantmentNotCompatible && !isAnyEnchantmentCompatible) {
@@ -206,7 +184,7 @@
                          return;
                      }
                  }
-@@ -225,6 +_,54 @@
+@@ -224,6 +_,54 @@
                  if (!this.itemName.equals(input.getHoverName().getString())) {
                      namingCost = 1;
                      price += namingCost;
@@ -261,7 +239,7 @@
                      result.set(DataComponents.CUSTOM_NAME, Component.literal(this.itemName));
                  }
              } else if (input.has(DataComponents.CUSTOM_NAME)) {
-@@ -240,14 +_,20 @@
+@@ -239,14 +_,20 @@
              }
  
              if (namingCost == price && namingCost > 0) {
@@ -285,7 +263,7 @@
                  result = ItemStack.EMPTY;
              }
  
-@@ -265,16 +_,24 @@
+@@ -264,16 +_,24 @@
                  EnchantmentHelper.setEnchantments(result, enchantments.toImmutable());
              }
  
@@ -314,7 +292,7 @@
      }
  
      public boolean setItemName(String name) {
-@@ -291,6 +_,7 @@
+@@ -290,6 +_,7 @@
              }
  
              this.createResult();
@@ -322,30 +300,14 @@
              return true;
          } else {
              return false;
-@@ -305,4 +_,26 @@
+@@ -303,5 +_,10 @@
+ 
      public int getCost() {
          return this.cost.get();
-     }
++    }
 +
-+    /**
-+     * Neo: Sets the cost. Negative values are clamped to zero.
-+     */
++    /// Neo: Sets the cost. Negative values are clamped to zero.
 +    public void setCost(int value) {
 +        this.cost.set(Math.max(0, value));
-+     }
-+
-+    // CraftBukkit start
-+    @Override
-+    public CraftAnvilView getBukkitView() {
-+        if (bukkitEntity != null) {
-+            return bukkitEntity;
-+        }
-+
-+        org.bukkit.craftbukkit.inventory.CraftInventoryAnvil inventory = new org.bukkit.craftbukkit.inventory.CraftInventoryAnvil(
-+                access.getLocation(), this.inputSlots, this.resultSlots);
-+        bukkitEntity = new CraftAnvilView(this.player.getBukkitEntity(), inventory, this);
-+        bukkitEntity.updateFromLegacy(inventory);
-+        return bukkitEntity;
-+    }
-+    // CraftBukkit end
+     }
  }

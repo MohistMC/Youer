@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/animal/rabbit/Rabbit.java
 +++ b/net/minecraft/world/entity/animal/rabbit/Rabbit.java
-@@ -108,17 +_,110 @@
+@@ -106,17 +_,110 @@
      private boolean wasOnGround;
      private int jumpDelayTicks;
      public int moreCarrotTicks = 0;
@@ -116,7 +116,7 @@
          this.goalSelector.addGoal(1, new ClimbOnTopOfPowderSnowGoal(this, this.level()));
          this.goalSelector.addGoal(1, new Rabbit.RabbitPanicGoal(this, 2.2));
          this.goalSelector.addGoal(2, new BreedGoal(this, 0.8));
-@@ -138,6 +_,14 @@
+@@ -136,6 +_,14 @@
  
      @Override
      protected float getJumpPower() {
@@ -131,7 +131,7 @@
          float baseJumpPower = 0.3F;
          if (this.moveControl.getSpeedModifier() <= 0.6) {
              baseJumpPower = 0.2F;
-@@ -205,6 +_,12 @@
+@@ -203,6 +_,12 @@
  
      @Override
      public void customServerAiStep(ServerLevel level) {
@@ -144,7 +144,37 @@
          if (this.jumpDelayTicks > 0) {
              this.jumpDelayTicks--;
          }
-@@ -418,10 +_,22 @@
+@@ -311,17 +_,17 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return SoundEvents.RABBIT_AMBIENT;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.RABBIT_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.RABBIT_DEATH;
+     }
+ 
+@@ -364,7 +_,7 @@
+         return Rabbit.Variant.byId(this.entityData.get(DATA_TYPE_ID));
+     }
+ 
+-    public void setVariant(Rabbit.Variant variant) {
++    private void setVariant(Rabbit.Variant variant) {
+         if (variant == Rabbit.Variant.EVIL) {
+             this.getAttribute(Attributes.ARMOR).setBaseValue(8.0);
+             this.goalSelector.addGoal(4, new MeleeAttackGoal(this, 1.4, true));
+@@ -416,10 +_,22 @@
          }
  
          this.setVariant(variant);
@@ -167,7 +197,7 @@
          Holder<Biome> biome = level.getBiome(pos);
          int randomVal = level.getRandom().nextInt(100);
          if (biome.is(BiomeTags.SPAWNS_WHITE_RABBITS)) {
-@@ -433,7 +_,8 @@
+@@ -431,7 +_,8 @@
          }
      }
  
@@ -177,7 +207,7 @@
          return level.getBlockState(pos.below()).is(BlockTags.RABBITS_SPAWNABLE_ON) && isBrightEnoughToSpawn(level, pos);
      }
  
-@@ -471,7 +_,7 @@
+@@ -469,7 +_,7 @@
      }
  
      private boolean shouldPlayIdleAnimation() {
@@ -186,7 +216,7 @@
      }
  
      @Override
-@@ -541,7 +_,7 @@
+@@ -539,7 +_,7 @@
          }
      }
  
@@ -195,24 +225,18 @@
          private double nextJumpSpeed;
  
          public RabbitMoveControl(T rabbit) {
-@@ -549,14 +_,14 @@
+@@ -579,8 +_,8 @@
          }
  
          @Override
 -        public void tick() {
-+        public void vanillaTick() { // Purpur - Ridables
-             if (this.mob.onGround() && !this.mob.jumping && !((Rabbit.RabbitJumpControl)this.mob.jumpControl).wantJump()) {
-                 this.mob.setSpeedModifier(0.0);
-             } else if (this.hasWanted() || this.operation == MoveControl.Operation.JUMPING) {
-                 this.mob.setSpeedModifier(this.nextJumpSpeed);
-             }
- 
 -            super.tick();
++        public void vanillaTick() { // Purpur - Ridables
 +            super.vanillaTick(); // Purpur - Ridables
+             this.rabbit.setSpeedModifier(this.speedModifier);
          }
- 
-         @Override
-@@ -600,7 +_,7 @@
+     }
+@@ -598,7 +_,7 @@
          @Override
          public boolean canUse() {
              if (this.nextStartTick <= 0) {
@@ -221,7 +245,7 @@
                      return false;
                  }
  
-@@ -630,9 +_,19 @@
+@@ -628,12 +_,22 @@
                  if (this.canRaid && block instanceof CarrotBlock) {
                      int carrotAge = blockState.getValue(CarrotBlock.AGE);
                      if (carrotAge == 0) {
@@ -240,4 +264,8 @@
 +                        // CraftBukkit end
                          level.setBlock(cropsPos, blockState.setValue(CarrotBlock.AGE, carrotAge - 1), 2);
                          level.gameEvent(GameEvent.BLOCK_CHANGE, cropsPos, GameEvent.Context.of(this.rabbit));
-                         level.levelEvent(2001, cropsPos, Block.getId(blockState));
+-                        LevelEvent.playParticlesAndSoundDestroyBlock(this.rabbit, level, cropsPos, blockState);
++                        level.levelEvent(2001, cropsPos, Block.getId(blockState));
+                     }
+ 
+                     this.rabbit.moreCarrotTicks = 40;

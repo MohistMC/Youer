@@ -1,22 +1,28 @@
 --- a/net/minecraft/server/level/ServerEntity.java
 +++ b/net/minecraft/server/level/ServerEntity.java
-@@ -3,6 +_,7 @@
- import com.google.common.collect.Lists;
+@@ -2,6 +_,7 @@
+ 
  import com.mojang.datafixers.util.Pair;
  import com.mojang.logging.LogUtils;
 +import java.lang.ref.WeakReference;
  import java.util.ArrayList;
  import java.util.Collection;
  import java.util.Collections;
-@@ -10,7 +_,6 @@
+@@ -9,7 +_,12 @@
  import java.util.Set;
  import java.util.function.Consumer;
  import java.util.function.Predicate;
 -import net.minecraft.core.component.DataComponents;
++import java.util.Set;
++import java.util.function.Consumer;
++import java.util.function.Predicate;
++import net.minecraft.network.protocol.Packet;
++import net.minecraft.network.protocol.game.ClientGamePacketListener;
++import net.minecraft.network.protocol.game.ClientboundBundlePacket;
  import net.minecraft.network.protocol.Packet;
  import net.minecraft.network.protocol.game.ClientGamePacketListener;
  import net.minecraft.network.protocol.game.ClientboundBundlePacket;
-@@ -72,12 +_,19 @@
+@@ -71,12 +_,19 @@
      private Vec3 lastSentMovement;
      private int tickCount;
      private int teleportDelay;
@@ -38,7 +44,7 @@
          this.level = level;
          this.synchronizer = synchronizer;
          this.entity = entity;
-@@ -93,7 +_,19 @@
+@@ -92,7 +_,19 @@
          this.trackedDataValues = entity.getEntityData().getNonDefaultValues();
      }
  
@@ -58,7 +64,7 @@
          this.entity.updateDataBeforeSync();
          List<Entity> passengers = this.entity.getPassengers();
          if (!passengers.equals(this.lastPassengers)) {
-@@ -101,19 +_,16 @@
+@@ -100,21 +_,19 @@
              this.lastPassengers = passengers;
          }
  
@@ -86,8 +92,11 @@
 +                    this.addFrameMapViewer(player, this.viewedMapId, data);
                  }
              }
++
  
-@@ -203,10 +_,30 @@
+             this.sendDirtyEntityData();
+         }
+@@ -206,10 +_,30 @@
              }
  
              this.entity.needsSync = false;
@@ -118,22 +127,15 @@
              this.entity.syncVelocity = false;
              this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundSetEntityMotionPacket(this.entity));
          }
-@@ -289,8 +_,14 @@
-     }
- 
+@@ -294,6 +_,7 @@
      public void removePairing(ServerPlayer player) {
-+        // Paper start - Rework map holder tracking
-+        if (this.mapFrameViewers.remove(player)) {
-+            this.removeFrameMapViewer(player, this.viewedMapData == null ? null : this.viewedMapData.get());
-+        }
-+        // Paper end - Rework map holder tracking
          this.entity.stopSeenByPlayer(player);
          player.connection.send(new ClientboundRemoveEntitiesPacket(this.entity.getId()));
 +        net.neoforged.neoforge.event.EventHooks.onStopEntityTracking(this.entity, player);
      }
  
      public void addPairing(ServerPlayer player) {
-@@ -298,22 +_,78 @@
+@@ -301,22 +_,82 @@
          this.sendPairingData(player, packets::add);
          player.connection.send(new ClientboundBundlePacket(packets));
          this.entity.startSeenByPlayer(player);
@@ -213,21 +215,24 @@
 +                ((ServerPlayer) this.entity).getBukkitEntity().injectScaledMaxHealth(attributes, false);
 +            }
 +            // CraftBukkit end
++            if (!attributes.isEmpty()) {
++                broadcast.accept(new ClientboundUpdateAttributesPacket(this.entity.getId(), attributes));
++            }
++            Collection<AttributeInstance> attributes = livingEntity.getAttributes().getSyncableAttributes();
              if (!attributes.isEmpty()) {
                  broadcast.accept(new ClientboundUpdateAttributesPacket(this.entity.getId(), attributes));
              }
-@@ -330,8 +_,9 @@
+@@ -333,7 +_,8 @@
              }
  
              if (!slots.isEmpty()) {
 -                broadcast.accept(new ClientboundSetEquipmentPacket(this.entity.getId(), slots));
 +                broadcast.accept(new ClientboundSetEquipmentPacket(this.entity.getId(), slots, true)); // Paper - data sanitization
-             }
 +            ((LivingEntity) this.entity).detectEquipmentUpdates(); // CraftBukkit - SPIGOT-3789: sync again immediately after sending
+             }
          }
  
-         if (!this.entity.getPassengers().isEmpty()) {
-@@ -345,6 +_,8 @@
+@@ -348,6 +_,8 @@
          if (this.entity instanceof Leashable leashable && leashable.isLeashed()) {
              broadcast.accept(new ClientboundSetEntityLinkPacket(this.entity, leashable.getLeashHolder()));
          }
@@ -236,7 +241,11 @@
      }
  
      public Vec3 getPositionBase() {
-@@ -378,6 +_,11 @@
+@@ -377,12 +_,17 @@
+             this.trackedDataValues = entityData.getNonDefaultValues();
+             this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundSetEntityDataPacket(this.entity.getId(), packedValues));
+         }
+-
          if (this.entity instanceof LivingEntity livingEntity) {
              Set<AttributeInstance> attributes = livingEntity.getAttributes().getAttributesToSync();
              if (!attributes.isEmpty()) {
@@ -247,4 +256,7 @@
 +                // CraftBukkit end
                  this.synchronizer.sendToTrackingPlayersAndSelf(new ClientboundUpdateAttributesPacket(this.entity.getId(), attributes));
              }
++
  
+             attributes.clear();
+         }

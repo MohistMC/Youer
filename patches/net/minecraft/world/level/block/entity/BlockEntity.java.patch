@@ -1,14 +1,6 @@
 --- a/net/minecraft/world/level/block/entity/BlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/BlockEntity.java
-@@ -35,26 +_,43 @@
- import net.minecraft.world.level.storage.TagValueOutput;
- import net.minecraft.world.level.storage.ValueInput;
- import net.minecraft.world.level.storage.ValueOutput;
-+import org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer;
-+import org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry;
-+import org.bukkit.inventory.InventoryHolder;
- import org.jspecify.annotations.Nullable;
- import org.slf4j.Logger;
+@@ -41,15 +_,22 @@
  
  import net.neoforged.neoforge.common.extensions.IBlockEntityExtension;
  
@@ -24,87 +16,58 @@
      protected boolean remove;
      private BlockState blockState;
      private DataComponentMap components = DataComponentMap.EMPTY;
-+    public boolean real = true; // Paper - mark block entities that aren't actually in the level
-+
++    /// Neo: injected ability to store arbitrary NBT onto block entities in ways that allow inter-mod compat without compile-time dependencies
 +    @Nullable
 +    private CompoundTag customPersistentData;
 +    @Nullable
 +    private Set<net.neoforged.neoforge.attachment.AttachmentType<?>> attachmentTypesToSync;
-+    static boolean ignoreBlockEntityUpdates; // Paper - Perf: Optimize Hoppers
-+    // CraftBukkit start - data containers
-+    private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
-+    public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer;
-+    // CraftBukkit end
  
      public BlockEntity(BlockEntityType<?> type, BlockPos worldPosition, BlockState blockState) {
          this.type = type;
-         this.worldPosition = worldPosition.immutable();
-         this.validateBlockState(blockState);
-         this.blockState = blockState;
-+        this.persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(DATA_TYPE_REGISTRY); // Paper - always init
-     }
- 
-     private void validateBlockState(BlockState blockState) {
-@@ -67,10 +_,11 @@
+@@ -68,7 +_,8 @@
          return this.type.isValid(blockState);
      }
  
 -    public static BlockPos getPosFromTag(ChunkPos base, CompoundTag entityTag) {
 +    public static BlockPos getPosFromTag(@Nullable ChunkPos base, CompoundTag entityTag) { // Paper - allow reading non-validated pos from tag - nullable
++        if (base != null) { // Paper - allow reading non-validated pos from tag - used to parse block entities on items
          int x = entityTag.getIntOr("x", 0);
          int y = entityTag.getIntOr("y", 0);
          int z = entityTag.getIntOr("z", 0);
-+        if (base != null) { // Paper - allow reading non-validated pos from tag - used to parse block entities on items
-         int sectionX = SectionPos.blockToSectionCoord(x);
-         int sectionZ = SectionPos.blockToSectionCoord(z);
-         if (sectionX != base.x() || sectionZ != base.z()) {
-@@ -78,6 +_,7 @@
-             x = base.getBlockX(SectionPos.sectionRelative(x));
-             z = base.getBlockZ(SectionPos.sectionRelative(z));
-         }
-+        } // Paper - allow reading non-validated pos from tag - used to parse block entities on items
- 
-         return new BlockPos(x, y, z);
-     }
-@@ -95,6 +_,15 @@
+@@ -96,6 +_,8 @@
      }
  
      protected void loadAdditional(ValueInput input) {
-+        // Paper start - read persistent data container
-+        this.persistentDataContainer.clear(); // Paper - clear instead of init
-+
-+        input.read("PublicBukkitValues", CompoundTag.CODEC)
-+                .ifPresent(this.persistentDataContainer::putAll);
-+        // Paper end - read persistent data container
 +        input.read("NeoForgeData", CompoundTag.CODEC).ifPresent(neoData -> this.customPersistentData = neoData);
-+        input.child(ATTACHMENTS_NBT_KEY).ifPresent(attachments -> this.deserializeAttachments(attachments));
-+        this.persistentLore = input.read("Purpur.persistentLore", net.minecraft.world.item.component.ItemLore.CODEC).orElse(null); // Purpur - Persistent BlockEntity Lore and DisplayName
++        input.child(ATTACHMENTS_NBT_KEY).ifPresent(this::deserializeAttachments);
      }
  
      public final void loadWithComponents(ValueInput input) {
-@@ -107,6 +_,21 @@
+@@ -108,6 +_,14 @@
      }
  
      protected void saveAdditional(ValueOutput output) {
-+        // CraftBukkit start - store container
-+        if (!this.persistentDataContainer.isEmpty()) {
-+            output.store("PublicBukkitValues", CompoundTag.CODEC, this.persistentDataContainer.toTagCompound());
++        if (this.customPersistentData != null) {
++            output.store("NeoForgeData", CompoundTag.CODEC, this.customPersistentData.copy());
 +        }
-+        // CraftBukkit end
-+        if (this.customPersistentData != null) output.store("NeoForgeData", CompoundTag.CODEC, this.customPersistentData.copy());
-+        HolderLookup.Provider registries = this.level != null ? this.level.registryAccess() : net.minecraft.core.RegistryAccess.EMPTY;
-+        var attachments = output.child(ATTACHMENTS_NBT_KEY);
-+        serializeAttachments(attachments);
-+        if (attachments.isEmpty()) output.discard(ATTACHMENTS_NBT_KEY);
-+        // Purpur start - Persistent BlockEntity Lore and DisplayName
-+        if (this.persistentLore != null) {
-+            output.store("Purpur.persistentLore", net.minecraft.world.item.component.ItemLore.CODEC, this.persistentLore);
++        ValueOutput attachments = output.child(ATTACHMENTS_NBT_KEY);
++        this.serializeAttachments(attachments);
++        if (attachments.isEmpty()) {
++            output.discard(ATTACHMENTS_NBT_KEY);
 +        }
-+        // Purpur end - Persistent BlockEntity Lore and DisplayName
      }
  
-     public final CompoundTag saveWithFullMetadata(HolderLookup.Provider registries) {
-@@ -192,7 +_,8 @@
+     public final CompoundTag saveWithFullMetadata(HolderGetter.Provider registries) {
+@@ -153,7 +_,7 @@
+         this.saveAdditional(output);
+     }
+ 
+-    public void saveId(ValueOutput output) {
++    private void saveId(ValueOutput output) {
+         addEntityType(output, this.getType());
+     }
+ 
+@@ -193,7 +_,8 @@
      }
  
      public void setChanged() {
@@ -114,7 +77,7 @@
              setChanged(this.level, this.worldPosition, this.blockState);
          }
      }
-@@ -226,10 +_,15 @@
+@@ -227,10 +_,15 @@
  
      public void setRemoved() {
          this.remove = true;
@@ -130,126 +93,54 @@
      }
  
      public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-@@ -262,6 +_,48 @@
-     }
+@@ -334,6 +_,50 @@
  
      @Override
+     public void registerDebugValues(ServerLevel level, DebugValueSource.Registration registration) {
++    }
++
++    /// Neo: {@return the persistent data NBT tag}
++    @Override
 +    public CompoundTag getPersistentData() {
-+        if (this.customPersistentData == null)
++        if (this.customPersistentData == null) {
 +            this.customPersistentData = new CompoundTag();
++        }
 +        return this.customPersistentData;
 +    }
 +
 +    @Override
 +    @Nullable
 +    public final <T> T setData(net.neoforged.neoforge.attachment.AttachmentType<T> type, T data) {
-+        setChanged();
++        this.setChanged();
 +        return super.setData(type, data);
 +    }
 +
 +    @Override
 +    @Nullable
 +    public final <T> T removeData(net.neoforged.neoforge.attachment.AttachmentType<T> type) {
-+        setChanged();
++        this.setChanged();
 +        return super.removeData(type);
 +    }
 +
 +    @Override
 +    public final void syncData(net.neoforged.neoforge.attachment.AttachmentType<?> type) {
-+        if (!(level instanceof ServerLevel serverLevel)) {
++        if (!(this.level instanceof ServerLevel serverLevel)) {
 +            return;
 +        }
-+        if (attachmentTypesToSync == null) {
-+            attachmentTypesToSync = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
++        if (this.attachmentTypesToSync == null) {
++            this.attachmentTypesToSync = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
 +        }
-+        attachmentTypesToSync.add(type);
++        this.attachmentTypesToSync.add(type);
 +        // Schedule the BE for syncing
-+        serverLevel.getChunkSource().blockChanged(worldPosition);
++        serverLevel.getChunkSource().blockChanged(this.worldPosition);
 +    }
 +
 +    @Nullable
 +    @org.jetbrains.annotations.ApiStatus.Internal
 +    public final Set<net.neoforged.neoforge.attachment.AttachmentType<?>> getAndClearAttachmentTypesToSync() {
-+        var ret = attachmentTypesToSync;
-+        attachmentTypesToSync = null;
++        var ret = this.attachmentTypesToSync;
++        this.attachmentTypesToSync = null;
 +        return ret;
-+    }
-+
-+    @Override
-     public Holder<BlockEntityType<?>> typeHolder() {
-         return this.type.builtInRegistryHolder();
-     }
-@@ -301,6 +_,35 @@
-         this.components = newPatch.split().added();
      }
  
-+    public final Set<DataComponentType<?>> applyComponentsSet(DataComponentMap prototype, DataComponentPatch patch) {
-+        // CraftBukkit end
-+        final Set<DataComponentType<?>> implicitComponents = new HashSet();
-+
-+        implicitComponents.add(DataComponents.BLOCK_ENTITY_DATA);
-+        implicitComponents.add(DataComponents.BLOCK_STATE);
-+        final DataComponentMap datacomponentmap1 = PatchedDataComponentMap.fromPatch(prototype, patch);
-+
-+        this.applyImplicitComponents(new DataComponentGetter() {
-+            @Override
-+            public <T> @Nullable T get(DataComponentType<? extends T> type) {
-+                implicitComponents.add(type);
-+                return (T) datacomponentmap1.get(type);
-+            }
-+
-+            @Override
-+            public <T> T getOrDefault(DataComponentType<? extends T> type, T defaultValue) {
-+                implicitComponents.add(type);
-+                return (T) datacomponentmap1.getOrDefault(type, defaultValue);
-+            }
-+        });
-+        DataComponentPatch datacomponentpatch1 = patch.forget(implicitComponents::contains);
-+        this.components = datacomponentpatch1.split().added();
-+        // CraftBukkit start
-+        implicitComponents.remove(DataComponents.BLOCK_ENTITY_DATA); // Remove as never actually added by applyImplicitComponents
-+        return implicitComponents;
-+        // CraftBukkit end
-+    }
-+
-     protected void collectImplicitComponents(DataComponentMap.Builder components) {
-     }
- 
-@@ -341,4 +_,37 @@
-             return this.blockEntity.getNameForReporting() + "@" + this.blockEntity.getBlockPos();
-         }
-     }
-+
-+    // CraftBukkit start - add method
-+    public org.bukkit.inventory.@Nullable InventoryHolder getOwner() {
-+        return getOwner(true);
-+    }
-+
-+    public org.bukkit.inventory.@Nullable InventoryHolder getOwner(boolean useSnapshot) {
-+        if (this.level == null || !this.real) return null; // Paper - fake block entities have no owner
-+        org.bukkit.block.Block block = org.bukkit.craftbukkit.block.CraftBlock.at(this.level, this.worldPosition);
-+        org.bukkit.block.BlockState state = block.getState(useSnapshot); // Paper
-+        return state instanceof final org.bukkit.inventory.InventoryHolder inventoryHolder ? inventoryHolder : null;
-+    }
-+    // CraftBukkit end
-+
-+    // Paper start - Sanitize sent data
-+    public CompoundTag sanitizeSentNbt(CompoundTag tag) {
-+        tag.remove("PublicBukkitValues");
-+
-+        return tag;
-+    }
-+    // Paper end - Sanitize sent data
-+
-+    // Purpur start - Persistent BlockEntity Lore and DisplayName
-+    private net.minecraft.world.item.component.@Nullable ItemLore persistentLore = null;
-+
-+    public void setPersistentLore(net.minecraft.world.item.component.ItemLore lore) {
-+        this.persistentLore = lore;
-+    }
-+
-+    public @org.jetbrains.annotations.Nullable net.minecraft.world.item.component.ItemLore getPersistentLore() {
-+        return this.persistentLore;
-+    }
-+    // Purpur end - Persistent BlockEntity Lore and DisplayName
- }
+     private record BlockEntityPathElement(BlockEntity blockEntity) implements ProblemReporter.PathElement {

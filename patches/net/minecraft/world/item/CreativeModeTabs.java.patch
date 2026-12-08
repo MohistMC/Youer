@@ -1,0 +1,139 @@
+--- a/net/minecraft/world/item/CreativeModeTabs.java
++++ b/net/minecraft/world/item/CreativeModeTabs.java
+@@ -13,12 +_,14 @@
+ import net.minecraft.core.Holder;
+ import net.minecraft.core.HolderLookup;
+ import net.minecraft.core.Registry;
+-import net.minecraft.core.WritableRegistry;
+ import net.minecraft.core.component.DataComponents;
+ import net.minecraft.core.registries.BuiltInRegistries;
+ import net.minecraft.core.registries.Registries;
++import net.minecraft.nbt.NbtOps;
++import net.minecraft.nbt.Tag;
+ import net.minecraft.network.chat.Component;
+ import net.minecraft.resources.Identifier;
++import net.minecraft.resources.RegistryOps;
+ import net.minecraft.resources.ResourceKey;
+ import net.minecraft.tags.InstrumentTags;
+ import net.minecraft.tags.PaintingVariantTags;
+@@ -68,7 +_,7 @@
+         return ResourceKey.create(Registries.CREATIVE_MODE_TAB, Identifier.withDefaultNamespace(id));
+     }
+ 
+-    public static void bootstrap(WritableRegistry<CreativeModeTab> registry) {
++    public static CreativeModeTab bootstrap(Registry<CreativeModeTab> registry) {
+         Registry.register(
+             registry,
+             BUILDING_BLOCKS,
+@@ -387,31 +_,6 @@
+                     buildingBlocks.accept(Items.SULFUR_BRICK_STAIRS);
+                     buildingBlocks.accept(Items.SULFUR_BRICK_SLAB);
+                     buildingBlocks.accept(Items.SULFUR_BRICK_WALL);
+-                    buildingBlocks.accept(Items.PACKED_ICE);
+-                    buildingBlocks.accept(Items.PACKED_ICE_BRICKS);
+-                    buildingBlocks.accept(Items.PACKED_ICE_BRICK_STAIRS);
+-                    buildingBlocks.accept(Items.PACKED_ICE_BRICK_SLAB);
+-                    buildingBlocks.accept(Items.PACKED_ICE_BRICK_WALL);
+-                    buildingBlocks.accept(Items.CHISELED_PACKED_ICE);
+-                    buildingBlocks.accept(Items.SNOW);
+-                    buildingBlocks.accept(Items.SNOW_BLOCK);
+-                    buildingBlocks.accept(Items.SNOW_BRICKS);
+-                    buildingBlocks.accept(Items.SNOW_BRICK_STAIRS);
+-                    buildingBlocks.accept(Items.SNOW_BRICK_SLAB);
+-                    buildingBlocks.accept(Items.SNOW_BRICK_WALL);
+-                    buildingBlocks.accept(Items.CALCITE);
+-                    buildingBlocks.accept(Items.CALCITE_PILLAR);
+-                    buildingBlocks.accept(Items.CALCITE_STAIRS);
+-                    buildingBlocks.accept(Items.CALCITE_SLAB);
+-                    buildingBlocks.accept(Items.CALCITE_WALL);
+-                    buildingBlocks.accept(Items.POLISHED_CALCITE);
+-                    buildingBlocks.accept(Items.POLISHED_CALCITE_STAIRS);
+-                    buildingBlocks.accept(Items.POLISHED_CALCITE_SLAB);
+-                    buildingBlocks.accept(Items.POLISHED_CALCITE_WALL);
+-                    buildingBlocks.accept(Items.POLISHED_CALCITE_BRICKS);
+-                    buildingBlocks.accept(Items.POLISHED_CALCITE_BRICK_STAIRS);
+-                    buildingBlocks.accept(Items.POLISHED_CALCITE_BRICK_SLAB);
+-                    buildingBlocks.accept(Items.POLISHED_CALCITE_BRICK_WALL);
+                     buildingBlocks.accept(Items.SEA_LANTERN);
+                     buildingBlocks.accept(Items.PRISMARINE);
+                     buildingBlocks.accept(Items.PRISMARINE_STAIRS);
+@@ -569,9 +_,6 @@
+                     naturalBlocks.accept(Items.ICE);
+                     naturalBlocks.accept(Items.PACKED_ICE);
+                     naturalBlocks.accept(Items.BLUE_ICE);
+-                    naturalBlocks.accept(Items.BRITTLE_ICE);
+-                    naturalBlocks.accept(Items.ICICLE);
+-                    naturalBlocks.accept(Items.ICE_CRYSTAL);
+                     naturalBlocks.accept(Items.SNOW_BLOCK);
+                     naturalBlocks.accept(Items.SNOW);
+                     naturalBlocks.accept(Items.MOSS_BLOCK);
+@@ -884,6 +_,7 @@
+                             .ifPresent(
+                                 paintings -> generatePresetPaintings(
+                                     functionalBlocks,
++                                    parameters.holders(),
+                                     (HolderLookup.RegistryLookup<PaintingVariant>)paintings,
+                                     variant -> variant.is(PaintingVariantTags.PLACEABLE),
+                                     CreativeModeTab.TabVisibility.PARENT_AND_SEARCH_TABS
+@@ -1214,7 +_,6 @@
+                         toolsAndUtilities.accept(Items.MUSIC_DISC_TEARS);
+                         toolsAndUtilities.accept(Items.MUSIC_DISC_LAVA_CHICKEN);
+                         toolsAndUtilities.accept(Items.MUSIC_DISC_BOUNCE);
+-                        toolsAndUtilities.accept(Items.MUSIC_DISC_FLURRY);
+                     }
+                 )
+                 .build()
+@@ -1296,7 +_,6 @@
+                         combat.accept(Items.TNT);
+                         combat.accept(Items.END_CRYSTAL);
+                         combat.accept(Items.SNOWBALL);
+-                        combat.accept(Items.ICE_BALL);
+                         combat.accept(Items.EGG);
+                         combat.accept(Items.BROWN_EGG);
+                         combat.accept(Items.BLUE_EGG);
+@@ -1430,7 +_,6 @@
+                     ingredients.accept(Items.STRING);
+                     ingredients.accept(Items.FEATHER);
+                     ingredients.accept(Items.SNOWBALL);
+-                    ingredients.accept(Items.ICE_BALL);
+                     ingredients.accept(Items.EGG);
+                     ingredients.accept(Items.BROWN_EGG);
+                     ingredients.accept(Items.BLUE_EGG);
+@@ -1603,7 +_,6 @@
+                     spawnEggs.accept(Items.BOGGED_SPAWN_EGG);
+                     spawnEggs.accept(Items.CAMEL_HUSK_SPAWN_EGG);
+                     spawnEggs.accept(Items.DROWNED_SPAWN_EGG);
+-                    spawnEggs.accept(Items.FROSTBITE_SPAWN_EGG);
+                     spawnEggs.accept(Items.HUSK_SPAWN_EGG);
+                     spawnEggs.accept(Items.PARCHED_SPAWN_EGG);
+                     spawnEggs.accept(Items.SKELETON_SPAWN_EGG);
+@@ -1681,6 +_,7 @@
+                                 .ifPresent(
+                                     paintings -> generatePresetPaintings(
+                                         opBlocks,
++                                        parameters.holders(),
+                                         (HolderLookup.RegistryLookup<PaintingVariant>)paintings,
+                                         variant -> !variant.is(PaintingVariantTags.PLACEABLE),
+                                         CreativeModeTab.TabVisibility.PARENT_AND_SEARCH_TABS
+@@ -1691,7 +_,7 @@
+                 )
+                 .build()
+         );
+-        Registry.register(
++        return Registry.register(
+             registry,
+             INVENTORY,
+             CreativeModeTab.builder(CreativeModeTab.Row.BOTTOM, 6)
+@@ -1801,10 +_,12 @@
+ 
+     private static void generatePresetPaintings(
+         CreativeModeTab.Output output,
++        HolderLookup.Provider context,
+         HolderLookup.RegistryLookup<PaintingVariant> paintings,
+         Predicate<Holder<PaintingVariant>> filter,
+         CreativeModeTab.TabVisibility tabVisibility
+     ) {
++        RegistryOps<Tag> ops = context.createSerializationContext(NbtOps.INSTANCE);
+         paintings.listElements().filter(filter).sorted(PAINTING_COMPARATOR).forEach(painting -> {
+             ItemStack stack = new ItemStack(Items.PAINTING);
+             stack.set(DataComponents.PAINTING_VARIANT, painting);

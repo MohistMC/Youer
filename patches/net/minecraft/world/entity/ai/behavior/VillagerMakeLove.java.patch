@@ -1,7 +1,7 @@
 --- a/net/minecraft/world/entity/ai/behavior/VillagerMakeLove.java
 +++ b/net/minecraft/world/entity/ai/behavior/VillagerMakeLove.java
 @@ -15,6 +_,8 @@
- import net.minecraft.world.entity.ai.village.poi.PoiTypes;
+ import net.minecraft.world.entity.ai.village.poi.PoiTypeIds;
  import net.minecraft.world.entity.npc.villager.Villager;
  import net.minecraft.world.level.pathfinder.Path;
 +import org.bukkit.craftbukkit.event.CraftEventFactory;
@@ -9,43 +9,14 @@
  
  public class VillagerMakeLove extends Behavior<Villager> {
      private long birthTimestamp;
-@@ -98,18 +_,33 @@
-         return path != null && path.canReach();
-     }
- 
--    private Optional<Villager> breed(ServerLevel level, Villager source, Villager target) {
-+    private Optional<Villager> breed(final ServerLevel level, final Villager source, final Villager target) {
-+        // Purpur start - Breedable mobs can have multiple babies
-+        return this.breed(level, source, target, 0);
-+    }
-+
-+    private Optional<Villager> breed(final ServerLevel level, final Villager source, final Villager target, int currentBabyCount) {
-+        if ((currentBabyCount >= source.getBreedingMinOffspring()) && (!source.willHaveAnotherBaby() || currentBabyCount >= source.getBreedingMaxOffspring())) return Optional.empty();
-+        // Purpur end - Breedable mobs can have multiple babies
-         Villager child = source.getBreedOffspring(level, target);
-         if (child == null) {
-             return Optional.empty();
-         }
--
--        source.setAge(6000);
--        target.setAge(6000);
--        child.setAge(-24000);
--        child.snapTo(source.getX(), source.getY(), source.getZ(), 0.0F, 0.0F);
-+            child.setAge(-24000);
-+            child.snapTo(source.getX(), source.getY(), source.getZ(), 0.0F, 0.0F);
-+            // CraftBukkit start - call EntityBreedEvent
-+            if (CraftEventFactory.callEntityBreedEvent(child, source, target, null, null, 0).isCancelled()) {
-+                return Optional.empty();
-+            }
-+            // Move age setting down
-+            source.setAge(level.purpurConfig.villagerBreedingTicks);
-+            target.setAge(level.purpurConfig.villagerBreedingTicks);
-+            child.spawnReason(CreatureSpawnEvent.SpawnReason.BREEDING);
+@@ -109,6 +_,10 @@
+         child.setAge(-24000);
+         child.snapTo(source.getX(), source.getY(), source.getZ(), 0.0F, 0.0F);
          level.addFreshEntityWithPassengers(child);
 +        // Neo: If villager is blocked from spawning (e.g., FinalizeSpawnEvent), then breed should be unsuccessful
-+        if (!child.isAddedToLevel()) return Optional.empty();
++        if (!child.isAddedToLevel()) {
++            return Optional.empty();
++        }
          level.broadcastEntityEvent(child, (byte)12);
-+        this.breed(level, source, target, currentBabyCount + 1); // Purpur - Breedable mobs can have multiple babies
          return Optional.of(child);
      }
- 

@@ -8,7 +8,7 @@
  
  public class CauldronInteractions {
      private static final ExtraCodecs.LateBoundIdMapper<String, CauldronInteraction.Dispatcher> ID_MAPPER = new ExtraCodecs.LateBoundIdMapper<>();
-@@ -38,23 +_,36 @@
+@@ -38,12 +_,20 @@
      public static final CauldronInteraction.Dispatcher LAVA = newDispatcher("lava");
      public static final CauldronInteraction.Dispatcher POWDER_SNOW = newDispatcher("powder_snow");
  
@@ -28,25 +28,7 @@
 +
      public static void bootStrap() {
          addDefaultInteractions(EMPTY);
--        EMPTY.put(Items.POTION, (var0, level, pos, player, hand, itemInHand) -> {
-+        EMPTY.put(Items.POTION, (var0, level, pos, player, hand, itemInHand, hitDirection) -> { // Paper - add hitDirection
-             PotionContents potion = itemInHand.get(DataComponents.POTION_CONTENTS);
-             if (potion != null && potion.is(Potions.WATER)) {
-                 if (!level.isClientSide()) {
-+                    // CraftBukkit start
-+                    if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleCauldronLevelChangeEvent(level, pos, Blocks.WATER_CAULDRON.defaultBlockState(), player, org.bukkit.event.block.CauldronLevelChangeEvent.ChangeReason.BOTTLE_EMPTY)) { // Paper - Call CauldronLevelChangeEvent
-+                        return InteractionResult.SUCCESS;
-+                    }
-+                    // CraftBukkit end
-                     Item usedItem = itemInHand.getItem();
-                     player.setItemInHand(hand, ItemUtils.createFilledResult(itemInHand, player, new ItemStack(Items.GLASS_BOTTLE)));
-                     player.awardStat(Stats.USE_CAULDRON);
-                     player.awardStat(Stats.ITEM_USED.get(usedItem));
--                    level.setBlockAndUpdate(pos, Blocks.WATER_CAULDRON.defaultBlockState());
-+                    // level.setBlockAndUpdate(pos, Blocks.WATER_CAULDRON.defaultBlockState());// CraftBukkit
-                     level.playSound(null, pos, SoundEvents.BOTTLE_EMPTY, SoundSource.BLOCKS, 1.0F, 1.0F);
-                     level.gameEvent(null, GameEvent.FLUID_PLACE, pos);
-                 }
+         EMPTY.put(Items.POTION, (var0, level, pos, player, hand, itemInHand) -> {
 @@ -67,7 +_,7 @@
          addDefaultInteractions(WATER);
          WATER.put(
@@ -77,8 +59,9 @@
                  player.awardStat(Stats.USE_CAULDRON);
                  player.awardStat(Stats.ITEM_USED.get(usedItem));
 -                LayeredCauldronBlock.lowerFillLevel(state, level, pos);
+-                level.playSound(null, pos, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS);
 +                // LayeredCauldronBlock.lowerFillLevel(state, level, pos); // CraftBukkit
-                 level.playSound(null, pos, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS, 1.0F, 1.0F);
++                level.playSound(null, pos, SoundEvents.BOTTLE_FILL, SoundSource.BLOCKS, 1.0F, 1.0F);
                  level.gameEvent(null, GameEvent.FLUID_PICKUP, pos);
              }
  
@@ -89,21 +72,18 @@
              if (state.getValue(LayeredCauldronBlock.LEVEL) == 3) {
                  return InteractionResult.TRY_WITH_EMPTY_HAND;
              }
-@@ -100,10 +_,15 @@
-             PotionContents potion = itemInHand.get(DataComponents.POTION_CONTENTS);
-             if (potion != null && potion.is(Potions.WATER)) {
-                 if (!level.isClientSide()) {
+@@ -103,7 +_,12 @@
+                     player.setItemInHand(hand, ItemUtils.createFilledResult(itemInHand, player, new ItemStack(Items.GLASS_BOTTLE)));
+                     player.awardStat(Stats.USE_CAULDRON);
+                     player.awardStat(Stats.ITEM_USED.get(itemInHand.getItem()));
+-                    level.setBlockAndUpdate(pos, state.cycle(LayeredCauldronBlock.LEVEL));
 +                    // CraftBukkit start
 +                    if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleCauldronLevelChangeEvent(level, pos, state.cycle(LayeredCauldronBlock.LEVEL), player, org.bukkit.event.block.CauldronLevelChangeEvent.ChangeReason.BOTTLE_EMPTY)) { // Paper - Call CauldronLevelChangeEvent
 +                        return InteractionResult.SUCCESS;
 +                    }
 +                    // CraftBukkit end
-                     player.setItemInHand(hand, ItemUtils.createFilledResult(itemInHand, player, new ItemStack(Items.GLASS_BOTTLE)));
-                     player.awardStat(Stats.USE_CAULDRON);
-                     player.awardStat(Stats.ITEM_USED.get(itemInHand.getItem()));
--                    level.setBlockAndUpdate(pos, state.cycle(LayeredCauldronBlock.LEVEL));
 +                    // level.setBlockAndUpdate(pos, state.cycle(LayeredCauldronBlock.LEVEL));// CraftBukkit
-                     level.playSound(null, pos, SoundEvents.BOTTLE_EMPTY, SoundSource.BLOCKS, 1.0F, 1.0F);
+                     level.playSound(null, pos, SoundEvents.BOTTLE_EMPTY, SoundSource.BLOCKS);
                      level.gameEvent(null, GameEvent.FLUID_PLACE, pos);
                  }
 @@ -118,14 +_,14 @@
@@ -133,10 +113,11 @@
              )
          );
          addDefaultInteractions(POWDER_SNOW);
-@@ -156,17 +_,48 @@
-         ItemStack newItem,
-         Predicate<BlockState> canFill,
-         SoundEvent soundEvent
+@@ -166,7 +_,38 @@
+             player.setItemInHand(hand, ItemUtils.createFilledResult(itemInHand, player, newItem));
+             player.awardStat(Stats.USE_CAULDRON);
+             player.awardStat(Stats.ITEM_USED.get(itemUsed));
+-            level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
 +        ) {
 +        // Paper start - add hitDirection
 +        return fillBucket(state, level, pos, player, hand, itemInHand, newItem, canFill, soundEvent, null);
@@ -153,13 +134,7 @@
 +            final Predicate<BlockState> canFill,
 +            final SoundEvent soundEvent,
 +            final net.minecraft.core.@org.jspecify.annotations.Nullable Direction hitDirection
-     ) {
 +        // Paper end - add hitDirection
-         if (!canFill.test(state)) {
-             return InteractionResult.TRY_WITH_EMPTY_HAND;
-         }
- 
-         if (!level.isClientSide()) {
 +            // Paper start - fire PlayerBucketFillEvent
 +            if (hitDirection != null) {
 +                org.bukkit.event.player.PlayerBucketEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerBucketFillEvent(level, player, pos, pos, hitDirection, itemInHand, newItem.getItem(), hand);
@@ -174,16 +149,11 @@
 +                return InteractionResult.SUCCESS;
 +            }
 +            // CraftBukkit end
-             Item itemUsed = itemInHand.getItem();
-             player.setItemInHand(hand, ItemUtils.createFilledResult(itemInHand, player, newItem));
-             player.awardStat(Stats.USE_CAULDRON);
-             player.awardStat(Stats.ITEM_USED.get(itemUsed));
--            level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState());
 +            // level.setBlockAndUpdate(pos, Blocks.CAULDRON.defaultBlockState()); // CraftBukkit
-             level.playSound(null, pos, soundEvent, SoundSource.BLOCKS, 1.0F, 1.0F);
+             level.playSound(null, pos, soundEvent, SoundSource.BLOCKS);
              level.gameEvent(null, GameEvent.FLUID_PICKUP, pos);
          }
-@@ -177,12 +_,42 @@
+@@ -177,13 +_,43 @@
      public static InteractionResult emptyBucket(
          Level level, BlockPos pos, Player player, InteractionHand hand, ItemStack itemInHand, BlockState newState, SoundEvent soundEvent
      ) {
@@ -224,11 +194,13 @@
              player.awardStat(Stats.FILL_CAULDRON);
              player.awardStat(Stats.ITEM_USED.get(itemUsed));
 -            level.setBlockAndUpdate(pos, newState);
+-            level.playSound(null, pos, soundEvent, SoundSource.BLOCKS);
 +            // level.setBlockAndUpdate(pos, newState); // CraftBukkit
-             level.playSound(null, pos, soundEvent, SoundSource.BLOCKS, 1.0F, 1.0F);
++            level.playSound(null, pos, soundEvent, SoundSource.BLOCKS, 1.0F, 1.0F);
              level.gameEvent(null, GameEvent.FLUID_PLACE, pos);
          }
-@@ -191,21 +_,23 @@
+ 
+@@ -191,7 +_,7 @@
      }
  
      public static InteractionResult fillWaterInteraction(
@@ -237,33 +209,6 @@
      ) {
          return emptyBucket(
              level, pos, player, hand, itemInHand, Blocks.WATER_CAULDRON.defaultBlockState().setValue(LayeredCauldronBlock.LEVEL, 3), SoundEvents.BUCKET_EMPTY
-         );
-     }
- 
--    public static InteractionResult fillLavaInteraction(BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, ItemStack itemInHand) {
-+    public static InteractionResult fillLavaInteraction(
-+            BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, ItemStack itemInHand, final net.minecraft.core.Direction hitDirection // Paper - add hitDirection
-+    ) {
-         return isUnderWater(level, pos)
-             ? InteractionResult.CONSUME
-             : emptyBucket(level, pos, player, hand, itemInHand, Blocks.LAVA_CAULDRON.defaultBlockState(), SoundEvents.BUCKET_EMPTY_LAVA);
-     }
- 
-     public static InteractionResult fillPowderSnowInteraction(
--        BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, ItemStack itemInHand
-+        BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, ItemStack itemInHand, final net.minecraft.core.Direction hitDirection // Paper - add hitDirection
-     ) {
-         return isUnderWater(level, pos)
-             ? InteractionResult.CONSUME
-@@ -221,7 +_,7 @@
-     }
- 
-     public static InteractionResult shulkerBoxInteraction(
--        BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, ItemStack itemInHand
-+        BlockState state, Level level, BlockPos pos, Player player, InteractionHand hand, ItemStack itemInHand, final net.minecraft.core.Direction hitDirection // Paper - add hitDirection
-     ) {
-         Block block = Block.byItem(itemInHand.getItem());
-         if (!(block instanceof ShulkerBoxBlock)) {
 @@ -229,41 +_,59 @@
          }
  

@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/decoration/ItemFrame.java
 +++ b/net/minecraft/world/entity/decoration/ItemFrame.java
-@@ -43,8 +_,8 @@
+@@ -39,8 +_,8 @@
  import org.jspecify.annotations.Nullable;
  
  public class ItemFrame extends HangingEntity {
@@ -11,7 +11,7 @@
      public static final int NUM_ROTATIONS = 8;
      private static final float DEPTH = 0.0625F;
      private static final float WIDTH = 0.75F;
-@@ -55,6 +_,7 @@
+@@ -51,6 +_,7 @@
      private static final boolean DEFAULT_FIXED = false;
      public float dropChance = 1.0F;
      public boolean fixed = false;
@@ -19,7 +19,7 @@
  
      public ItemFrame(EntityType<? extends ItemFrame> type, Level level) {
          super(type, level);
-@@ -79,7 +_,7 @@
+@@ -75,7 +_,7 @@
      }
  
      @Override
@@ -28,21 +28,25 @@
          Objects.requireNonNull(direction);
          super.setDirectionRaw(direction);
          if (direction.getAxis().isHorizontal()) {
-@@ -101,6 +_,13 @@
-         this.syncPacketPositionCodec(this.getX(), this.getY(), this.getZ());
-     }
+@@ -88,8 +_,15 @@
  
+         this.xRotO = this.getXRot();
+         this.yRotO = this.getYRot();
+-        this.recalculateBoundingBox();
+-    }
++        this.syncPacketPositionCodec(this.getX(), this.getY(), this.getZ());
++    }
++
 +    // Paper start - MC-311788 workaround
 +    @Override
 +    public boolean getRequiresPrecisePosition() {
 +        return true; // Fix client bug that applies stale position data on relative moves by forcing absolute positions
 +    }
 +    // Paper end - MC-311788 workaround
-+
+ 
      @Override
      protected AABB calculateBoundingBox(BlockPos blockPos, Direction direction) {
-         return this.createBoundingBox(blockPos, direction, this.hasFramedMap());
-@@ -111,7 +_,12 @@
+@@ -101,7 +_,12 @@
          return this.createBoundingBox(this.pos, this.getDirection(), false);
      }
  
@@ -56,7 +60,7 @@
          float shiftToBlockWall = 0.46875F;
          Vec3 position = Vec3.atCenterOf(blockPos).relative(direction, -0.46875);
          float width = hasFramedMap ? 1.0F : 0.75F;
-@@ -145,9 +_,9 @@
+@@ -135,9 +_,9 @@
      }
  
      @Override
@@ -68,7 +72,7 @@
          }
      }
  
-@@ -175,6 +_,18 @@
+@@ -166,9 +_,21 @@
              if (this.isInvulnerableToBase(source)) {
                  return false;
              } else if (this.shouldDamageDropItem(source)) {
@@ -86,17 +90,27 @@
 +                // Paper end - Add PlayerItemFrameChangeEvent
                  this.dropItem(level, source.getEntity(), false);
                  this.gameEvent(GameEvent.BLOCK_CHANGE, source.getEntity());
-                 this.playSound(this.getRemoveItemSound(), 1.0F, 1.0F);
-@@ -230,7 +_,7 @@
-                 this.removeFramedMap(itemStack);
+-                this.playSound(this.getRemoveItemSound());
++                this.playSound(this.getRemoveItemSound(), 1.0F, 1.0F);
+                 return true;
              } else {
-                 if (withFrame) {
--                    this.spawnAtLocation(level, this.getFrameItemStackWithData());
-+                    this.spawnAtLocation(level, level.purpurConfig.persistentDroppableEntityDisplayNames ? this.getFrameItemStackWithData() : this.getFrameItemStack()); // Purpur - Apply display names from item forms of entities to entities and vice versa
+                 return super.hurtServer(level, source, damage);
+@@ -225,7 +_,13 @@
+                     this.spawnAtLocation(level, this.getFrameItemStackWithData(), yItemOffset);
                  }
  
-                 if (!itemStack.isEmpty()) {
-@@ -247,7 +_,8 @@
+-                if (!itemStack.isEmpty()) {
++        // CraftBukkit start
++        this.setItem(itemStack, updateNeighbours, true);
++    }
++
++    public void setItem(ItemStack itemStack, boolean updateNeighbours, boolean playSound) {
++        // CraftBukkit end
++        if (!itemStack.isEmpty() && updateNeighbours && playSound) { // CraftBukkit // Paper - only play sound when update flag is set
+                     itemStack = itemStack.copy();
+                     this.removeFramedMap(itemStack);
+                     if (this.random.nextFloat() < this.dropChance) {
+@@ -239,7 +_,8 @@
      private void removeFramedMap(ItemStack itemStack) {
          MapId mapId = this.getFramedMapId(itemStack);
          if (mapId != null) {
@@ -106,7 +120,7 @@
              if (mapItemSavedData != null) {
                  mapItemSavedData.removedFromFrame(this.pos, this.getId());
              }
-@@ -258,6 +_,13 @@
+@@ -250,6 +_,13 @@
          return this.getEntityData().get(DATA_ITEM);
      }
  
@@ -120,28 +134,7 @@
      public @Nullable MapId getFramedMapId(ItemStack itemStack) {
          return itemStack.get(DataComponents.MAP_ID);
      }
-@@ -271,13 +_,19 @@
-     }
- 
-     public void setItem(ItemStack itemStack, boolean updateNeighbours) {
-+        // CraftBukkit start
-+        this.setItem(itemStack, updateNeighbours, true);
-+    }
-+
-+    public void setItem(ItemStack itemStack, boolean updateNeighbours, boolean playSound) {
-+        // CraftBukkit end
-         if (!itemStack.isEmpty()) {
-             itemStack = itemStack.copyWithCount(1);
-         }
- 
-         this.onItemChanged(itemStack);
-         this.getEntityData().set(DATA_ITEM, itemStack);
--        if (!itemStack.isEmpty()) {
-+        if (!itemStack.isEmpty() && updateNeighbours && playSound) { // CraftBukkit // Paper - only play sound when update flag is set
-             this.playSound(this.getAddItemSound(), 1.0F, 1.0F);
-         }
- 
-@@ -304,6 +_,7 @@
+@@ -296,6 +_,7 @@
      }
  
      private void onItemChanged(ItemStack item) {
@@ -149,7 +142,7 @@
          this.recalculateBoundingBox();
      }
  
-@@ -371,7 +_,13 @@
+@@ -363,7 +_,13 @@
                          return InteractionResult.FAIL;
                      }
  
@@ -164,10 +157,11 @@
                      this.gameEvent(GameEvent.BLOCK_CHANGE, player);
                      itemStack.consume(1, player);
                      return InteractionResult.SUCCESS;
-@@ -379,6 +_,13 @@
+@@ -371,7 +_,14 @@
                      return InteractionResult.PASS;
                  }
              } else {
+-                this.playSound(this.getRotateItemSound());
 +                // Paper start - Add PlayerItemFrameChangeEvent
 +                io.papermc.paper.event.player.PlayerItemFrameChangeEvent event = new io.papermc.paper.event.player.PlayerItemFrameChangeEvent((org.bukkit.entity.Player) player.getBukkitEntity(), (org.bukkit.entity.ItemFrame) this.getBukkitEntity(), org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(this.getItem()), io.papermc.paper.event.player.PlayerItemFrameChangeEvent.ItemFrameChangeAction.ROTATE);
 +                if (!event.callEvent()) {
@@ -175,6 +169,7 @@
 +                }
 +                setItem(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItemStack()), false, false);
 +                // Paper end - Add PlayerItemFrameChangeEvent
-                 this.playSound(this.getRotateItemSound(), 1.0F, 1.0F);
++                this.playSound(this.getRotateItemSound(), 1.0F, 1.0F);
                  this.setRotation(this.getRotation() + 1);
                  this.gameEvent(GameEvent.BLOCK_CHANGE, player);
+                 return InteractionResult.SUCCESS;

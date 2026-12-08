@@ -1,0 +1,48 @@
+--- a/net/minecraft/world/level/storage/loot/functions/LootItemConditionalFunction.java
++++ b/net/minecraft/world/level/storage/loot/functions/LootItemConditionalFunction.java
+@@ -10,7 +_,6 @@
+ import net.minecraft.core.Holder;
+ import net.minecraft.world.item.ItemStack;
+ import net.minecraft.world.level.storage.loot.LootContext;
+-import net.minecraft.world.level.storage.loot.LootContextUser;
+ import net.minecraft.world.level.storage.loot.Validatable;
+ import net.minecraft.world.level.storage.loot.ValidationContext;
+ import net.minecraft.world.level.storage.loot.predicates.ConditionUserBuilder;
+@@ -37,13 +_,10 @@
+     protected abstract ItemStack run(final ItemStack itemStack, final LootContext context);
+ 
+     @Override
+-    public final void validate(ValidationContext context) {
+-        if (Validatable.validateIfConditionCanPass(context, "condition", this.condition)) {
+-            this.validateCustom(context);
+-        }
++    public void validate(ValidationContext context) {
++        LootItemFunction.super.validate(context);
++        Validatable.validateHolder(context, "condition", this.condition);
+     }
+-
+-    protected abstract void validateCustom(final ValidationContext context);
+ 
+     public static LootItemConditionalFunction.Builder<?> simpleBuilder(Function<Optional<Holder<LootItemCondition>>, LootItemFunction> constructor) {
+         return new LootItemConditionalFunction.DummyBuilder(constructor);
+@@ -65,20 +_,6 @@
+ 
+         protected Optional<Holder<LootItemCondition>> getCondition() {
+             return ConditionUserBuilder.buildCondition(this.conditions.build());
+-        }
+-    }
+-
+-    public abstract static class ContextUser extends LootItemConditionalFunction implements LootContextUser {
+-        protected ContextUser(Optional<Holder<LootItemCondition>> condition) {
+-            super(condition);
+-        }
+-
+-        @Override
+-        public abstract MapCodec<? extends LootItemConditionalFunction.ContextUser> codec();
+-
+-        @Override
+-        protected void validateCustom(ValidationContext context) {
+-            this.validateContextUsage(context);
+         }
+     }
+ 

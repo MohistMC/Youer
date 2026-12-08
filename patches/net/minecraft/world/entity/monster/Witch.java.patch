@@ -1,5 +1,14 @@
 --- a/net/minecraft/world/entity/monster/Witch.java
 +++ b/net/minecraft/world/entity/monster/Witch.java
+@@ -50,7 +_,7 @@
+         SPEED_MODIFIER_DRINKING_ID, -0.25, AttributeModifier.Operation.ADD_VALUE
+     );
+     private static final EntityDataAccessor<Boolean> DATA_USING_ITEM = SynchedEntityData.defineId(Witch.class, EntityDataSerializers.BOOLEAN);
+-    public int usingTime;
++    private int usingTime;
+     private NearestHealableRaiderTargetGoal<Raider> healRaidersGoal;
+     private NearestAttackableWitchTargetGoal<Player> attackPlayersGoal;
+ 
 @@ -58,6 +_,45 @@
          super(type, level);
      }
@@ -59,23 +68,43 @@
          this.targetSelector.addGoal(1, new HurtByTargetGoal(this, Raider.class));
          this.targetSelector.addGoal(2, this.healRaidersGoal);
          this.targetSelector.addGoal(3, this.attackPlayersGoal);
-@@ -124,8 +_,14 @@
-                     ItemStack itemStack = this.getMainHandItem();
+@@ -82,17 +_,17 @@
+     }
+ 
+     @Override
+-    public SoundEvent getAmbientSound() {
++    protected SoundEvent getAmbientSound() {
+         return SoundEvents.WITCH_AMBIENT;
+     }
+ 
+     @Override
+-    public SoundEvent getHurtSound(DamageSource source) {
++    protected SoundEvent getHurtSound(DamageSource source) {
+         return SoundEvents.WITCH_HURT;
+     }
+ 
+     @Override
+-    public SoundEvent getDeathSound() {
++    protected SoundEvent getDeathSound() {
+         return SoundEvents.WITCH_DEATH;
+     }
+ 
+@@ -125,7 +_,13 @@
                      this.setItemSlot(EquipmentSlot.MAINHAND, ItemStack.EMPTY);
                      PotionContents potion = itemStack.get(DataComponents.POTION_CONTENTS);
+                     if (itemStack.is(Items.POTION) && potion != null) {
+-                        potion.forEachEffect(this::addEffect, itemStack.getOrDefault(DataComponents.POTION_DURATION_SCALE, 1.0F));
 +                    // Paper start - WitchConsumePotionEvent
 +                    if (itemStack.is(Items.POTION)) {
 +                        com.destroystokyo.paper.event.entity.WitchConsumePotionEvent event = new com.destroystokyo.paper.event.entity.WitchConsumePotionEvent((org.bukkit.entity.Witch) this.getBukkitEntity(), org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(itemStack));
 +                        potion = event.callEvent() ? org.bukkit.craftbukkit.inventory.CraftItemStack.unwrap(event.getPotion()).get(DataComponents.POTION_CONTENTS) : null;
 +                    }
 +                    // Paper end - WitchConsumePotionEvent
-                     if (itemStack.is(Items.POTION) && potion != null) {
--                        potion.forEachEffect(this::addEffect, itemStack.getOrDefault(DataComponents.POTION_DURATION_SCALE, 1.0F));
 +                        potion.forEachEffect(effect -> this.addEffect(effect, org.bukkit.event.entity.EntityPotionEffectEvent.Cause.ATTACK), itemStack.getOrDefault(DataComponents.POTION_DURATION_SCALE, 1.0F)); // CraftBukkit
                      }
  
                      this.gameEvent(GameEvent.DRINK);
-@@ -133,7 +_,7 @@
+@@ -133,10 +_,11 @@
                  }
              } else {
                  Holder<Potion> potion = null;
@@ -84,6 +113,10 @@
                      potion = Potions.WATER_BREATHING;
                  } else if (this.random.nextFloat() < 0.15F
                      && (this.isOnFire() || this.getLastDamageSource() != null && this.getLastDamageSource().is(DamageTypeTags.IS_FIRE))
++                    && (this.isOnFire() || this.getLastDamageSource() != null && this.getLastDamageSource().is(DamageTypeTags.IS_FIRE))
+                     && !this.hasEffect(MobEffects.FIRE_RESISTANCE)) {
+                     potion = Potions.FIRE_RESISTANCE;
+                 } else if (this.random.nextFloat() < 0.05F && this.getHealth() < this.getMaxHealth()) {
 @@ -149,26 +_,7 @@
                  }
  
@@ -136,12 +169,8 @@
      @Override
      public SoundEvent getCelebrateSound() {
          return SoundEvents.WITCH_CELEBRATE;
-@@ -206,13 +_,14 @@
-     }
- 
-     @Override
--    protected float getDamageAfterMagicAbsorb(DamageSource damageSource, float damage) {
-+    public float getDamageAfterMagicAbsorb(DamageSource damageSource, float damage) {
+@@ -209,10 +_,11 @@
+     protected float getDamageAfterMagicAbsorb(DamageSource damageSource, float damage) {
          damage = super.getDamageAfterMagicAbsorb(damageSource, damage);
          if (damageSource.getEntity() == this) {
 +            this.damageContainers.peek().setReduction(net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.INNATE_RESISTANCE, damage);

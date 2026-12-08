@@ -1,24 +1,6 @@
 --- a/net/minecraft/world/clock/ServerClockManager.java
 +++ b/net/minecraft/world/clock/ServerClockManager.java
-@@ -30,6 +_,7 @@
-     );
-     private final PackedClockStates packedClockStates;
-     private MinecraftServer server;
-+    private @org.jspecify.annotations.Nullable ServerLevel level; // Paper - per-world time
-     private final Map<Holder<WorldClock>, ServerClockManager.ServerClockInstance> clocks = new HashMap<>();
- 
-     private ServerClockManager(PackedClockStates packedClockStates) {
-@@ -37,11 +_,18 @@
-     }
- 
-     public void init(MinecraftServer server) {
-+        // Paper start - per-world time
-+        this.init(server, null);
-+    }
-+    public void init(final MinecraftServer server, @org.jspecify.annotations.Nullable final ServerLevel level) {
-+        this.level = level;
-+        // Paper end - per-world time
-         this.server = server;
+@@ -41,7 +_,8 @@
          server.registryAccess()
              .lookupOrThrow(Registries.WORLD_CLOCK)
              .listElements()
@@ -28,25 +10,16 @@
          server.registryAccess()
              .lookupOrThrow(Registries.TIMELINE)
              .listElements()
-@@ -61,9 +_,21 @@
+@@ -61,9 +_,13 @@
      }
  
      public void tick() {
--        boolean advanceTime = this.server.getGlobalGameRules().get(GameRules.ADVANCE_TIME);
-+        if (this.server == null) {
++        if (this.server.overworld() == null) {
 +            return; // Neo: Our JUnit ephemeral testserver has no overworld and getGlobalGameRules() would crash
 +        }
-+        boolean advanceTime = this.advanceTime(); // Paper - per-world time
+         boolean advanceTime = this.server.getGlobalGameRules().get(GameRules.ADVANCE_TIME);
 +        // Neo: Custom ticking logic to move the advance time check to be per clock rather than global
-+        this.clocks.forEach(((worldClockHolder, clockInstance) -> { // Purpur start - Configurable daylight cycle
-+            ServerLevel l = level != null ? level : server.overworld();
-+            int incrementTicks = 12000 / (l.isBrightOutside() ? l.purpurConfig.daytimeTicks : l.purpurConfig.nighttimeTicks);
-+            float rate = clockInstance.rate;
-+            clockInstance.rate *= incrementTicks;
-+            clockInstance.tick(advanceTime);
-+            clockInstance.rate = rate;
-+            this.broadcastUpdates(worldClockHolder, clockInstance);
-+        })); // Purpur end - Configurable daylight cycle
++        this.clocks.values().forEach(clock -> clock.tick(advanceTime));
          if (advanceTime) {
 -            this.clocks.values().forEach(ServerClockManager.ServerClockInstance::tick);
              this.setDirty();
@@ -98,76 +71,6 @@
      public void setRate(Holder<WorldClock> clock, float rate) {
          this.modifyClock(clock, instance -> instance.rate = rate);
      }
-@@ -116,22 +_,62 @@
-     private void modifyClock(Holder<WorldClock> clock, Consumer<? super ServerClockManager.ServerClockInstance> action) {
-         ServerClockManager.ServerClockInstance instance = this.getInstance(clock);
-         action.accept(instance);
--        Map<Holder<WorldClock>, ClockNetworkState> updates = Map.of(clock, instance.packNetworkState(this.server));
--        this.server.getPlayerList().broadcastAll(new ClientboundSetTimePacket(this.getGameTime(), updates));
-+        // Paper start - per-world time
-+        this.broadcastUpdates(clock, instance);
-         this.setDirty();
- 
--        for (ServerLevel level : this.server.getAllLevels()) {
--            level.environmentAttributes().invalidateTickCache();
-+        if (this.level != null) {
-+            this.level.environmentAttributes().invalidateTickCache();
-+        } else {
-+            for (ServerLevel level : this.server.getAllLevels()) {
-+                level.environmentAttributes().invalidateTickCache();
-+            }
-         }
-+        // Paper end - per-world time
-     }
- 
-     public ClientboundSetTimePacket createFullSyncPacket() {
--        return new ClientboundSetTimePacket(this.getGameTime(), Util.mapValues(this.clocks, clock -> clock.packNetworkState(this.server)));
-+        // Paper start - per-player time
-+        return this.createFullSyncPacket(null);
-     }
- 
-+    public ClientboundSetTimePacket createFullSyncPacket(final net.minecraft.server.level.ServerPlayer player) {
-+        final Map<Holder<WorldClock>, ClockNetworkState> updates = new HashMap<>(this.clocks.size());
-+        this.clocks.forEach((clock, instance) -> updates.put(clock, this.packNetworkState(clock, instance, player)));
-+        return new ClientboundSetTimePacket(this.getGameTime(), updates);
-+        // Paper end - per-player time
-+    }
-     private long getGameTime() {
--        return this.server.overworld().getGameTime();
--    }
-+        return this.level != null ? this.level.getGameTime() : this.server.overworld().getGameTime(); // Paper - per-world time
-+    }
-+
-+    // Paper start - per-world time; per-player time
-+    private void broadcastUpdates(final Holder<WorldClock> clock, final ServerClockManager.ServerClockInstance instance) {
-+        for (final net.minecraft.server.level.ServerPlayer player : this.level != null ? this.level.players() : this.server.getPlayerList().getPlayers()) {
-+            final var packet = new net.minecraft.network.protocol.game.ClientboundSetTimePacket(
-+                this.getGameTime(),
-+                java.util.Map.of(clock, this.packNetworkState(clock, instance, player))
-+            );
-+            player.connection.send(packet);
-+        }
-+    }
-+
-+    private ClockNetworkState packNetworkState(
-+            final Holder<WorldClock> clock,
-+            final ServerClockManager.ServerClockInstance instance,
-+            final net.minecraft.server.level.ServerPlayer player
-+    ) {
-+        if (player != null && player.level().dimensionType().defaultClock().filter(clock::equals).isPresent()) {
-+            final boolean paused = !player.relativeTime || instance.paused || !this.advanceTime();
-+            return new ClockNetworkState(player.getPlayerTime(), instance.partialTick, paused ? 0.0F : instance.rate);
-+        }
-+        return instance.packNetworkState(this.advanceTime());
-+    }
-+
-+    private boolean advanceTime() {
-+        return this.level != null ? this.level.getGameRules().get(GameRules.ADVANCE_TIME) : this.server.getGlobalGameRules().get(GameRules.ADVANCE_TIME);
-+    }
-+    // Paper end - per-world time; per-player time
- 
-     public boolean isAtTimeMarker(Holder<WorldClock> clock, ResourceKey<ClockTimeMarker> timeMarkerId) {
-         ServerClockManager.ServerClockInstance clockInstance = this.getInstance(clock);
 @@ -155,6 +_,18 @@
          private float partialTick;
          private float rate = 1.0F;
@@ -205,14 +108,11 @@
                  this.partialTick = this.partialTick + this.rate;
                  int fullTicks = Mth.floor(this.partialTick);
                  this.partialTick -= fullTicks;
-@@ -196,10 +_,23 @@
-             return new ClockState(this.totalTicks, this.partialTick, this.rate, this.paused);
-         }
+@@ -198,8 +_,22 @@
  
--        public ClockNetworkState packNetworkState(MinecraftServer server) {
--            boolean advanceTime = server.getGlobalGameRules().get(GameRules.ADVANCE_TIME);
+         public ClockNetworkState packNetworkState(MinecraftServer server) {
+             boolean advanceTime = server.getGlobalGameRules().get(GameRules.ADVANCE_TIME);
 -            boolean paused = this.paused || !advanceTime;
-+        public ClockNetworkState packNetworkState(final boolean advanceTime) { // Paper - per-world time
 +            // Neo: Use the corrected pause value
 +            boolean paused = !this.ticking(advanceTime);
              return new ClockNetworkState(this.totalTicks, this.partialTick, paused ? 0.0F : this.rate);

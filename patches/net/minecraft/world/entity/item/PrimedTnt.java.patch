@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/item/PrimedTnt.java
 +++ b/net/minecraft/world/entity/item/PrimedTnt.java
-@@ -29,6 +_,9 @@
+@@ -28,6 +_,9 @@
  import net.minecraft.world.level.portal.TeleportTransition;
  import net.minecraft.world.level.storage.ValueInput;
  import net.minecraft.world.level.storage.ValueOutput;
@@ -10,7 +10,7 @@
  import org.jspecify.annotations.Nullable;
  
  public class PrimedTnt extends Entity implements TraceableEntity {
-@@ -55,6 +_,7 @@
+@@ -54,6 +_,7 @@
      public @Nullable EntityReference<LivingEntity> owner;
      private boolean usedPortal;
      public float explosionPower = 4.0F;
@@ -18,7 +18,7 @@
  
      public PrimedTnt(EntityType<? extends PrimedTnt> type, Level level) {
          super(type, level);
-@@ -64,7 +_,7 @@
+@@ -63,7 +_,7 @@
      public PrimedTnt(Level level, double x, double y, double z, @Nullable LivingEntity owner) {
          this(EntityTypes.TNT, level);
          this.setPos(x, y, z);
@@ -27,32 +27,23 @@
          this.setDeltaMovement(-Math.sin(rot) * 0.02, 0.2F, -Math.cos(rot) * 0.02);
          this.setFuse(80);
          this.xo = x;
-@@ -90,16 +_,23 @@
+@@ -89,7 +_,14 @@
      }
  
      @Override
 -    protected double getDefaultGravity() {
 +    public double getDefaultGravity() {
-         return 0.04;
-     }
- 
-     @Override
-     public void tick() {
 +        if (this.level().spigotConfig.maxTntTicksPerTick > 0 && ++this.level().spigotConfig.currentPrimedTnt > this.level().spigotConfig.maxTntTicksPerTick) { return; } // Spigot
-         this.handlePortal();
-         this.applyGravity();
-         this.move(MoverType.SELF, this.getDeltaMovement());
-         this.applyEffectsFromBlocks();
 +        // Paper start - Configurable TNT height nerf
 +        if (this.level().paperConfig().fixes.tntEntityHeightNerf.test(v -> this.getY() > v)) {
 +            this.discard(EntityRemoveEvent.Cause.OUT_OF_WORLD);
 +            return;
 +        }
 +        // Paper end - Configurable TNT height nerf
-         this.setDeltaMovement(this.getDeltaMovement().scale(this.getAirDrag()));
-         if (this.onGround()) {
-             this.setDeltaMovement(this.getDeltaMovement().multiply(0.7, -0.5, 0.7));
-@@ -108,22 +_,34 @@
+         return 0.04;
+     }
+ 
+@@ -107,22 +_,34 @@
          int fuse = this.getFuse() - 1;
          this.setFuse(fuse);
          if (fuse <= 0) {
@@ -90,7 +81,7 @@
              this.level()
                  .explode(
                      this,
-@@ -132,10 +_,11 @@
+@@ -131,8 +_,9 @@
                      this.getX(),
                      this.getY(0.0625),
                      this.getZ(),
@@ -98,13 +89,11 @@
 -                    false,
 +                    event.getRadius(),
 +                    event.getFire(),
++            // CraftBukkit end
                      Level.ExplosionInteraction.TNT
                  );
-+            // CraftBukkit end
          }
-     }
- 
-@@ -213,4 +_,39 @@
+@@ -212,4 +_,39 @@
      public MoveSimulationType getMoveSimulationType() {
          return MoveSimulationType.SERVER_AND_CLIENT;
      }

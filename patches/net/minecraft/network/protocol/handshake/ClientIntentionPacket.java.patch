@@ -1,11 +1,44 @@
 --- a/net/minecraft/network/protocol/handshake/ClientIntentionPacket.java
 +++ b/net/minecraft/network/protocol/handshake/ClientIntentionPacket.java
-@@ -16,7 +_,7 @@
-     }
+@@ -1,27 +_,29 @@
+ package net.minecraft.network.protocol.handshake;
  
-     private ClientIntentionPacket(FriendlyByteBuf input) {
--        this(input.readVarInt(), input.readUtf(255), input.readUnsignedShort(), ClientIntent.byId(input.readVarInt()));
+ import net.minecraft.network.FriendlyByteBuf;
+-import net.minecraft.network.codec.ByteBufCodecs;
+ import net.minecraft.network.codec.StreamCodec;
+ import net.minecraft.network.protocol.Packet;
+ import net.minecraft.network.protocol.PacketType;
+ 
+ public record ClientIntentionPacket(int protocolVersion, String hostName, int port, ClientIntent intention) implements Packet<ServerHandshakePacketListener> {
+-    private static final int MAX_HOST_LENGTH = 1024;
+-    public static final StreamCodec<FriendlyByteBuf, ClientIntentionPacket> STREAM_CODEC = StreamCodec.composite(
+-        ByteBufCodecs.VAR_INT,
+-        ClientIntentionPacket::protocolVersion,
+-        ByteBufCodecs.stringUtf8(1024),
+-        ClientIntentionPacket::hostName,
+-        ByteBufCodecs.UNSIGNED_SHORT,
+-        ClientIntentionPacket::port,
+-        ClientIntent.STREAM_CODEC,
+-        ClientIntentionPacket::intention,
+-        ClientIntentionPacket::new
++    public static final StreamCodec<FriendlyByteBuf, ClientIntentionPacket> STREAM_CODEC = Packet.codec(
++        ClientIntentionPacket::write, ClientIntentionPacket::new
+     );
++    private static final int MAX_HOST_LENGTH = 255;
+ 
+     @Deprecated
+     public ClientIntentionPacket {
++    }
++
++    private ClientIntentionPacket(FriendlyByteBuf input) {
 +        this(input.readVarInt(), input.readUtf(Short.MAX_VALUE), input.readUnsignedShort(), ClientIntent.byId(input.readVarInt())); // Spigot - increase max hostName length
++    }
++
++    private void write(FriendlyByteBuf output) {
++        output.writeVarInt(this.protocolVersion);
++        output.writeUtf(this.hostName);
++        output.writeShort(this.port);
++        output.writeVarInt(this.intention.id());
      }
  
-     private void write(FriendlyByteBuf output) {
+     @Override

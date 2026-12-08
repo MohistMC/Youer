@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/SculkSensorBlock.java
 +++ b/net/minecraft/world/level/block/SculkSensorBlock.java
-@@ -95,6 +_,18 @@
+@@ -94,6 +_,18 @@
              && level.getBlockEntity(pos) instanceof SculkSensorBlockEntity sculkSensor
              && level instanceof ServerLevel serverLevel
              && sculkSensor.getVibrationUser().canReceiveVibration(serverLevel, pos, GameEvent.STEP, GameEvent.Context.of(onState))) {
@@ -19,16 +19,12 @@
              sculkSensor.getListener().forceScheduleVibration(serverLevel, GameEvent.STEP, GameEvent.Context.of(entity), entity.position());
          }
  
-@@ -182,11 +_,18 @@
+@@ -181,7 +_,15 @@
      }
  
      public static boolean canActivate(BlockState state) {
 -        return getPhase(state) == SculkSensorPhase.INACTIVE;
 +        return state.getBlock() instanceof SculkSensorBlock && getPhase(state) == SculkSensorPhase.INACTIVE; // Paper - Check for a valid type
-     }
- 
-     public static void deactivate(Level level, BlockPos pos, BlockState state) {
--        level.setBlockAndUpdate(pos, state.setValue(PHASE, SculkSensorPhase.COOLDOWN).setValue(POWER, 0));
 +        // Paper start - Call BlockRedstoneEvent
 +        int newCurrent = org.bukkit.craftbukkit.event.CraftEventFactory.callRedstoneChange(level, pos, state.getValue(POWER), 0).getNewCurrent();
 +        if (newCurrent > 0) {
@@ -37,10 +33,10 @@
 +        }
 +        // Paper end - Call BlockRedstoneEvent
 +        level.setBlock(pos, state.setValue(PHASE, SculkSensorPhase.COOLDOWN).setValue(POWER, 0), 3);
-         level.scheduleTick(pos, state.getBlock(), 10);
-         updateNeighbours(level, pos, state);
      }
-@@ -197,6 +_,12 @@
+ 
+     public static void deactivate(Level level, BlockPos pos, BlockState state) {
+@@ -196,6 +_,12 @@
      }
  
      public void activate(@Nullable Entity sourceEntity, Level level, BlockPos pos, BlockState state, int calculatedPower, int vibrationFrequency) {
@@ -53,20 +49,3 @@
          level.setBlockAndUpdate(pos, state.setValue(PHASE, SculkSensorPhase.ACTIVE).setValue(POWER, calculatedPower));
          level.scheduleTick(pos, state.getBlock(), this.getActiveTicks());
          updateNeighbours(level, pos, state);
-@@ -274,8 +_,13 @@
-     @Override
-     protected void spawnAfterBreak(BlockState state, ServerLevel level, BlockPos pos, ItemStack tool, boolean dropExperience) {
-         super.spawnAfterBreak(state, level, pos, tool, dropExperience);
--        if (dropExperience) {
--            this.tryDropExperience(level, pos, tool, ConstantInt.of(5));
--        }
-+    }
-+
-+    // Neo: Patch-in override for getExpDrop. Original vanilla logic passes ConstantInt.of(5) to tryDropExperience.
-+    @Override
-+    public int getExpDrop(BlockState state, net.minecraft.world.level.LevelAccessor level, BlockPos pos,
-+            net.minecraft.world.level.block.entity.@Nullable BlockEntity blockEntity,
-+            net.minecraft.world.entity.@Nullable Entity breaker, ItemStack tool) {
-+        return 5;
-     }
- }

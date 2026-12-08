@@ -14,22 +14,20 @@
  import net.minecraft.util.profiling.jfr.JvmProfiler;
  import org.slf4j.Logger;
  
-@@ -15,22 +_,38 @@
- 
-     public PacketEncoder(ProtocolInfo<T> protocolInfo) {
-         this.protocolInfo = protocolInfo;
-+        PacketStatistics.startStatisticsUpdater(); // Youer
-     }
- 
-+    static final ThreadLocal<java.util.Locale> ADVENTURE_LOCALE = ThreadLocal.withInitial(() -> null); // Paper - adventure; set player's locale
-     protected void encode(ChannelHandlerContext ctx, Packet<T> packet, ByteBuf output) throws Exception {
-         PacketType<? extends Packet<? super T>> packetId = packet.type();
--
-+        String protocolId = this.protocolInfo.id().id();
-         try {
-+            ADVENTURE_LOCALE.set(ctx.channel().attr(io.papermc.paper.adventure.PaperAdventure.LOCALE_ATTRIBUTE).get()); // Paper - adventure; set player's locale
-             this.protocolInfo.codec().encode(output, packet);
+@@ -25,12 +_,29 @@
              int writtenBytes = output.readableBytes();
+             if (LOGGER.isDebugEnabled()) {
+                 LOGGER.debug(
+-                    Connection.PACKET_SENT_MARKER,
+-                    "OUT: [{}:{}] {} -> {} bytes",
+-                    this.protocolInfo.id().id(),
+-                    packetId,
+-                    packet.getClass().getName(),
+-                    writtenBytes
++        PacketStatistics.startStatisticsUpdater(); // Youer
++    static final ThreadLocal<java.util.Locale> ADVENTURE_LOCALE = ThreadLocal.withInitial(() -> null); // Paper - adventure; set player's locale
++        String protocolId = this.protocolInfo.id().id();
++            ADVENTURE_LOCALE.set(ctx.channel().attr(io.papermc.paper.adventure.PaperAdventure.LOCALE_ATTRIBUTE).get()); // Paper - adventure; set player's locale
 +
 +            if (PacketStatistics.isCollecting()) {
 +                String packetClassName = packet.getClass().getName();
@@ -44,14 +42,6 @@
 +                PacketStatistics.updatePacketStats(packetClassName, writtenBytes);
 +            }
 +
-             if (LOGGER.isDebugEnabled()) {
-                 LOGGER.debug(
--                    Connection.PACKET_SENT_MARKER,
--                    "OUT: [{}:{}] {} -> {} bytes",
--                    this.protocolInfo.id().id(),
--                    packetId,
--                    packet.getClass().getName(),
--                    writtenBytes
 +                        Connection.PACKET_SENT_MARKER,
 +                        "OUT: [{}:{}] {} -> {} bytes | Total: {} bytes, {} packets",
 +                        protocolId, packetId, packet.getClass().getName(), writtenBytes,
@@ -60,41 +50,14 @@
                  );
              }
  
-@@ -43,7 +_,37 @@
- 
-             throw t;
+@@ -45,5 +_,10 @@
          } finally {
-+            // Paper start - Handle large packets disconnecting client
-+            int packetLength = output.readableBytes();
-+            if (packetLength > MAX_PACKET_SIZE || (packetLength > MAX_FINAL_PACKET_SIZE && packet.hasLargePacketFallback())) {
-+                throw new PacketTooLargeException(packet, packetLength);
-+            }
-+            // Paper end - Handle large packets disconnecting client
              ProtocolSwapHandler.handleOutboundTerminalPacket(ctx, packet);
          }
 +    }
 +
-+    // Paper start
-+    // packet size is encoded into 3-byte varint
-+    private static final int MAX_FINAL_PACKET_SIZE = (1 << 21) - 1;
-+    // Vanilla Max size for the encoder (before compression)
-+    private static final int MAX_PACKET_SIZE = 8388608;
-+
-+    public static class PacketTooLargeException extends RuntimeException {
-+        private final Packet<?> packet;
-+
-+        PacketTooLargeException(Packet<?> packet, int packetLength) {
-+            super("PacketTooLarge - " + packet.getClass().getSimpleName() + " is " + packetLength + ". Max is " + MAX_PACKET_SIZE);
-+            this.packet = packet;
-+        }
-+
-+        public Packet<?> getPacket() {
-+            return this.packet;
-+        }
-+    }
-+    // Paper end
-+
++    /// Neo: {@return the protocol info used by this encoder}
 +    public ProtocolInfo<T> getProtocolInfo() {
-+        return protocolInfo;
++        return this.protocolInfo;
      }
  }

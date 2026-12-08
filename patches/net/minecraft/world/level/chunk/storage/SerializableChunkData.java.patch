@@ -1,15 +1,15 @@
 --- a/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
 +++ b/net/minecraft/world/level/chunk/storage/SerializableChunkData.java
-@@ -32,6 +_,7 @@
- import net.minecraft.nbt.NbtOps;
+@@ -40,6 +_,7 @@
  import net.minecraft.nbt.NbtUtils;
  import net.minecraft.nbt.ShortTag;
+ import net.minecraft.nbt.StringTag;
 +import net.minecraft.nbt.Tag;
+ import net.minecraft.nbt.visitors.CollectFields;
+ import net.minecraft.nbt.visitors.FieldSelector;
  import net.minecraft.resources.Identifier;
- import net.minecraft.server.level.ServerLevel;
- import net.minecraft.util.ProblemReporter;
-@@ -90,7 +_,10 @@
-     List<SerializableChunkData.SectionData> sectionData,
+@@ -106,7 +_,12 @@
+     @Nullable NoiseBiomeChunk noiseBiomeChunk,
      List<CompoundTag> entities,
      List<CompoundTag> blockEntities,
 -    CompoundTag structureData
@@ -17,13 +17,48 @@
 +    @Nullable CompoundTag attachmentData,
 +    @Nullable ListTag auxLightData,
 +    @Nullable Tag persistentDataContainer // CraftBukkit
++    , @Nullable CompoundTag attachmentData,
++    @Nullable ListTag auxLightData
  ) {
      private static final Codec<List<SavedTick<Block>>> BLOCK_TICKS_CODEC = SavedTick.codec(BuiltInRegistries.BLOCK.byNameCodec()).listOf();
      private static final Codec<List<SavedTick<Fluid>>> FLUID_TICKS_CODEC = SavedTick.codec(BuiltInRegistries.FLUID.byNameCodec()).listOf();
-@@ -106,17 +_,68 @@
-     public static final String BLOCK_LIGHT_TAG = "BlockLight";
-     public static final String SKY_LIGHT_TAG = "SkyLight";
+@@ -125,6 +_,31 @@
+     private static final String STRUCTURES_TAG = "structures";
+     private static final String STRUCTURE_STARTS_TAG = "starts";
  
++    /// @deprecated Neo: use constructor with additional data instead
++    @Deprecated
++    SerializableChunkData(
++        PalettedContainerFactory containerFactory,
++        ChunkPos chunkPos,
++        int minSectionY,
++        long lastUpdateTime,
++        long inhabitedTime,
++        ChunkStatus chunkStatus,
++        BlendingData.@Nullable Packed blendingData,
++        @Nullable RetroGen retroGen,
++        UpgradeData upgradeData,
++        Map<Heightmap.Types, long[]> heightmaps,
++        ChunkAccess.PackedTicks packedTicks,
++        @Nullable ShortList[] postProcessingSections,
++        boolean lightCorrect,
++        List<SerializableChunkData.SectionData> sectionData,
++        @Nullable NoiseBiomeChunk noiseBiomeChunk,
++        List<CompoundTag> entities,
++        List<CompoundTag> blockEntities,
++        CompoundTag structureData
++    ) {
++        this(containerFactory, chunkPos, minSectionY, lastUpdateTime, inhabitedTime, chunkStatus, blendingData, retroGen, upgradeData, heightmaps, packedTicks, postProcessingSections, lightCorrect, sectionData, noiseBiomeChunk, entities, blockEntities, structureData, null, null);
++    }
++
+     public static SerializableChunkData parse(LevelHeightAccessor levelHeight, PalettedContainerFactory containerFactory, CompoundTag chunkData) {
+         if (chunkData.getString("status").isEmpty()) {
+             return null;
+@@ -135,7 +_,58 @@
+         long inhabitedTime = chunkData.getLongOr("InhabitedTime", 0L);
+         ChunkStatus status = chunkData.read("status", ChunkStatus.CODEC).orElse(ChunkStatus.EMPTY);
+         UpgradeData upgradeData = chunkData.getCompound("UpgradeData").map(tag -> new UpgradeData(tag, levelHeight)).orElse(UpgradeData.EMPTY);
+-        boolean lightCorrect = chunkData.getBooleanOr("isLightOn", false);
 +    // Paper start - guard against serializing mismatching coordinates
 +    // TODO Note: This needs to be re-checked each update
 +    public static ChunkPos getChunkCoordinate(final CompoundTag chunkData) {
@@ -66,12 +101,7 @@
 +        this(containerFactory, chunkPos, minSectionY, lastUpdateTime, inhabitedTime, chunkStatus, blendingData, belowZeroRetrogen, upgradeData, heightmaps, packedTicks, postProcessingSections, lightCorrect, sectionData, entities, blockEntities, structureData, null, null, null); // Youer
 +    }
 +
-     public static SerializableChunkData parse(LevelHeightAccessor levelHeight, PalettedContainerFactory containerFactory, CompoundTag chunkData) {
 +        net.minecraft.server.level.ServerLevel serverLevel = (net.minecraft.server.level.ServerLevel) levelHeight; // Paper - Anti-Xray This is is seemingly only called from ChunkMap, where, we have a server level. We'll fight this later if needed.
-         if (chunkData.getString("Status").isEmpty()) {
-             return null;
-         }
- 
 +        // Paper start - Do not let the server load chunks from newer versions
 +        chunkData.getInt("DataVersion").ifPresent(dataVersion -> {
 +            if (!JUST_CORRUPT_IT && dataVersion > CURRENT_DATA_VERSION) {
@@ -80,26 +110,20 @@
 +            }
 +        });
 +        // Paper end - Do not let the server load chunks from newer versions
-         ChunkPos chunkPos = new ChunkPos(chunkData.getIntOr("xPos", 0), chunkData.getIntOr("zPos", 0));
-         long lastUpdateTime = chunkData.getLongOr("LastUpdate", 0L);
-         long inhabitedTime = chunkData.getLongOr("InhabitedTime", 0L);
-         ChunkStatus status = chunkData.read("Status", ChunkStatus.CODEC).orElse(ChunkStatus.EMPTY);
-         UpgradeData upgradeData = chunkData.getCompound("UpgradeData").map(tag -> new UpgradeData(tag, levelHeight)).orElse(UpgradeData.EMPTY);
--        boolean lightCorrect = chunkData.getBooleanOr("isLightOn", false);
 +        boolean lightCorrect = status.isOrAfter(ChunkStatus.LIGHT) && (chunkData.get("isLightOn") != null && chunkData.getIntOr(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.STARLIGHT_VERSION_TAG, -1) == ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.STARLIGHT_LIGHT_VERSION); // Paper - starlight
          BlendingData.Packed blendingData = chunkData.read("blending_data", BlendingData.Packed.CODEC).orElse(null);
-         BelowZeroRetrogen belowZeroRetrogen = chunkData.read("below_zero_retrogen", BelowZeroRetrogen.CODEC).orElse(null);
+         RetroGen retroGen = chunkData.read("retrogen", RetroGen.CODEC).orElse(null);
          Map<Heightmap.Types, long[]> heightmaps = new EnumMap<>(Heightmap.Types.class);
-@@ -149,7 +_,7 @@
-         CompoundTag structureData = chunkData.getCompoundOrEmpty("structures");
+@@ -169,7 +_,7 @@
          ListTag sectionTags = chunkData.getListOrEmpty("sections");
          List<SerializableChunkData.SectionData> sectionData = new ArrayList<>(sectionTags.size());
+         Codec<PalettedContainerRO<Holder<Biome>>> noiseBiomeCodec = containerFactory.noiseBiomeContainerCodec();
 -        Codec<PalettedContainerRO<Holder<Biome>>> biomesCodec = containerFactory.biomeContainerCodec();
 +        Codec<PalettedContainer<Holder<Biome>>> biomesCodec = containerFactory.biomeContainerRWCodec(); // CraftBukkit - read/write
          Codec<PalettedContainer<BlockState>> blockStatesCodec = containerFactory.blockStatesContainerCodec();
+         NoiseBiomeChunk.Builder noiseBiomeChunkBuilder = new NoiseBiomeChunk.Builder(levelHeight, chunkPos);
  
-         for (int i = 0; i < sectionTags.size(); i++) {
-@@ -159,14 +_,16 @@
+@@ -180,14 +_,16 @@
                  int y = sectionTag.getByteOr("Y", (byte)0);
                  LevelChunkSection section;
                  if (y >= levelHeight.getMinSectionY() && y <= levelHeight.getMaxSectionY()) {
@@ -118,7 +142,7 @@
                          .map(
                              container -> biomesCodec.parse(NbtOps.INSTANCE, container)
                                  .promotePartial(msg -> logErrors(chunkPos, y, msg))
-@@ -180,9 +_,22 @@
+@@ -208,11 +_,27 @@
  
                  DataLayer blockLight = sectionTag.getByteArray("BlockLight").map(DataLayer::new).orElse(null);
                  DataLayer skyLight = sectionTag.getByteArray("SkyLight").map(DataLayer::new).orElse(null);
@@ -134,16 +158,21 @@
 +                }
 +                sectionData.add(serializableChunkData);
 +                // Paper end - starlight
-             }
-         }
 +
 +        CompoundTag attachmentData = chunkData.getCompound(net.neoforged.neoforge.attachment.AttachmentHolder.ATTACHMENTS_NBT_KEY).orElse(null);
 +        ListTag auxLightData = chunkData.getList(net.neoforged.neoforge.common.world.LevelChunkAuxiliaryLightManager.LIGHT_NBT_KEY).orElse(null);
+             }
+         }
  
+         NoiseBiomeChunk noiseBiomeChunk = noiseBiomeChunkBuilder.build(containerFactory);
++        CompoundTag attachmentData = chunkData.getCompound(net.neoforged.neoforge.attachment.AttachmentHolder.ATTACHMENTS_NBT_KEY).orElse(null);
++        ListTag auxLightData = chunkData.getList(net.neoforged.neoforge.common.world.LevelChunkAuxiliaryLightManager.LIGHT_NBT_KEY).orElse(null);
++
          return new SerializableChunkData(
              containerFactory,
-@@ -201,9 +_,65 @@
-             sectionData,
+             chunkPos,
+@@ -231,7 +_,65 @@
+             noiseBiomeChunk,
              entities,
              blockEntities,
 -            structureData
@@ -151,8 +180,6 @@
 +            attachmentData,
 +            auxLightData,
 +            chunkData.get("ChunkBukkitValues")
-         );
-     }
 +
 +    // Paper start - starlight
 +    private ProtoChunk loadStarlightLightData(final ServerLevel world, final ProtoChunk ret) {
@@ -206,10 +233,12 @@
 +        return ret;
 +    }
 +    // Paper end - starlight
++            , attachmentData,
++            auxLightData
+         );
+     }
  
-     public ProtoChunk read(ServerLevel level, PoiManager poiManager, RegionStorageInfo regionInfo, ChunkPos pos) {
-         if (!Objects.equals(pos, this.chunkPos)) {
-@@ -223,7 +_,7 @@
+@@ -253,7 +_,7 @@
              SectionPos sectionPos = SectionPos.of(pos, section.y);
              if (section.chunkSection != null) {
                  sections[level.getSectionIndexFromSectionY(section.y)] = section.chunkSection;
@@ -218,7 +247,7 @@
              }
  
              boolean hasBlockLight = section.blockLight != null;
-@@ -260,6 +_,10 @@
+@@ -290,6 +_,10 @@
                  postLoadChunk(level, this.entities, this.blockEntities),
                  BlendingData.unpack(this.blendingData)
              );
@@ -229,20 +258,7 @@
          } else {
              ProtoChunkTicks<Block> blockTicks = ProtoChunkTicks.load(this.packedTicks.blocks());
              ProtoChunkTicks<Fluid> fluidTicks = ProtoChunkTicks.load(this.packedTicks.fluids());
-@@ -278,6 +_,12 @@
-             }
-         }
- 
-+        // CraftBukkit start - load chunk persistent data from nbt - SPIGOT-6814: Already load PDC here to account for 1.17 to 1.18 chunk upgrading.
-+        if (this.persistentDataContainer instanceof CompoundTag compoundTag) {
-+            chunk.persistentDataContainer.putAll(compoundTag);
-+        }
-+        // CraftBukkit end
-+
-         chunk.setLightCorrect(this.lightCorrect);
-         Set<Heightmap.Types> toPrime = EnumSet.copyOf(chunk.getPersistedStatus().heightmapsAfter());
- 
-@@ -297,8 +_,13 @@
+@@ -329,6 +_,11 @@
              }
          }
  
@@ -252,12 +268,9 @@
 +        }
 +
          if (chunkType == ChunkType.LEVELCHUNK) {
--            return new ImposterProtoChunk((LevelChunk)chunk, false);
-+            return this.loadStarlightLightData(level, new ImposterProtoChunk((LevelChunk)chunk, false)); // Paper - starlight
+             return new ImposterProtoChunk((LevelChunk)chunk);
          }
- 
-         ProtoChunk protoChunk = (ProtoChunk)chunk;
-@@ -311,11 +_,11 @@
+@@ -343,11 +_,11 @@
              protoChunk.setBlockEntityNbt(blockEntity);
          }
  
@@ -271,7 +284,7 @@
      }
  
      public static SerializableChunkData copyOf(ServerLevel level, ChunkAccess chunk) {
-@@ -325,21 +_,46 @@
+@@ -357,21 +_,46 @@
  
          ChunkPos pos = chunk.getPos();
          List<SerializableChunkData.SectionData> sectionData = new ArrayList<>();
@@ -332,10 +345,10 @@
  
          List<CompoundTag> blockEntities = new ArrayList<>(chunk.getBlockEntitiesPos().size());
  
-@@ -368,6 +_,27 @@
-             .map(shorts -> shorts != null && !shorts.isEmpty() ? new ShortArrayList(shorts) : null)
+@@ -401,6 +_,20 @@
              .toArray(ShortList[]::new);
          CompoundTag structureData = packStructureData(StructurePieceSerializationContext.fromLevel(level), pos, chunk.getAllStarts(), chunk.getAllReferences());
+         NoiseBiomeChunk noiseBiomeChunk = chunk instanceof ProtoChunk protoChunk ? protoChunk.getNoiseBiomeChunk() : null;
 +
 +        // Neo: serialize chunk data attachments
 +        CompoundTag attachmentData = null;
@@ -350,18 +363,11 @@
 +            auxLightData = levelChunk.getAuxLightManager(pos).serializeNBT();
 +        }
 +
-+        // CraftBukkit start - store chunk persistent data in nbt
-+        CompoundTag persistentDataContainer = null;
-+        if (!chunk.persistentDataContainer.isEmpty()) { // SPIGOT-6814: Always save PDC to account for 1.17 to 1.18 chunk upgrading.
-+            persistentDataContainer = chunk.persistentDataContainer.toTagCompound();
-+        }
-+        // CraftBukkit end
-+
          return new SerializableChunkData(
              level.palettedContainerFactory(),
              pos,
-@@ -385,7 +_,10 @@
-             sectionData,
+@@ -419,7 +_,12 @@
+             noiseBiomeChunk,
              entities,
              blockEntities,
 -            structureData
@@ -369,10 +375,12 @@
 +            attachmentData,
 +                auxLightData,
 +                persistentDataContainer
++            , attachmentData,
++            auxLightData
          );
      }
  
-@@ -423,6 +_,19 @@
+@@ -465,6 +_,19 @@
                  sectionTag.putByteArray("SkyLight", section.skyLight.getData());
              }
  
@@ -392,7 +400,7 @@
              if (!sectionTag.isEmpty()) {
                  sectionTag.putByte("Y", (byte)section.y);
                  sectionTags.add(sectionTag);
-@@ -449,6 +_,26 @@
+@@ -491,6 +_,14 @@
          this.heightmaps.forEach((type, data) -> heightmapsTag.put(type.getSerializationKey(), new LongArrayTag(data)));
          tag.put("Heightmaps", heightmapsTag);
          tag.put("structures", this.structureData);
@@ -403,36 +411,40 @@
 +        if (this.auxLightData != null) {
 +            tag.put(net.neoforged.neoforge.common.world.LevelChunkAuxiliaryLightManager.LIGHT_NBT_KEY, this.auxLightData);
 +        }
-+        // CraftBukkit start - store chunk persistent data in nbt
-+        if (this.persistentDataContainer != null) { // SPIGOT-6814: Always save PDC to account for 1.17 to 1.18 chunk upgrading.
-+            tag.put("ChunkBukkitValues", this.persistentDataContainer);
-+        }
-+        // CraftBukkit end
-+        // Paper start - starlight
-+        if (this.lightCorrect && !this.chunkStatus.isBefore(net.minecraft.world.level.chunk.status.ChunkStatus.LIGHT)) {
-+            // clobber vanilla value to force vanilla to relight
-+            tag.putBoolean("isLightOn", false);
-+            // store our light version
-+            tag.putInt(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.STARLIGHT_VERSION_TAG, ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.STARLIGHT_LIGHT_VERSION);
-+        }
-+        // Paper end - starlight
++
          return tag;
      }
  
-@@ -527,6 +_,12 @@
+@@ -539,6 +_,10 @@
+ 
+         for (Entry<Structure, StructureStart> entry : starts.entrySet()) {
+             Identifier key = structuresRegistry.getKey(entry.getKey());
++            // Neo: throw a more friendly error instead of the NPE on toString() below
++            if (key == null) {
++                throw new RuntimeException("StructureStart \"" + entry.getValue().getClass().getName() + "\": \"" + entry.getKey() + "\" unregistered, serializing impossible.");
++            }
+             startsTag.put(key.toString(), entry.getValue().createTag(context, pos));
+         }
+ 
+@@ -567,9 +_,15 @@
+             if (structure == null) {
+                 LOGGER.error("Unknown structure start: {}", id);
              } else {
-                 StructureStart start = StructureStart.loadStaticStart(context, startsTag.getCompoundOrEmpty(key), seed);
+-                StructureStart start = StructureStart.load(context, startsTag.getCompoundOrEmpty(key), seed, structure);
++                StructureStart start = StructureStart.loadStaticStart(context, startsTag.getCompoundOrEmpty(key), seed);
                  if (start != null) {
+-                    starts.put(structure, start);
 +                    // CraftBukkit start - load persistent data for structure start
 +                    Tag persistentBase = startsTag.getCompoundOrEmpty(key).get("StructureBukkitValues");
 +                    if (persistentBase instanceof CompoundTag persistentCompoundTag) {
 +                        start.persistentDataContainer.putAll(persistentCompoundTag);
 +                    }
 +                    // CraftBukkit end
-                     outmap.put(startFeature, start);
++                    outmap.put(startFeature, start);
                  }
              }
-@@ -585,6 +_,60 @@
+         }
+@@ -663,7 +_,61 @@
          }
      }
  
@@ -493,4 +505,5 @@
 +        }
 +        // Paper end - starlight - convert from record
      }
- }
+ 
+     public record StructureData(HolderGetter.Provider registryAccess, CompoundTag structuresTag) {

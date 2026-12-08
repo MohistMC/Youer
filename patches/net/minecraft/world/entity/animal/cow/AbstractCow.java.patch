@@ -1,34 +1,61 @@
 --- a/net/minecraft/world/entity/animal/cow/AbstractCow.java
 +++ b/net/minecraft/world/entity/animal/cow/AbstractCow.java
-@@ -28,6 +_,9 @@
+@@ -29,6 +_,9 @@
  import net.minecraft.world.item.Items;
  import net.minecraft.world.level.Level;
  import net.minecraft.world.level.block.state.BlockState;
 +import org.bukkit.craftbukkit.event.CraftEventFactory;
 +import org.bukkit.craftbukkit.inventory.CraftItemStack;
 +import org.bukkit.event.player.PlayerBucketFillEvent;
+ import org.jspecify.annotations.Nullable;
  
  public abstract class AbstractCow extends Animal {
-     private static final EntityDimensions BABY_DIMENSIONS = EntityTypes.COW.getDimensions().scale(0.5F).withEyeHeight(0.665F);
-@@ -39,9 +_,10 @@
-     @Override
-     protected void registerGoals() {
+@@ -43,7 +_,8 @@
          this.goalSelector.addGoal(0, new FloatGoal(this));
-+        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
          this.goalSelector.addGoal(1, new PanicGoal(this, 2.0));
          this.goalSelector.addGoal(2, new BreedGoal(this, 1.0));
 -        this.goalSelector.addGoal(3, new TemptGoal(this, 1.25, i -> i.is(ItemTags.COW_FOOD), false));
++        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
 +        this.goalSelector.addGoal(3, new TemptGoal(this, 1.25, i -> level().purpurConfig.cowFeedMushrooms > 0 && (i.is(net.minecraft.world.level.block.Blocks.RED_MUSHROOM.asItem()) || i.is(net.minecraft.world.level.block.Blocks.BROWN_MUSHROOM.asItem())) || i.is(ItemTags.COW_FOOD), false)); // Purpur - Cows eat mushrooms
          this.goalSelector.addGoal(4, new FollowParentGoal(this, 1.25));
          this.goalSelector.addGoal(5, new WaterAvoidingRandomStrollGoal(this, 1.0));
          this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 6.0F));
-@@ -88,12 +_,25 @@
+@@ -60,17 +_,17 @@
+     }
  
      @Override
-     public InteractionResult mobInteract(Player player, InteractionHand hand) {
-+        if (getRider() != null) return InteractionResult.PASS; // Purpur - Ridables
+-    public @Nullable SoundEvent getAmbientSound() {
++    protected @Nullable SoundEvent getAmbientSound() {
+         return this.getSoundSet().ambientSound().map(Holder::value).orElse(null);
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getHurtSound(DamageSource source) {
++    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
+         return this.getSoundSet().hurtSound().map(Holder::value).orElse(null);
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getDeathSound() {
++    protected @Nullable SoundEvent getDeathSound() {
+         return this.getSoundSet().deathSound().map(Holder::value).orElse(null);
+     }
+ 
+@@ -80,7 +_,7 @@
+     }
+ 
+     @Override
+-    public float getSoundVolume() {
++    protected float getSoundVolume() {
+         return 0.4F;
+     }
+ 
+@@ -93,7 +_,20 @@
          ItemStack itemStack = player.getItemInHand(hand);
          if (itemStack.is(Items.BUCKET) && !this.isBaby()) {
+             player.playSound(SoundEvents.COW_MILK);
+-            ItemStack bucketOrMilkBucket = ItemUtils.createFilledResult(itemStack, player, Items.MILK_BUCKET.getDefaultInstance());
++        if (getRider() != null) return InteractionResult.PASS; // Purpur - Ridables
 +            // CraftBukkit start - Got milk?
 +            PlayerBucketFillEvent event = CraftEventFactory.callPlayerBucketFillEvent(player.level(), player, this.blockPosition(), this.blockPosition(), null, itemStack, Items.MILK_BUCKET, hand);
 +
@@ -37,19 +64,15 @@
 +            }
 +            // CraftBukkit end
 +
-             player.playSound(SoundEvents.COW_MILK, 1.0F, 1.0F);
--            ItemStack bucketOrMilkBucket = ItemUtils.createFilledResult(itemStack, player, Items.MILK_BUCKET.getDefaultInstance());
 +            ItemStack bucketOrMilkBucket = ItemUtils.createFilledResult(itemStack, player, CraftItemStack.asNMSCopy(event.getItemStack())); // CraftBukkit
-             player.setItemInHand(hand, bucketOrMilkBucket);
-             return InteractionResult.SUCCESS;
 +            // Purpur start - Cows eat mushrooms - feed mushroom to change to mooshroom
 +        } else if (level().purpurConfig.cowFeedMushrooms > 0 && this.getType() != EntityTypes.MOOSHROOM && isMushroom(itemStack)) {
 +            return this.feedMushroom(player, itemStack);
 +            // Purpur end - Cows eat mushrooms
+             player.setItemInHand(hand, bucketOrMilkBucket);
+             return InteractionResult.SUCCESS;
          } else {
-             return super.mobInteract(player, hand);
-         }
-@@ -103,4 +_,69 @@
+@@ -105,4 +_,69 @@
      public EntityDimensions getDefaultDimensions(Pose pose) {
          return this.isBaby() ? BABY_DIMENSIONS : super.getDefaultDimensions(pose);
      }
