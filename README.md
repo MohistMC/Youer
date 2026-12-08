@@ -1,5 +1,5 @@
 <div align="center">
-  <h1 align="center">Youer 26.3</h1>
+  <h1 align="center">Youer 26.4</h1>
   <h3 align="center">Minecraft NeoForge Hybrid server implementing the Paper/Purpur API</h3>
 
   <p align="center">

@@ -5,21 +5,21 @@ import net.neoforged.nfrtgradle.CreateMinecraftArtifacts;
 import org.gradle.api.file.RegularFileProperty;
 import org.gradle.api.tasks.OutputFile;
 
-abstract class CreateCleanArtifacts extends CreateMinecraftArtifacts {
+public abstract class CreateCleanArtifacts extends CreateMinecraftArtifacts {
     /**
      * The unmodified downloaded client jar.
      */
     @OutputFile
-    abstract RegularFileProperty getRawClientJar();
+    public abstract RegularFileProperty getRawClientJar();
 
     /**
      * The unmodified downloaded server jar.
      */
     @OutputFile
-    abstract RegularFileProperty getRawServerJar();
+    public abstract RegularFileProperty getRawServerJar();
 
     @OutputFile
-    abstract RegularFileProperty getCleanJoinedJar();
+    public abstract RegularFileProperty getCleanJoinedJar();
 
     @Inject
     public CreateCleanArtifacts() {
