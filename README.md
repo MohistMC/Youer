@@ -7,7 +7,7 @@
       <img alt="GitHub Stars" src="https://img.shields.io/github/stars/MohistMC/Youer?logo=github">
     </a>
     <a href="https://neoforged.net/">
-      <img alt="NeoForge" src="https://img.shields.io/badge/NeoForge-26.3.0.119-FF8B00">
+      <img alt="NeoForge" src="https://img.shields.io/badge/NeoForge-26.4-FF8B00">
     </a>
     <a href="https://www.azul.com/downloads/?version=java-25-lts#zulu">
       <img alt="JDK" src="https://img.shields.io/badge/JDK-25.0.4.1+1-007396?logo=java&logoColor=white">
@@ -30,8 +30,8 @@
 ## 📊 Progress Status
 
 ✅ **Core Integration**
-- [x] NeoForge ([4dfee609d](https://github.com/neoforged/NeoForge/commit/4dfee609d))
-- [x] Paper ([d03ab77e91](https://github.com/PaperMC/Paper/commit/d03ab77e91))
+- [x] NeoForge ([762aac73d](https://github.com/neoforged/NeoForge/commit/762aac73d))
+- [x] Paper ([8e3e4c95a1](https://github.com/PaperMC/Paper/commit/8e3e4c95a1))
 - [x] Purpur ([e48fed001](https://github.com/PurpurMC/Purpur/commit/e48fed001))
 
 ## 📚 Documentation

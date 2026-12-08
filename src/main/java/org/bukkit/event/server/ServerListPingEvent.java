@@ -16,6 +16,8 @@ import org.bukkit.util.CachedServerIcon;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
+import org.jspecify.annotations.NullMarked;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Called when a server list ping is coming in. Displayed players can be
@@ -24,6 +26,7 @@ import org.jetbrains.annotations.NotNull;
  * <b>Note:</b> The players in {@link #iterator()} will not be shown in the
  * server info if {@link Bukkit#getHideOnlinePlayers()} is {@code true}.
  */
+@NullMarked
 public class ServerListPingEvent extends ServerEvent implements Iterable<Player> {
 
     private static final int MAGIC_PLAYER_COUNT = Integer.MIN_VALUE;
@@ -35,10 +38,11 @@ public class ServerListPingEvent extends ServerEvent implements Iterable<Player>
     private final int numPlayers;
     private Component motd;
     private int maxPlayers;
+    private @Nullable String contact;
 
     @ApiStatus.Internal
     @Deprecated(forRemoval = true)
-    public ServerListPingEvent(@NotNull final String hostname, @NotNull final SocketAddress address, @NotNull final String motd, final int numPlayers, final int maxPlayers) {
+    public ServerListPingEvent(final String hostname, final SocketAddress address, final String motd, final int numPlayers, final int maxPlayers) {
         super(true);
         Preconditions.checkArgument(numPlayers >= 0, "Cannot have negative number of players online", numPlayers);
         this.hostname = hostname;
@@ -50,7 +54,7 @@ public class ServerListPingEvent extends ServerEvent implements Iterable<Player>
 
     @ApiStatus.Internal
     @Deprecated(forRemoval = true)
-    protected ServerListPingEvent(@NotNull final String hostname, @NotNull final SocketAddress address, @NotNull final String motd, final int maxPlayers) {
+    protected ServerListPingEvent(final String hostname, final SocketAddress address, final String motd, final int maxPlayers) {
         super(true);
         this.numPlayers = MAGIC_PLAYER_COUNT;
         this.hostname = hostname;
@@ -61,24 +65,25 @@ public class ServerListPingEvent extends ServerEvent implements Iterable<Player>
 
     @ApiStatus.Internal
     @Deprecated(forRemoval = true)
-    public ServerListPingEvent(@NotNull final InetAddress address, @NotNull final Component motd, final int numPlayers, final int maxPlayers) {
-        this("", new InetSocketAddress(address, 0), motd, numPlayers, maxPlayers);
+    public ServerListPingEvent(final InetAddress address, final Component motd, final int numPlayers, final int maxPlayers) {
+        this("", new InetSocketAddress(address, 0), motd, numPlayers, maxPlayers, null);
     }
 
     @ApiStatus.Internal
-    public ServerListPingEvent(@NotNull final String hostname, @NotNull final SocketAddress address, @NotNull final Component motd, final int numPlayers, final int maxPlayers) {
+    public ServerListPingEvent(final String hostname, final SocketAddress address, final Component motd, final int numPlayers, final int maxPlayers, final @Nullable String contact) {
         super(true);
         this.hostname = hostname;
         this.address = address;
         this.motd = motd;
         this.numPlayers = numPlayers;
         this.maxPlayers = maxPlayers;
+        this.contact = contact;
     }
 
     @ApiStatus.Internal
     @Deprecated(forRemoval = true)
-    protected ServerListPingEvent(@NotNull final InetAddress address, @NotNull final Component motd, final int maxPlayers) {
-        this("", new InetSocketAddress(address, 0), motd, maxPlayers);
+    protected ServerListPingEvent(final InetAddress address, final Component motd, final int maxPlayers) {
+        this("", new InetSocketAddress(address, 0), motd, maxPlayers, null);
     }
 
     /*
@@ -87,12 +92,13 @@ public class ServerListPingEvent extends ServerEvent implements Iterable<Player>
      * count.
      */
     @ApiStatus.Internal
-    protected ServerListPingEvent(final @NotNull String hostname, final @NotNull SocketAddress address, final @NotNull Component motd, final int maxPlayers) {
+    protected ServerListPingEvent(final String hostname, final SocketAddress address, final Component motd, final int maxPlayers, final @Nullable String contact) {
         this.numPlayers = MAGIC_PLAYER_COUNT;
         this.hostname = hostname;
         this.address = address;
         this.motd = motd;
         this.maxPlayers = maxPlayers;
+        this.contact = contact;
     }
 
     /**
@@ -101,7 +107,6 @@ public class ServerListPingEvent extends ServerEvent implements Iterable<Player>
      *
      * @return The hostname
      */
-    @NotNull
     public String getHostname() {
         return this.hostname;
     }
@@ -228,6 +233,24 @@ public class ServerListPingEvent extends ServerEvent implements Iterable<Player>
      */
     public void setServerIcon(@UndefinedNullability("implementation dependent") CachedServerIcon icon) throws IllegalArgumentException, UnsupportedOperationException {
         throw new UnsupportedOperationException();
+    }
+
+    /**
+     * Gets the contact information for the server.
+     *
+     * @return the contact information, or {@code null} if not set
+     */
+    public @Nullable String getContact() {
+        return this.contact;
+    }
+
+    /**
+     * Sets the contact information for the server.
+     *
+     * @param contact the contact information, or {@code null} to unset
+     */
+    public void setContact(@Nullable String contact) {
+        this.contact = contact;
     }
 
     /**

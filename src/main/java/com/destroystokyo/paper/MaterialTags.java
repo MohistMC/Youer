@@ -254,7 +254,7 @@ public class MaterialTags {
      */
     public static final MaterialSetTag MUSIC_DISCS = new BuiltinMaterialSetTag(keyFor("music_discs"))
         .startsWith("MUSIC_DISC_")
-        .ensureSize("MUSIC_DISCS", 22).lock();
+        .ensureSize("MUSIC_DISCS", 23).lock();
 
     /**
      * Covers all ores.
@@ -367,7 +367,7 @@ public class MaterialTags {
      */
     public static final MaterialSetTag SPAWN_EGGS = new BuiltinMaterialSetTag(keyFor("spawn_eggs"))
         .endsWith("_SPAWN_EGG")
-        .ensureSize("SPAWN_EGGS", 88).lock();
+        .ensureSize("SPAWN_EGGS", 89).lock();
 
     /**
      * Covers all colors of stained glass.
