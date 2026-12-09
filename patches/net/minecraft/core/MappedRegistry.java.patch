@@ -9,6 +9,18 @@
      private final ResourceKey<? extends Registry<T>> key;
      private final ObjectList<Holder.Reference<T>> byId = new ObjectArrayList<>(256);
      private final Reference2IntMap<T> toId = Util.make(new Reference2IntOpenHashMap<>(), t -> t.defaultReturnValue(-1));
+@@ -37,6 +_,6 @@
+-    private final Reference2IntMap<T> toId = Util.make(new Reference2IntOpenHashMap<>(), t -> t.defaultReturnValue(-1));
+-    private final Map<Identifier, Holder.Reference<T>> byLocation = new HashMap<>();
+-    private final Map<ResourceKey<T>, Holder.Reference<T>> byKey = new HashMap<>();
+-    private final Map<T, Holder.Reference<T>> byValue = new IdentityHashMap<>();
+-    private final Map<ResourceKey<T>, RegistrationInfo> registrationInfos = new IdentityHashMap<>();
++    private final Reference2IntMap<T> toId = Util.make(new Reference2IntOpenHashMap<>(2048), t -> t.defaultReturnValue(-1)); // Paper - Perf: Use bigger expected size to reduce collisions
++    private final Map<Identifier, Holder.Reference<T>> byLocation = new HashMap<>(2048); // Paper - Perf: Use bigger expected size to reduce collisions
++    private final Map<ResourceKey<T>, Holder.Reference<T>> byKey = new HashMap<>(2048); // Paper - Perf: Use bigger expected size to reduce collisions
++    private final Map<T, Holder.Reference<T>> byValue = new IdentityHashMap<>(2048); // Paper - Perf: Use bigger expected size to reduce collisions
++    private final Map<ResourceKey<T>, RegistrationInfo> registrationInfos = new HashMap<>(2048); // Paper - Perf: Use bigger expected size to reduce collisions
+     private Lifecycle registryLifecycle;
 @@ -45,12 +_,33 @@
      private @Nullable DataComponentLookup<T> componentLookup;
      private boolean frozen;
@@ -64,7 +76,7 @@
          if (this.byLocation.containsKey(key.identifier())) {
              throw (IllegalStateException)DevUtil.pauseInIde(new IllegalStateException("Adding duplicate key '" + key + "' to registry"));
          }
-@@ -108,16 +_,19 @@
+@@ -108,16 +_,20 @@
              holder.bindKey(key);
          } else {
              holder = this.byKey.computeIfAbsent(key, k -> Holder.Reference.createStandAlone(this, (ResourceKey<T>)k));
@@ -80,6 +92,7 @@
          this.toId.put(value, newId);
          this.registrationInfos.put(key, registrationInfo);
          this.registryLifecycle = this.registryLifecycle.add(registrationInfo.lifecycle());
++        this.temporaryUnfrozenMap.put(key.identifier(), value); // Paper - support pre-filling in registry mod API
 +        // Neo: invoked add callbacks
 +        this.addCallbacks.forEach(addCallback -> addCallback.onAdd(this, newId, key, value));
          return holder;
@@ -150,7 +163,7 @@
      @Override
      public Registry<T> freeze() {
          if (this.frozen) {
-@@ -279,11 +_,10 @@
+@@ -279,11 +_,11 @@
          }
  
          this.frozen = true;
@@ -159,7 +172,7 @@
          List<Identifier> unboundEntries = this.byKey
              .entrySet()
              .stream()
--            .filter(e -> !e.getValue().isBound())
+             .filter(e -> !e.getValue().isBound())
              .map(e -> e.getKey().identifier())
              .sorted()
              .toList();
