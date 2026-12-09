@@ -1,6 +1,13 @@
 --- a/net/minecraft/world/item/ProjectileWeaponItem.java
 +++ b/net/minecraft/world/item/ProjectileWeaponItem.java
-@@ -24,12 +_,34 @@
+@@ -19,17 +_,41 @@
+ public abstract class ProjectileWeaponItem extends Item {
+     public static final Predicate<ItemStack> ARROW_ONLY = itemStack -> itemStack.is(ItemTags.ARROWS);
+     public static final Predicate<ItemStack> ARROW_OR_FIREWORK = ARROW_ONLY.or(itemStack -> itemStack.is(Items.FIREWORK_ROCKET));
++    public static final ThreadLocal<Float> shoot$drawStrength = ThreadLocal.withInitial(() -> 1.0F);
++    public static final ThreadLocal<Boolean> draw$consume = ThreadLocal.withInitial(() -> true);
+ 
+     public ProjectileWeaponItem(Item.Properties properties) {
          super(properties);
      }
  
@@ -35,6 +42,14 @@
      public static ItemStack getHeldProjectile(LivingEntity entity, Predicate<ItemStack> valid) {
          if (valid.test(entity.getItemInHand(InteractionHand.OFF_HAND))) {
              return entity.getItemInHand(InteractionHand.OFF_HAND);
+@@ -51,6 +_,7 @@
+         boolean isCrit,
+         @Nullable LivingEntity targetOverride
+     ) {
++        float drawStrength = shoot$drawStrength.get();
+         float maxAngle = EnchantmentHelper.processProjectileSpread(level, weapon, shooter, 0.0F);
+         float angleStep = projectiles.size() == 1 ? 0.0F : 2.0F * maxAngle / (projectiles.size() - 1);
+         float angleOffset = (projectiles.size() - 1) % 2 * angleStep / 2.0F;
 @@ -62,12 +_,27 @@
                  float angle = angleOffset + direction * ((i + 1) / 2) * angleStep;
                  direction = -direction;
@@ -69,16 +84,32 @@
                  weapon.hurtAndBreak(this.getDurabilityUse(projectile), shooter, hand.asEquipmentSlot());
                  if (weapon.isEmpty()) {
                      break;
-@@ -97,7 +_,8 @@
+@@ -97,10 +_,15 @@
              arrow.setCritArrow(true);
          }
  
 -        return arrow;
++        arrow.setActualEnchantments(weapon.getEnchantments()); // Purpur - Add an option to fix MC-3304 projectile looting
++
 +        // Neo: allow modded weapons to provide custom projectile entities
 +        return this.customArrow(arrow, projectile, weapon);
      }
  
      protected static List<ItemStack> draw(ItemStack weapon, ItemStack projectile, LivingEntity shooter) {
++        boolean consume = draw$consume.get();
++        draw$consume.remove();
+         if (projectile.isEmpty()) {
+             return List.of();
+         }
+@@ -110,7 +_,7 @@
+         ItemStack projectileCopy = projectile.copy();
+ 
+         for (int i = 0; i < numProjectiles; i++) {
+-            ItemStack drawnStack = useAmmo(weapon, i == 0 ? projectile : projectileCopy, shooter, i > 0);
++            ItemStack drawnStack = useAmmo(weapon, i == 0 ? projectile : projectileCopy, shooter, !consume || i > 0);
+             if (!drawnStack.isEmpty()) {
+                 drawn.add(drawnStack);
+             }
 @@ -120,7 +_,8 @@
      }
  
@@ -89,7 +120,7 @@
              ? EnchantmentHelper.processAmmoUse(serverLevel, weapon, projectile, 1)
              : 0;
          if (ammoToUse > projectile.getCount()) {
-@@ -139,5 +_,23 @@
+@@ -139,5 +_,20 @@
          }
  
          return used;
@@ -97,10 +128,7 @@
 +
 +    /// Neo: {@return the arrow entity to spawn}
 +    public AbstractArrow customArrow(AbstractArrow arrow, ItemStack projectileStack, ItemStack weaponStack) {
-+        arrow.setActualEnchantments(weapon.getEnchantments()); // Purpur - Add an option to fix MC-3304 projectile looting
-+        return customArrow(arrow, projectile, weapon);
-+        boolean consume = draw$consume.get();
-+        draw$consume.remove();
++        return arrow;
 +    }
 +
 +    /// Neo: Controls what ammo ItemStack that Creative Mode should return if the player has no valid ammo in inventory.

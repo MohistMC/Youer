@@ -1,33 +1,40 @@
 --- a/net/minecraft/world/entity/projectile/FishingHook.java
 +++ b/net/minecraft/world/entity/projectile/FishingHook.java
-@@ -56,19 +_,42 @@
-     private static final Logger LOGGER = LogUtils.getLogger();
-     private final RandomSource synchronizedRandom = RandomSource.create(0L);
-     private boolean biting;
--    public int outOfWaterTime;
-+    private int outOfWaterTime;
-     private static final int MAX_OUT_OF_WATER_TIME = 10;
--    private static final EntityDataAccessor<Integer> DATA_HOOKED_ENTITY = SynchedEntityData.defineId(FishingHook.class, EntityDataSerializers.INT);
-+// CraftBukkit start
+@@ -18,6 +_,7 @@
+ import net.minecraft.sounds.SoundEvents;
+ import net.minecraft.stats.Stats;
+ import net.minecraft.tags.FluidTags;
++import net.minecraft.world.InteractionHand;
+ import net.minecraft.tags.ItemTags;
+ import net.minecraft.util.Mth;
+ import net.minecraft.util.RandomSource;
+@@ -51,6 +_,9 @@
+ import net.minecraft.world.phys.Vec3;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
 +import org.bukkit.entity.FishHook;
 +import org.bukkit.event.entity.EntityRemoveEvent;
 +import org.bukkit.event.player.PlayerFishEvent;
+ 
+ public class FishingHook extends Projectile {
+     private static final Logger LOGGER = LogUtils.getLogger();
+@@ -58,7 +_,10 @@
+     private boolean biting;
+     public int outOfWaterTime;
+     private static final int MAX_OUT_OF_WATER_TIME = 10;
+-    private static final EntityDataAccessor<Integer> DATA_HOOKED_ENTITY = SynchedEntityData.defineId(FishingHook.class, EntityDataSerializers.INT);
++// CraftBukkit start
 +// CraftBukkit end
 +
 +    public static final EntityDataAccessor<Integer> DATA_HOOKED_ENTITY = SynchedEntityData.defineId(FishingHook.class, EntityDataSerializers.INT);
      private static final EntityDataAccessor<Boolean> DATA_BITING = SynchedEntityData.defineId(FishingHook.class, EntityDataSerializers.BOOLEAN);
      private int life;
      private int nibble;
--    public int timeUntilLured;
--    public int timeUntilHooked;
--    public float fishAngle;
-+    private int timeUntilLured;
-+    private int timeUntilHooked;
-+    private float fishAngle;
+@@ -67,13 +_,30 @@
+     public float fishAngle;
      private boolean openWater = true;
      private static final float GRAVITY = 0.03F;
 -    private @Nullable Entity hookedIn;
--    public FishingHook.FishHookState currentState = FishingHook.FishHookState.FLYING;
 +    public @Nullable Entity hookedIn;
 +    // CraftBukkit start - Extra variables to enable modification of fishing wait time, values are minecraft defaults
 +    public int minWaitTime = 100;
@@ -42,14 +49,19 @@
 +    public float maxFishHookDistance = 32F;
 +    // CraftBukkit end
 +
+     public FishingHook.FishHookState currentState = FishingHook.FishHookState.FLYING;
+     private final int luck;
+     private final int lureSpeed;
+ 
+     private FishingHook(EntityType<? extends FishingHook> type, Level level, int luck, int lureSpeed) {
+         super(type, level);
 +        // Paper start - Configurable fishing time ranges
 +        this.minWaitTime = level.paperConfig().fishingTimeRange.minimum;
 +        this.maxWaitTime = level.paperConfig().fishingTimeRange.maximum;
 +        // Paper end - Configurable fishing time ranges
-+    private FishingHook.FishHookState currentState = FishingHook.FishHookState.FLYING;
-     private final int luck;
-     private final int lureSpeed;
- 
+         this.luck = Math.max(0, luck);
+         this.lureSpeed = Math.max(0, lureSpeed);
+     }
 @@ -176,12 +_,14 @@
              if (this.currentState == FishingHook.FishHookState.FLYING) {
                  if (this.hookedIn != null) {
@@ -94,15 +106,6 @@
          this.hitTargetOrDeflectSelf(hitResult);
      }
  
-@@ -289,7 +_,7 @@
-         this.setDeltaMovement(this.getDeltaMovement().normalize().scale(hitResult.distanceTo(this)));
-     }
- 
--    public void setHookedEntity(@Nullable Entity hookedIn) {
-+    private void setHookedEntity(@Nullable Entity hookedIn) {
-         this.hookedIn = hookedIn;
-         this.getEntityData().set(DATA_HOOKED_ENTITY, hookedIn == null ? 0 : hookedIn.getId() + 1);
-     }
 @@ -298,11 +_,11 @@
          ServerLevel serverLevel = (ServerLevel)this.level();
          int fishingSpeed = 1;
@@ -178,15 +181,37 @@
  
      public boolean calculateOpenWater(BlockPos blockPos) {
          FishingHook.OpenWaterType previousLayer = FishingHook.OpenWaterType.INVALID;
-@@ -448,6 +_,7 @@
+@@ -444,36 +_,62 @@
+     protected void readAdditionalSaveData(ValueInput input) {
+     }
+ 
++    @Deprecated
+     public int retrieve(ItemStack rod) {
++        return this.retrieve(rod, InteractionHand.MAIN_HAND);
++    }
++
++    public int retrieve(ItemStack rod, InteractionHand hand) {
          Player owner = this.getPlayerOwner();
          if (!this.level().isClientSide() && owner != null && !this.shouldStopFishing(owner)) {
              int dmg = 0;
 +            net.neoforged.neoforge.event.entity.player.ItemFishedEvent event = null;
              if (this.hookedIn != null) {
-                 this.pullEntity(this.hookedIn);
-                 CriteriaTriggers.FISHING_ROD_HOOKED.trigger((ServerPlayer)owner, rod, this, Collections.emptyList());
-@@ -458,10 +_,35 @@
+-                this.pullEntity(this.hookedIn);
+-                CriteriaTriggers.FISHING_ROD_HOOKED.trigger((ServerPlayer)owner, rod, this, Collections.emptyList());
+-                this.level().broadcastEntityEvent(this, (byte)31);
+-                dmg = this.hookedIn instanceof ItemEntity ? 3 : 5;
++                PlayerFishEvent playerFishEvent = new PlayerFishEvent((org.bukkit.entity.Player) owner.getBukkitEntity(), this.hookedIn.getBukkitEntity(), (FishHook) this.getBukkitEntity(), org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(hand), PlayerFishEvent.State.CAUGHT_ENTITY); // Paper - Add hand parameter to PlayerFishEvent
++                if (!playerFishEvent.callEvent()) {
++                    return 0;
++                }
++                if (this.hookedIn != null) { // Paper - re-check to see if there is a hooked entity
++                    this.pullEntity(this.hookedIn);
++                    CriteriaTriggers.FISHING_ROD_HOOKED.trigger((ServerPlayer)owner, rod, this, Collections.emptyList());
++                    this.level().broadcastEntityEvent(this, (byte)31);
++                    dmg = this.hookedIn instanceof ItemEntity ? 3 : 5;
++                } // Paper - re-check to see if there is a hooked entity
+             } else if (this.nibble > 0) {
+                 LootParams params = new LootParams.Builder((ServerLevel)this.level())
                      .withParameter(LootContextParams.ORIGIN, this.position())
                      .withParameter(LootContextParams.TOOL, rod)
                      .withParameter(LootContextParams.THIS_ENTITY, this)
@@ -198,41 +223,59 @@
 +                event = new net.neoforged.neoforge.event.entity.player.ItemFishedEvent(items, this.onGround() ? 2 : 1, this);
 +                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(event);
 +                if (event.isCanceled()) {
-+                // CraftBukkit start
-+                PlayerFishEvent playerFishEvent = new PlayerFishEvent((org.bukkit.entity.Player) owner.getBukkitEntity(), null, (FishHook) this.getBukkitEntity(), org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(hand), PlayerFishEvent.State.IN_GROUND); // Paper - Add hand parameter to PlayerFishEvent
-+                this.level().getCraftServer().getPluginManager().callEvent(playerFishEvent);
-+
-+                if (playerFishEvent.isCancelled()) {
-+                    return 0;
-+                }
-+                // CraftBukkit end
-+            // CraftBukkit start
-+            if (dmg == 0) {
-+                PlayerFishEvent playerFishEvent = new PlayerFishEvent((org.bukkit.entity.Player) owner.getBukkitEntity(), null, (FishHook) this.getBukkitEntity(), org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(hand), PlayerFishEvent.State.REEL_IN); // Paper - Add hand parameter to PlayerFishEvent
-+                this.level().getCraftServer().getPluginManager().callEvent(playerFishEvent);
-+                if (playerFishEvent.isCancelled()) {
-+                    return 0;
-+                }
-+            }
-+            // CraftBukkit end
-+            this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
-+            if (event != null) return event.getRodDamage();
++                    this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
 +                    return event.getRodDamage();
 +                }
                  CriteriaTriggers.FISHING_ROD_HOOKED.trigger((ServerPlayer)owner, rod, this, items);
  
                  for (ItemStack itemStack : items) {
-@@ -487,6 +_,9 @@
+                     ItemEntity entity = new ItemEntity(this.level(), this.getX(), this.getY(), this.getZ(), itemStack);
++                    PlayerFishEvent playerFishEvent = new PlayerFishEvent((org.bukkit.entity.Player) owner.getBukkitEntity(), entity.getBukkitEntity(), (FishHook) this.getBukkitEntity(), org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(hand), PlayerFishEvent.State.CAUGHT_FISH); // Paper - Add hand parameter to PlayerFishEvent
++                    playerFishEvent.setExpToDrop(this.random.nextInt(6) + 1);
++                    if (!playerFishEvent.callEvent()) {
++                        return 0;
++                    }
+                     double xa = owner.getX() - this.getX();
+                     double ya = owner.getY() - this.getY();
+                     double za = owner.getZ() - this.getZ();
+                     double speed = 0.1;
+                     entity.setDeltaMovement(xa * 0.1, ya * 0.1 + Math.sqrt(Math.sqrt(xa * xa + ya * ya + za * za)) * 0.08, za * 0.1);
+                     this.level().addFreshEntity(entity);
+-                    owner.level()
+-                        .addFreshEntity(new ExperienceOrb(owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ() + 0.5, this.random.nextInt(6) + 1));
++                    if (playerFishEvent.getExpToDrop() > 0) { // CraftBukkit - custom exp
++                        owner.level()
++                            .addFreshEntity(new ExperienceOrb(owner.level(), owner.getX(), owner.getY() + 0.5, owner.getZ() + 0.5, playerFishEvent.getExpToDrop()));
++                    }
+                     if (itemStack.is(ItemTags.FISHES)) {
+                         owner.awardStat(Stats.FISH_CAUGHT, 1);
+                     }
+@@ -483,10 +_,23 @@
              }
  
-             this.discard();
+             if (this.onGround()) {
++                PlayerFishEvent playerFishEvent = new PlayerFishEvent((org.bukkit.entity.Player) owner.getBukkitEntity(), null, (FishHook) this.getBukkitEntity(), org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(hand), PlayerFishEvent.State.IN_GROUND); // Paper - Add hand parameter to PlayerFishEvent
++                if (!playerFishEvent.callEvent()) {
++                    return 0;
++                }
+                 dmg = 2;
+             }
++            if (dmg == 0) {
++                PlayerFishEvent playerFishEvent = new PlayerFishEvent((org.bukkit.entity.Player) owner.getBukkitEntity(), null, (FishHook) this.getBukkitEntity(), org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(hand), PlayerFishEvent.State.REEL_IN); // Paper - Add hand parameter to PlayerFishEvent
++                if (!playerFishEvent.callEvent()) {
++                    return 0;
++                }
++            }
+ 
+-            this.discard();
++            this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
 +            if (event != null) {
 +                return event.getRodDamage();
 +            }
              return dmg;
          } else {
              return 0;
-@@ -503,11 +_,11 @@
+@@ -503,7 +_,7 @@
      }
  
      @Override
@@ -241,11 +284,6 @@
          return 0.03F;
      }
  
--    public void pullEntity(Entity entity) {
-+    protected void pullEntity(Entity entity) {
-         Entity owner = this.getOwner();
-         if (owner != null && entity.canSimulateMovement()) {
-             Vec3 delta = new Vec3(owner.getX() - this.getX(), owner.getY() - this.getY(), owner.getZ() - this.getZ()).scale(0.1);
 @@ -523,7 +_,14 @@
      @Override
      public void remove(Entity.RemovalReason reason) {
@@ -262,7 +300,7 @@
      }
  
      @Override
-@@ -569,11 +_,11 @@
+@@ -569,7 +_,7 @@
          if (this.getPlayerOwner() == null) {
              int ownerId = packet.getData();
              LOGGER.error("Failed to recreate fishing hook on client. {} (id: {}) is not a valid owner.", this.level().getEntity(ownerId), ownerId);
@@ -271,8 +309,3 @@
          }
      }
  
--    public enum FishHookState {
-+    private enum FishHookState {
-         FLYING,
-         HOOKED_IN_ENTITY,
-         BOBBING;

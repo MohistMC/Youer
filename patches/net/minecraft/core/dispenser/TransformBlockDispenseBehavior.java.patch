@@ -1,0 +1,16 @@
+--- a/net/minecraft/core/dispenser/TransformBlockDispenseBehavior.java
++++ b/net/minecraft/core/dispenser/TransformBlockDispenseBehavior.java
+@@ -27,7 +_,12 @@
+         Vec3 positionAtEdgeOfBlock = Vec3.atCenterOf(source.pos()).relative(direction, 0.5000099999997474);
+         BlockHitResult hitResult = new BlockHitResult(positionAtEdgeOfBlock, direction.getOpposite(), pos, false);
+         UseOnContext context = UseOnContext.nonPlayer(source.level(), dispensed, hitResult);
+-        return this.transformer.value().transformBlock(context) instanceof InteractionResult.Success success
++        // Paper start - BlockDispenseEvent
++        final DispenseResult eventResult = org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockDispenseEvent(source, pos, dispensed, this);
++        if (eventResult != null) return eventResult;
++        final InteractionResult interactionResult = this.transformer.value().transformBlock(context, this.transformer);
++        // Paper end - BlockDispenseEvent
++        return interactionResult instanceof InteractionResult.Success success
+             ? DispenseBehavior.DispenseResult.success(Objects.requireNonNullElse(success.heldItemTransformedTo(), dispensed))
+             : DispenseBehavior.DispenseResult.failure();
+     }

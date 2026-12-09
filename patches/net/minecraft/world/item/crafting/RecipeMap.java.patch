@@ -1,20 +1,17 @@
 --- a/net/minecraft/world/item/crafting/RecipeMap.java
 +++ b/net/minecraft/world/item/crafting/RecipeMap.java
-@@ -14,8 +_,8 @@
+@@ -1,5 +_,6 @@
+ package net.minecraft.world.item.crafting;
  
- public class RecipeMap {
-     public static final RecipeMap EMPTY = new RecipeMap(ImmutableMultimap.of(), Map.of());
--    public Multimap<RecipeType<?>, RecipeHolder<?>> byType;
--    public final Map<ResourceKey<Recipe<?>>, RecipeHolder<?>> byKey;
-+    private Multimap<RecipeType<?>, RecipeHolder<?>> byType;
-+    private final Map<ResourceKey<Recipe<?>>, RecipeHolder<?>> byKey;
- 
-     private RecipeMap(Multimap<RecipeType<?>, RecipeHolder<?>> byType, Map<ResourceKey<Recipe<?>>, RecipeHolder<?>> byKey) {
-         this.byType = byType;
-@@ -30,7 +_,106 @@
++import com.google.common.collect.Maps;
+ import com.google.common.collect.ImmutableMap;
+ import com.google.common.collect.ImmutableMultimap;
+ import com.google.common.collect.Multimap;
+@@ -30,7 +_,76 @@
              byType.put(recipe.value().getType(), legacyRecipeHolder);
              byKey.put(recipe.key(), legacyRecipeHolder);
          });
+-        return new RecipeMap(byType.build(), byKey.build());
 +        return new RecipeMap(byType.build(), com.google.common.collect.Maps.newLinkedHashMap(byKey.build())); // CraftBukkit - mutable byKey
 +    }
 +
@@ -69,36 +66,6 @@
 +    // Paper end - replace removeRecipe implementation
 +
 +    // Neo: handle ordering according to any recipe priorities
-+    public void order(it.unimi.dsi.fastutil.objects.Object2IntMap<ResourceKey<net.minecraft.world.item.crafting.Recipe<?>>> recipePriorities) {
-+        it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap<java.util.List<RecipeHolder<?>>> priorityBuilder = new it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap<>();
-+        com.google.common.collect.LinkedListMultimap<RecipeType<?>, RecipeHolder<?>> finalBuilder = com.google.common.collect.LinkedListMultimap.create();
-+
-+        for (RecipeHolder<?> recipeholder : this.byKey.values()) {
-+            int priority = recipePriorities.getOrDefault(recipeholder.id(), 0);
-+            priorityBuilder.computeIfAbsent(priority, p -> new java.util.ArrayList<>()).add(recipeholder);
-+        }
-+
-+        for (var list : priorityBuilder.reversed().values()) {
-+            for (RecipeHolder<?> recipeHolder : list) {
-+                finalBuilder.put(recipeHolder.value().getType(), recipeHolder);
-+            }
-+        }
-+
-+        this.byType = ImmutableMultimap.copyOf(finalBuilder);
-+    }
-+
-+    /// Neo: add factory method for RecipeMap holding recipes synced to the client
-+    public static RecipeMap createClient(java.util.List<RecipeHolder<?>> recipes) {
-+        Builder<RecipeType<?>, RecipeHolder<?>> byType = ImmutableMultimap.builder();
-+        com.google.common.collect.ImmutableMap.Builder<ResourceKey<Recipe<?>>, RecipeHolder<?>> byKey = ImmutableMap.builder();
-+        for (RecipeHolder<?> recipe : recipes) {
-+            byType.put(recipe.value().getType(), recipe);
-+            byKey.put(recipe.id(), recipe);
-+        }
-         return new RecipeMap(byType.build(), byKey.build());
-+    }
-+
-+    /// Neo: apply ordering according to the given recipe priorities
 +    public void order(it.unimi.dsi.fastutil.objects.Object2IntMap<ResourceKey<net.minecraft.world.item.crafting.Recipe<?>>> recipePriorities) {
 +        it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap<java.util.List<RecipeHolder<?>>> priorityBuilder = new it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap<>();
 +        com.google.common.collect.LinkedListMultimap<RecipeType<?>, RecipeHolder<?>> finalBuilder = com.google.common.collect.LinkedListMultimap.create();

@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/level/DistanceManager.java
 +++ b/net/minecraft/server/level/DistanceManager.java
-@@ -31,29 +_,62 @@
+@@ -31,7 +_,7 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
@@ -9,29 +9,23 @@
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final int PLAYER_TICKET_LEVEL = ChunkLevel.byStatus(FullChunkStatus.ENTITY_TICKING);
      private final Long2ObjectMap<ObjectSet<ServerPlayer>> playersPerChunk = new Long2ObjectOpenHashMap<>();
--    private final LoadingChunkTracker loadingChunkTracker;
--    private final SimulationChunkTracker simulationChunkTracker;
-+    // Paper - rewrite chunk system
-     public final TicketStorage ticketStorage;
--    private final DistanceManager.FixedPlayerDistanceChunkTracker naturalSpawnChunkCounter = new DistanceManager.FixedPlayerDistanceChunkTracker(8);
--    private final DistanceManager.PlayerTicketTracker playerTicketManager = new DistanceManager.PlayerTicketTracker(32);
--    protected final Set<ChunkHolder> chunksToUpdateFutures = new ReferenceOpenHashSet<>();
--    private final ThrottlingChunkTaskDispatcher ticketDispatcher;
--    private final LongSet ticketsToRelease = new LongOpenHashSet();
--    private final Executor mainThreadExecutor;
+@@ -44,16 +_,60 @@
+     private final ThrottlingChunkTaskDispatcher ticketDispatcher;
+     private final LongSet ticketsToRelease = new LongOpenHashSet();
+     private final Executor mainThreadExecutor;
 -    public int simulationDistance = 10;
++    private int simulationDistance = 10;
 +    // Paper - chunk tick iteration optimisation
 +    // Paper - rewrite chunk system
  
 -    protected DistanceManager(TicketStorage ticketStorage, Executor executor, Executor mainThreadExecutor) {
 +    protected DistanceManager(final TicketStorage ticketStorage, final Executor executor, final Executor mainThreadExecutor) {
          this.ticketStorage = ticketStorage;
--        this.loadingChunkTracker = new LoadingChunkTracker(this, ticketStorage);
--        this.simulationChunkTracker = new SimulationChunkTracker(ticketStorage);
-+        // Paper - rewrite chunk system
+         this.loadingChunkTracker = new LoadingChunkTracker(this, ticketStorage);
+         this.simulationChunkTracker = new SimulationChunkTracker(ticketStorage);
          TaskScheduler<Runnable> mainThreadTaskScheduler = TaskScheduler.wrapExecutor("player ticket throttler", mainThreadExecutor);
--        this.ticketDispatcher = new ThrottlingChunkTaskDispatcher(mainThreadTaskScheduler, executor, 4);
--        this.mainThreadExecutor = mainThreadExecutor;
+         this.ticketDispatcher = new ThrottlingChunkTaskDispatcher(mainThreadTaskScheduler, executor, 4);
+         this.mainThreadExecutor = mainThreadExecutor;
 -    }
 +        this.ticketStorage.moonrise$setChunkMap(this.moonrise$getChunkMap()); // Paper - rewrite chunk system
 +    }
@@ -79,6 +73,32 @@
  
      protected abstract boolean isChunkToRemove(final long node);
  
+@@ -84,6 +_,12 @@
+             return false;
+         }
+ 
++        // CraftBukkit start - SPIGOT-7780: Call chunk unload events before updateHighestAllowedStatus
++        for (final ChunkHolder chunksToUpdateFuture : this.chunksToUpdateFutures) {
++            chunksToUpdateFuture.callEventIfUnloading(scheduler);
++        }
++        // CraftBukkit end - SPIGOT-7780: Call chunk unload events before updateHighestAllowedStatus
++
+         for (ChunkHolder chunksToUpdateFuture : this.chunksToUpdateFutures) {
+             chunksToUpdateFuture.updateHighestAllowedStatus(scheduler);
+         }
+@@ -130,8 +_,10 @@
+         ChunkPos chunk = pos.chunk();
+         long chunkPos = chunk.pack();
+         ObjectSet<ServerPlayer> chunkPlayers = this.playersPerChunk.get(chunkPos);
+-        chunkPlayers.remove(player);
+-        if (chunkPlayers.isEmpty()) {
++        // Paper start - some state corruption happens here, don't crash, clean up gracefully
++        if (chunkPlayers != null) chunkPlayers.remove(player);
++        if (chunkPlayers == null || chunkPlayers.isEmpty()) {
++        // Paper end - some state corruption happens here, don't crash, clean up gracefully
+             this.playersPerChunk.remove(chunkPos);
+             this.naturalSpawnChunkCounter.update(chunkPos, Integer.MAX_VALUE, false);
+             this.playerTicketManager.update(chunkPos, Integer.MAX_VALUE, false);
 @@ -208,19 +_,19 @@
          protected final Long2ByteMap chunks = new Long2ByteOpenHashMap();
          protected final int maxDistance;
@@ -98,7 +118,7 @@
  
          @Override
 -        protected void setLevel(long node, int level) {
-+        protected void setLevel(final long node, final int level) {
++        public void setLevel(final long node, final int level) {
              byte oldLevel;
              if (level > this.maxDistance) {
                  oldLevel = this.chunks.remove(node);
@@ -121,17 +141,12 @@
              ObjectSet<ServerPlayer> players = DistanceManager.this.playersPerChunk.get(chunkPos);
              return players != null && !players.isEmpty();
          }
-@@ -249,23 +_,24 @@
-         }
-     }
- 
-+/*  // Paper - rewrite chunk system
+@@ -252,20 +_,20 @@
      private class PlayerTicketTracker extends DistanceManager.FixedPlayerDistanceChunkTracker {
          private int viewDistance;
--        private final Long2IntMap toUpdateFromLevel = new Long2IntOpenHashMap();
+         private final Long2IntMap toUpdateFromLevel = new Long2IntOpenHashMap();
 -        private final Long2IntMap queueLevels = new Long2IntOpenHashMap();
 +        private final Long2IntMap queueLevels = Long2IntMaps.synchronize(new Long2IntOpenHashMap());
-+        private final LongSet toUpdate = new LongOpenHashSet();
  
 -        protected PlayerTicketTracker(int maxDistance) {
 +        protected PlayerTicketTracker(final int maxDistance) {
@@ -142,9 +157,8 @@
  
          @Override
 -        protected void onLevelChange(long node, int oldLevel, int level) {
--            this.toUpdateFromLevel.putIfAbsent(node, oldLevel);
 +        protected void onLevelChange(final long node, final int oldLevel, final int level) {
-+            this.toUpdate.add(node);
+             this.toUpdateFromLevel.putIfAbsent(node, oldLevel);
          }
  
 -        public void updateViewDistance(int viewDistance) {
@@ -157,11 +171,11 @@
          }
  
 -        private void onLevelChange(long key, boolean saw, boolean sees) {
-+        private void onLevelChange(final long key, final int level, final boolean saw, final boolean sees) {
++        private void onLevelChange(final long key, final boolean saw, final boolean sees) {
              if (saw != sees) {
                  Ticket ticket = new Ticket(TicketType.PLAYER_LOADING, DistanceManager.PLAYER_TICKET_LEVEL);
                  if (sees) {
-@@ -320,8 +_,8 @@
+@@ -320,7 +_,7 @@
              }
          }
  
@@ -169,6 +183,4 @@
 +        private boolean haveTicketFor(final int level) {
              return level <= this.viewDistance;
          }
--    }
-+    }*/  // Paper - rewrite chunk system
- }
+     }

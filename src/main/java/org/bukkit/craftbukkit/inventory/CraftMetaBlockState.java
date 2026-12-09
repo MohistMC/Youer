@@ -120,7 +120,7 @@ public class CraftMetaBlockState extends CraftMetaItem implements BlockStateMeta
             // Paper end - store data in a DataComponentMap to be used to construct CraftBlockEntityStates
             // Mark applied components as handled
             for (DataComponentType<?> seen : applied) {
-                this.unhandledTags.clear(seen);
+                this.unhandledClearType(seen);
             }
             // Only set blockEntityTag if something was applied
             if (!applied.isEmpty()) {

@@ -1,13 +1,6 @@
 --- a/net/minecraft/world/level/block/LeavesBlock.java
 +++ b/net/minecraft/world/level/block/LeavesBlock.java
-@@ -1,6 +_,5 @@
- package net.minecraft.world.level.block;
- 
--import java.util.Optional;
- import java.util.OptionalInt;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Direction;
-@@ -29,16 +_,18 @@
+@@ -29,6 +_,8 @@
  
  import net.neoforged.neoforge.common.IShearable;
  
@@ -16,18 +9,6 @@
  public class LeavesBlock extends Block implements SimpleWaterloggedBlock, IShearable {
      public static final int DECAY_DISTANCE = 7;
      public static final IntegerProperty DISTANCE = BlockStateProperties.DISTANCE;
-     public static final BooleanProperty PERSISTENT = BlockStateProperties.PERSISTENT;
-     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
--    protected final Optional<AmbientLeavesBlockSoundPlayer> ambientLeavesBlockSoundPlayer;
-+    protected final AmbientLeavesBlockSoundPlayer ambientLeavesBlockSoundPlayer;
-     private static final int TICK_DELAY = 1;
-     private static volatile boolean cutoutLeaves = true;
- 
--    public LeavesBlock(Optional<AmbientLeavesBlockSoundPlayer> ambientLeavesBlockSoundPlayer, BlockBehaviour.Properties properties) {
-+    public LeavesBlock(AmbientLeavesBlockSoundPlayer ambientLeavesBlockSoundPlayer, BlockBehaviour.Properties properties) {
-         super(properties);
-         this.ambientLeavesBlockSoundPlayer = ambientLeavesBlockSoundPlayer;
-         this.registerDefaultState(this.stateDefinition.any().setValue(DISTANCE, 7).setValue(PERSISTENT, false).setValue(WATERLOGGED, false));
 @@ -65,7 +_,21 @@
  
      @Override
@@ -72,7 +53,7 @@
              ticks.scheduleTick(pos, this, 1);
          }
  
-@@ -133,15 +_,14 @@
+@@ -133,10 +_,9 @@
      public static OptionalInt getOptionalDistanceAt(BlockState state) {
          if (state.is(BlockTags.PREVENTS_NEARBY_LEAF_DECAY)) {
              return OptionalInt.of(0);
@@ -85,21 +66,6 @@
      }
  
      @Override
-     protected FluidState getFluidState(BlockState state) {
--        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
-+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
-     }
- 
-     @Override
-@@ -150,7 +_,7 @@
-         BlockPos below = pos.below();
-         BlockState belowState = level.getBlockState(below);
-         makeDrippingWaterParticles(level, pos, random, belowState, below);
--        this.ambientLeavesBlockSoundPlayer.ifPresent(ambientSound -> ambientSound.playAmbientLeavesSounds(level, pos, this, random));
-+        this.ambientLeavesBlockSoundPlayer.playAmbientLeavesSounds(level, pos, this, random);
-     }
- 
-     private static void makeDrippingWaterParticles(Level level, BlockPos pos, RandomSource random, BlockState belowState, BlockPos below) {
 @@ -170,8 +_,8 @@
  
      @Override

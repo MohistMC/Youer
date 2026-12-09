@@ -9,22 +9,7 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
-@@ -64,22 +_,23 @@
-     private static final int DEFAULT_MAX_FALL_DAMAGE = 40;
-     private static final boolean DEFAULT_DROP_ITEM = true;
-     private static final boolean DEFAULT_CANCEL_DROP = false;
--    public BlockState blockState = DEFAULT_BLOCK_STATE;
-+    private BlockState blockState = DEFAULT_BLOCK_STATE;
-     public int time = 0;
-     public boolean dropItem = true;
--    public boolean cancelDrop = false;
--    public boolean hurtEntities;
--    public int fallDamageMax = 40;
--    public float fallDamagePerDistance = 0.0F;
-+    private boolean cancelDrop = false;
-+    private boolean hurtEntities;
-+    private int fallDamageMax = 40;
-+    private float fallDamagePerDistance = 0.0F;
+@@ -74,6 +_,7 @@
      public @Nullable CompoundTag blockData;
      public boolean forceTickAfterTeleportToDuplicate;
      protected static final EntityDataAccessor<BlockPos> DATA_START_POS = SynchedEntityData.defineId(FallingBlockEntity.class, EntityDataSerializers.BLOCK_POS);
@@ -32,27 +17,27 @@
  
      public FallingBlockEntity(EntityType<? extends FallingBlockEntity> type, Level level) {
          super(type, level);
-     }
- 
--    public FallingBlockEntity(Level level, double x, double y, double z, BlockState blockState) {
-+    private FallingBlockEntity(Level level, double x, double y, double z, BlockState blockState) {
-         this(EntityTypes.FALLING_BLOCK, level);
-         this.blockState = blockState;
-         this.blocksBuilding = true;
 @@ -96,7 +_,11 @@
              level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, state.trySetValue(BlockStateProperties.WATERLOGGED, false)
          );
          level.setBlockAndUpdate(pos, state.getFluidState().createLegacyBlock());
--        level.addFreshEntity(entity);
 +        if (!CraftEventFactory.callEntityChangeBlockEvent(entity, pos, state.getFluidState().createLegacyBlock())) return entity; // CraftBukkit
 +
-+        level.addFreshEntity(entity, spawnReason); // CraftBukkit
+         level.addFreshEntity(entity);
 +
 +
          return entity;
      }
  
-@@ -145,7 +_,7 @@
+@@ -138,14 +_,14 @@
+     }
+ 
+     @Override
+-    protected double getDefaultGravity() {
++    public double getDefaultGravity() {
+         return 0.04;
+     }
+ 
      @Override
      public void tick() {
          if (this.blockState.isAir()) {
@@ -71,7 +56,7 @@
                  double moveVec = this.getDeltaMovement().lengthSqr();
                  if (isConcrete && moveVec > 1.0) {
                      BlockHitResult clip = this.level()
-@@ -165,22 +_,24 @@
+@@ -165,19 +_,20 @@
                                  new Vec3(this.xo, this.yo, this.zo), this.position(), ClipContext.Block.COLLIDER, ClipContext.Fluid.SOURCE_ONLY, this
                              )
                          );
@@ -95,10 +80,6 @@
                      }
                  } else {
                      BlockState currentState = this.level().getBlockState(pos);
-+                    BlockState currentState = this.level().getBlockState(pos);
-                     this.setDeltaMovement(this.getDeltaMovement().multiply(0.7, -0.5, 0.7));
-                     if (!currentState.is(Blocks.MOVING_PISTON)) {
-                         if (!this.cancelDrop) {
 @@ -195,6 +_,12 @@
                                      this.blockState = this.blockState.setValue(BlockStateProperties.WATERLOGGED, true);
                                  }

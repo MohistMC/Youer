@@ -1,19 +1,41 @@
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -63,11 +_,11 @@
-     public final ServerLevel level;
-     private final Thread mainThread;
-     private final ThreadedLevelLightEngine lightEngine;
--    public final ServerChunkCache.MainThreadExecutor mainThreadProcessor;
-+    private final ServerChunkCache.MainThreadExecutor mainThreadProcessor;
-     public final ChunkMap chunkMap;
+@@ -56,6 +_,7 @@
+ import org.slf4j.Logger;
+ 
+ import net.neoforged.neoforge.common.extensions.IServerChunkCacheExtension;
++import java.util.function.Supplier;
+ 
+ public class ServerChunkCache extends ChunkSource implements IServerChunkCacheExtension {
+     private static final Logger LOGGER = LogUtils.getLogger();
+@@ -68,6 +_,9 @@
      private final SavedDataStorage savedDataStorage;
      private final TicketStorage ticketStorage;
--    public boolean spawnEnemies = true;
-+    private boolean spawnEnemies = true;
+     public boolean spawnEnemies = true;
++    public boolean spawnFriendlies = true; // Paper - add back spawnFriendlies field
++    public long lastInhabitedUpdate;
++    private final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom shuffleRandom = new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(0L);
      private static final int CACHE_SIZE = 4;
      private final long[] lastChunkPos = new long[4];
      private final @Nullable ChunkStatus[] lastChunkStatus = new ChunkStatus[4];
+@@ -76,9 +_,16 @@
+     private final Set<ChunkHolder> chunkHoldersToBroadcast = new ReferenceOpenHashSet<>();
+     @VisibleForDebug
+     private NaturalSpawner.@Nullable SpawnState lastSpawnState;
++    // Paper start
++    public final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<net.minecraft.world.level.chunk.LevelChunk> fullChunks = ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.createWithCapacity(ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.defaultCapacity(), 0.25f);
++    public int getFullChunksCount() {
++        return this.fullChunks.size();
++    }
++    long chunkFutureAwaitCounter;
++    // Paper end
+ 
+     public ServerChunkCache(
+-        ServerLevel level,
++        final ServerLevel level,
+         LevelStorageSource.LevelStorageAccess levelStorage,
+         DataFixer fixerUpper,
+         StructureTemplateManager structureTemplateManager,
 @@ -87,7 +_,9 @@
          int viewDistance,
          int simulationDistance,
@@ -35,7 +57,37 @@
          this.ticketStorage = this.savedDataStorage.computeIfAbsent(TicketStorage.TYPE);
          this.chunkMap = new ChunkMap(
              level,
-@@ -161,6 +_,12 @@
+@@ -122,6 +_,22 @@
+         this.clearCache();
+     }
+ 
++    // CraftBukkit start - properly implement isChunkLoaded
++    public boolean isChunkLoaded(int chunkX, int chunkZ) {
++        ChunkHolder chunk = this.chunkMap.getUpdatingChunkIfPresent(ChunkPos.pack(chunkX, chunkZ));
++        return chunk != null && chunk.getFullChunkNow() != null;
++    }
++    // CraftBukkit end
++
++    public @org.jspecify.annotations.Nullable ChunkAccess getChunkAtIfLoadedImmediately(int x, int z) {
++        return this.getChunkAtImmediately(x, z);
++    }
++
++    public @org.jspecify.annotations.Nullable ChunkAccess getChunkAtImmediately(int x, int z) {
++        ChunkHolder holder = this.chunkMap.getVisibleChunkIfPresent(ChunkPos.pack(x, z));
++        return holder == null ? null : holder.getFullChunkNow();
++    }
++
+     public ThreadedLevelLightEngine getLightEngine() {
+         return this.lightEngine;
+     }
+@@ -155,12 +_,18 @@
+         for (int i = 0; i < 4; i++) {
+             if (pos == this.lastChunkPos[i] && targetStatus == this.lastChunkStatus[i]) {
+                 ChunkAccess chunkAccess = this.lastChunk[i];
+-                if (chunkAccess != null || !loadOrGenerate) {
++                if (chunkAccess != null) { // CraftBukkit - the chunk can become accessible in the meantime TODO for non-null chunks it might also make sense to check that the chunk's state hasn't changed in the meantime
+                     return chunkAccess;
+                 }
              }
          }
  
@@ -60,6 +112,34 @@
          ChunkAccess chunk = chunkHolder.getChunkIfPresent(ChunkStatus.FULL);
          if (chunk != null) {
              this.storeInCache(pos, chunk, ChunkStatus.FULL);
+@@ -232,7 +_,15 @@
+         long key = pos.pack();
+         int targetTicketLevel = ChunkLevel.byStatus(targetStatus);
+         ChunkHolder chunkHolder = this.getVisibleChunkIfPresent(key);
+-        if (loadOrGenerate) {
++        // CraftBukkit start - don't add new ticket for currently unloading chunk
++        boolean currentlyUnloading = false;
++        if (chunkHolder != null) {
++            FullChunkStatus oldChunkState = ChunkLevel.fullStatus(chunkHolder.moonrise$getRealChunkHolder().moonrise$getOldTicketLevel());
++            FullChunkStatus currentChunkState = ChunkLevel.fullStatus(chunkHolder.getTicketLevel());
++            currentlyUnloading = (oldChunkState.isOrAfter(FullChunkStatus.FULL) && !currentChunkState.isOrAfter(FullChunkStatus.FULL));
++        }
++        if (loadOrGenerate && !currentlyUnloading) {
++            // CraftBukkit end
+             this.addTicket(new Ticket(TicketType.UNKNOWN, targetTicketLevel), pos);
+             if (this.chunkAbsent(chunkHolder, targetTicketLevel)) {
+                 ProfilerFiller profiler = Profiler.get();
+@@ -251,8 +_,8 @@
+             : chunkHolder.scheduleChunkGenerationTask(targetStatus, this.chunkMap);
+     }
+ 
+-    private boolean chunkAbsent(@Nullable ChunkHolder chunkHolder, int targetTicketLevel) {
+-        return chunkHolder == null || chunkHolder.getTicketLevel() > targetTicketLevel;
++    private boolean chunkAbsent(final @Nullable ChunkHolder chunkHolder, final int targetTicketLevel) {
++        return chunkHolder == null || chunkHolder.moonrise$getRealChunkHolder().moonrise$getOldTicketLevel() > targetTicketLevel; // CraftBukkit - using oldTicketLevel for isLoaded checks
+     }
+ 
+     @Override
 @@ -277,7 +_,7 @@
          return this.mainThreadProcessor.pollTask();
      }
@@ -69,6 +149,49 @@
          boolean updated = this.distanceManager.runAllUpdates(this.chunkMap);
          boolean promoted = this.chunkMap.promoteChunkMap();
          this.chunkMap.runGenerationTasks();
+@@ -305,17 +_,39 @@
+ 
+     @Override
+     public void close() throws IOException {
+-        this.save(true);
++        // CraftBukkit start
++        this.close(true);
++    }
++
++    public void close(boolean save) throws IOException {
++        if (save) {
++            this.save(true);
++        }
++        // CraftBukkit end
+         this.savedDataStorage.close();
+         this.lightEngine.close();
+         this.chunkMap.close();
+     }
+ 
++    // CraftBukkit start - modelled on below
++    public void purgeUnload() {
++        ProfilerFiller gameprofilerfiller = Profiler.get();
++
++        gameprofilerfiller.push("purge");
++        this.ticketStorage.purgeStaleTickets(this.chunkMap);
++        this.runDistanceManagerUpdates();
++        gameprofilerfiller.popPush("unload");
++        this.chunkMap.tick(() -> true);
++        gameprofilerfiller.pop();
++        this.clearCache();
++    }
++    // CraftBukkit end
++
+     @Override
+-    public void tick(BooleanSupplier haveTime, boolean tickChunks) {
++    public void tick(final BooleanSupplier haveTime, final boolean tickChunks) {
+         ProfilerFiller profiler = Profiler.get();
+         profiler.push("purge");
+-        if (this.level.tickRateManager().runsNormally() || !tickChunks) {
++        if (this.level.tickRateManager().runsNormally() || !tickChunks || this.level.paperConfig().chunks.unloadFrozenChunks) { // Spigot
+             this.ticketStorage.purgeStaleTickets(this.chunkMap);
+         }
+ 
 @@ -335,7 +_,10 @@
      private void tickChunks() {
          ProfilerFiller profiler = Profiler.get();
@@ -90,6 +213,31 @@
              if (chunk != null) {
                  chunkHolder.broadcastChanges(chunk);
              }
+@@ -364,12 +_,20 @@
+         int chunkCount = this.distanceManager.getNaturalSpawnChunkCount();
+         NaturalSpawner.SpawnState spawnCookie = NaturalSpawner.createState(chunkCount, this.level, this::getFullChunk, new LocalMobCapCalculator(this.chunkMap));
+         this.lastSpawnState = spawnCookie;
+-        boolean doMobSpawning = this.level.getGameRules().get(GameRules.SPAWN_MOBS);
++        boolean doMobSpawning = this.level.getGameRules().get(GameRules.SPAWN_MOBS) && !this.level.players().isEmpty(); // CraftBukkit
+         int tickSpeed = this.level.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
+         List<MobCategory> spawningCategories;
+-        if (doMobSpawning) {
+-            boolean spawnPersistent = this.level.getGameTime() % 400L == 0L;
+-            spawningCategories = NaturalSpawner.getFilteredSpawningCategories(spawnCookie, this.spawnEnemies, spawnPersistent);
++        if (doMobSpawning && (this.spawnEnemies || this.spawnFriendlies)) { // Paper
++            // Paper start - PlayerNaturallySpawnCreaturesEvent
++            for (ServerPlayer player : this.level.players()) {
++                int chunkRange = Math.min(level.paperConfig().entities.spawning.mobSpawnRange, player.getBukkitEntity().getViewDistance());
++                chunkRange = Math.min(chunkRange, 8);
++                player.playerNaturallySpawnedEvent = new com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent(player.getBukkitEntity(), (byte) chunkRange);
++                player.playerNaturallySpawnedEvent.callEvent();
++            }
++            // Paper end - PlayerNaturallySpawnCreaturesEvent
++            boolean spawnPersistent = this.level.ticksPerSpawnCategory.getLong(org.bukkit.entity.SpawnCategory.ANIMAL) != 0L && this.level.getGameTime() % this.level.ticksPerSpawnCategory.getLong(org.bukkit.entity.SpawnCategory.ANIMAL) == 0L; // CraftBukkit
++            spawningCategories = NaturalSpawner.getFilteredSpawningCategories(spawnCookie, this.spawnFriendlies, this.spawnEnemies, spawnPersistent, this.level); // CraftBukkit
+         } else {
+             spawningCategories = List.of();
+         }
 @@ -380,7 +_,10 @@
              profiler.popPush("filteringSpawningChunks");
              this.chunkMap.collectSpawningChunks(spawningChunks);
@@ -111,6 +259,17 @@
          if (doMobSpawning) {
              profiler.popPush("customSpawners");
              this.level.tickCustomSpawners(this.spawnEnemies);
+@@ -475,6 +_,10 @@
+         this.ticketStorage.addTicket(ticket, pos);
+     }
+ 
++    public void addTicketAtLevel(TicketType ticketType, ChunkPos chunkPos, int ticketLevel) { // Paper
++        this.addTicket(new Ticket(ticketType, ticketLevel), chunkPos);
++    }
++
+     public CompletableFuture<?> addTicketAndLoadWithRadius(TicketType type, ChunkPos pos, int radius) {
+         if (!type.doesLoad()) {
+             throw new IllegalStateException("Ticket type " + type + " does not trigger chunk loading");
 @@ -538,7 +_,9 @@
          this.chunkMap.sendToTrackingPlayers(entity, packet);
      }
@@ -122,12 +281,66 @@
          this.chunkMap.sendToTrackingPlayersFiltered(entity, packet, targetPredicate);
      }
  
-@@ -586,7 +_,7 @@
-         }
+@@ -546,16 +_,40 @@
+         this.chunkMap.setServerViewDistance(newDistance);
      }
  
--    public final class MainThreadExecutor extends BlockableEventLoop<Runnable> {
-+    private final class MainThreadExecutor extends BlockableEventLoop<Runnable> {
-         private MainThreadExecutor(Level level) {
-             super("Chunk source main thread executor for " + level.dimension().identifier(), false);
++    public void setSendViewDistance(int viewDistance) { // Paper - rewrite chunk system
++        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().setSendDistance(viewDistance);
++    }
++
+     public void setSimulationDistance(int simulationDistance) {
+         this.distanceManager.updateSimulationDistance(simulationDistance);
+     }
+ 
+-    @Override
+-    public void setSpawnSettings(boolean spawnEnemies) {
++    private void iterateTickingChunksFaster() {
++        final ServerLevel world = this.level;
++        final int randomTickSpeed = world.getGameRules().get(GameRules.RANDOM_TICK_SPEED);
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.level.chunk.LevelChunk> entityTickingChunks = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)world).moonrise$getEntityTickingChunks();
++        final net.minecraft.world.level.chunk.LevelChunk[] raw = entityTickingChunks.getRawDataUnchecked();
++        final int size = entityTickingChunks.size();
++        java.util.Objects.checkFromToIndex(0, size, raw.length);
++        for (int i = 0; i < size; ++i) {
++            world.tickChunk(raw[i], randomTickSpeed);
++            if ((i & 7) == 0) {
++                ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.level.getServer()).moonrise$executeMidTickTasks();
++            }
++        }
++    }
++
++    public void setSpawnSettings(final boolean spawnEnemies) {
++        // CraftBukkit start
++        this.setSpawnSettings(spawnEnemies, this.spawnFriendlies);
++    }
++    public void setSpawnSettings(final boolean spawnEnemies, final boolean spawnFriendlies) {
+         this.spawnEnemies = spawnEnemies;
++        this.spawnFriendlies = spawnFriendlies;
++        // CraftBukkit end
+     }
+ 
+-    public String getChunkDebugData(ChunkPos pos) {
++    public String getChunkDebugData(final ChunkPos pos) {
+         return this.chunkMap.getChunkDebugData(pos);
+     }
+ 
+@@ -619,12 +_,18 @@
+ 
+         @Override
+         protected boolean pollTask() {
++            try { // CraftBukkit - process pending Chunk loadCallback() and unloadCallback() after each run task
+             if (ServerChunkCache.this.runDistanceManagerUpdates()) {
+                 return true;
+             }
+ 
+             ServerChunkCache.this.lightEngine.tryScheduleUpdate();
+             return super.pollTask();
++            // CraftBukkit start - process pending Chunk loadCallback() and unloadCallback() after each run task
++            } finally {
++                ServerChunkCache.this.chunkMap.callbackExecutor.run();
++            }
++            // CraftBukkit end - process pending Chunk loadCallback() and unloadCallback() after each run task
          }
+     }
+ }

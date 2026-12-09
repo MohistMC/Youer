@@ -76,7 +76,6 @@ class CommandTreeCleaner {
                     java.util.concurrent.atomic.AtomicReference<CommandNode<net.minecraft.commands.CommandSourceStack>> vanillaNode
             ) && test instanceof PermissionCheck.Require;
         }
-        }
     };
 
     /**

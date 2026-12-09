@@ -41,7 +41,7 @@
  import org.jspecify.annotations.Nullable;
  
  public abstract class Mob extends LivingEntity implements Targeting, EquipmentUser, Leashable {
-@@ -134,24 +_,45 @@
+@@ -134,8 +_,9 @@
      protected JumpControl jumpControl;
      private final BodyRotationControl bodyRotationControl;
      protected PathNavigation navigation;
@@ -53,14 +53,7 @@
      private @Nullable LivingEntity target;
      private final Sensing sensing;
      private DropChances dropChances = DropChances.DEFAULT;
-     private boolean canPickUpLoot = false;
--    public boolean persistenceRequired = false;
-+    private boolean persistenceRequired = false;
-     private final Map<PathType, Float> pathfindingMalus = new EnumMap<>(PathType.class);
--    public Optional<ResourceKey<LootTable>> lootTable = Optional.empty();
--    public long lootTableSeed;
-+    private Optional<ResourceKey<LootTable>> lootTable = Optional.empty();
-+    private long lootTableSeed;
+@@ -147,13 +_,28 @@
      private Leashable.@Nullable LeashData leashData;
      private BlockPos homePosition = BlockPos.ZERO;
      private int homeRadius = -1;
@@ -76,30 +69,33 @@
 +    public net.kyori.adventure.util.TriState despawnInPeacefulOverride = net.kyori.adventure.util.TriState.NOT_SET; // Paper - allow changing despawnInPeaceful
 +
 +    public int ticksSinceLastInteraction; // Purpur - Entity lifespan
++    public final java.util.List<Runnable> postDeathEventTasks = new java.util.ArrayList<>(); // Paper
++    protected java.util.Set<EquipmentSlot> droppedEquipmentSlots = new java.util.HashSet<>(); // Paper
 +    protected boolean willHaveAnotherBaby() { return false; } protected int getBreedingMinOffspring() { return 1; } protected int getBreedingMaxOffspring() { return 1; } // Purpur - Breedable mobs can have multiple babies
  
      protected Mob(EntityType<? extends Mob> type, Level level) {
          super(type, level);
          this.goalSelector = new GoalSelector();
          this.targetSelector = new GoalSelector();
+-        this.lookControl = new StandardLookControl(this);
+-        this.moveControl = new MoveControl<>(this);
 +        this.lookControl = new org.purpurmc.purpur.controller.LookControllerWASD(this); // Purpur - Ridables
 +        this.moveControl = new org.purpurmc.purpur.controller.MoveControllerWASD<>(this); // Purpur - Ridables
-+        this.jumpControl = new JumpControl(this);
-+        this.bodyRotationControl = this.createBodyControl();
-+        this.navigation = this.createNavigation(level);
-+        this.goalSelector = new GoalSelector();
-+        this.targetSelector = new GoalSelector();
-         this.lookControl = new StandardLookControl(this);
-         this.moveControl = new MoveControl<>(this);
          this.jumpControl = new JumpControl(this);
-@@ -184,7 +_,27 @@
+         this.bodyRotationControl = this.createBodyControl();
+         this.navigation = this.createNavigation(level);
+@@ -184,12 +_,32 @@
              inheritFrom = riding;
          } else {
              inheritFrom = this;
 -        }
-+        incrementTicksSinceLastInteraction(); // Purpur - Entity lifespan
 +    }
 +
+ 
+         Float malus = inheritFrom.pathfindingMalus.get(pathType);
+         return malus == null ? pathType.getMalus() : malus;
+     }
+ 
 +    // Purpur start - Entity lifespan
 +    private void incrementTicksSinceLastInteraction() {
 +        ++this.ticksSinceLastInteraction;
@@ -118,9 +114,10 @@
 +        }
 +    }
 +    // Purpur end - Entity lifespan
- 
-         Float malus = inheritFrom.pathfindingMalus.get(pathType);
-         return malus == null ? pathType.getMalus() : malus;
++
+     public void setPathfindingMalus(PathType pathType, float cost) {
+         this.pathfindingMalus.put(pathType, cost);
+     }
 @@ -208,6 +_,23 @@
          return this.lookControl;
      }
@@ -145,16 +142,64 @@
      public MoveControl getMoveControl() {
          return this.getControlledVehicle() instanceof Mob riding ? riding.getMoveControl() : this.moveControl;
      }
-@@ -266,7 +_,11 @@
+@@ -261,12 +_,59 @@
+         }
+     }
+ 
++    // CraftBukkit start
++    public @Nullable LivingEntity pruneInvalidTarget(@Nullable LivingEntity target) {
++        return this.asValidTarget(target);
++    }
++    private org.bukkit.event.entity.EntityTargetEvent.@Nullable TargetReason reason = org.bukkit.event.entity.EntityTargetEvent.TargetReason.UNKNOWN;
++
++    public void setTargetReason(org.bukkit.event.entity.EntityTargetEvent.@Nullable TargetReason reason) {
++        this.reason = reason;
++    }
++
++    public org.bukkit.event.entity.EntityTargetEvent.@Nullable TargetReason getTargetReason() {
++        return this.reason;
++    }
++    // CraftBukkit end
++
+     protected final @Nullable LivingEntity getTargetFromBrain() {
+         return this.asValidTarget(this.getBrain().getMemory(MemoryModuleType.ATTACK_TARGET).orElse(null));
      }
  
      public void setTarget(@Nullable LivingEntity target) {
 -        this.target = this.asValidTarget(target);
++        this.setTarget(target, this.reason);
++    }
++
++    public boolean setTarget(@Nullable LivingEntity target, org.bukkit.event.entity.EntityTargetEvent.@Nullable TargetReason reason) { // CraftBukkit
++        LivingEntity currentTarget = this.getTargetUnchecked();
++        boolean unchanged = Objects.equals(currentTarget, target);
++        LivingEntity originalTarget = target;
 +        target = this.asValidTarget(target);
-+        var event = net.neoforged.neoforge.common.CommonHooks.onLivingChangeTarget(this, target, net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent.LivingTargetType.MOB_TARGET);
-+        if (!event.isCanceled()) {
-+             this.target = event.getNewAboutToBeSetTarget();
++        org.bukkit.event.entity.EntityTargetEvent.TargetReason targetReason = reason;
++        if (targetReason != null) {
++            if (unchanged) {
++                targetReason = null;
++            } else if (target != originalTarget) {
++                targetReason = org.bukkit.craftbukkit.event.CraftEventFactory.getForgotTargetReason(this, currentTarget, true);
++            } else if (targetReason == org.bukkit.event.entity.EntityTargetEvent.TargetReason.FORGOT_TARGET
++                    || (targetReason == org.bukkit.event.entity.EntityTargetEvent.TargetReason.UNKNOWN && target == null)) {
++                targetReason = org.bukkit.craftbukkit.event.CraftEventFactory.getForgotTargetReason(this, currentTarget, false);
++            }
 +        }
++        this.reason = targetReason;
++        boolean changed = true;
++        try {
++            var event = net.neoforged.neoforge.common.CommonHooks.onLivingChangeTarget(this, target, net.neoforged.neoforge.event.entity.living.LivingChangeTargetEvent.LivingTargetType.MOB_TARGET);
++            if (!event.isCanceled()) {
++                this.target = event.getNewAboutToBeSetTarget();
++                if (target instanceof ServerPlayer) this.ticksSinceLastInteraction = 0; // Purpur - Entity lifespan
++            } else {
++                changed = false;
++            }
++        } finally {
++            this.reason = org.bukkit.event.entity.EntityTargetEvent.TargetReason.UNKNOWN;
++        }
++        return changed && !unchanged;
      }
  
      @Override
@@ -173,30 +218,31 @@
          this.overrideLookControl = false;
      }
  
-@@ -379,9 +_,15 @@
-         this.bodyRotationControl.clientTick();
-     }
- 
--    public @Nullable SoundEvent getAmbientSound() {
-+    protected @Nullable SoundEvent getAmbientSound() {
+@@ -383,6 +_,12 @@
          return null;
      }
-+
+ 
 +    // CraftBukkit start - Add delegate method
 +    public SoundEvent getAmbientSound0() {
 +        return getAmbientSound();
 +    }
 +    // CraftBukkit end
- 
++
      @Override
      protected void addAdditionalSaveData(ValueOutput output) {
-@@ -407,13 +_,35 @@
+         super.addAdditionalSaveData(output);
+@@ -407,13 +_,33 @@
          if (this.isNoAi()) {
              output.putBoolean("NoAI", this.isNoAi());
          }
 +        if (this.spawnType != null) {
 +            output.putString("neoforge:spawn_type", this.spawnType.name());
 +        }
++        output.putBoolean("Bukkit.Aware", this.aware); // CraftBukkit
++        if (this.despawnInPeacefulOverride != net.kyori.adventure.util.TriState.NOT_SET) {
++            output.putString("Paper.DespawnInPeacefulOverride", this.despawnInPeacefulOverride.name()); // Paper - allow changing despawnInPeaceful
++        }
++        output.putInt("Purpur.ticksSinceLastInteraction", this.ticksSinceLastInteraction); // Purpur - Entity lifespan
      }
  
      @Override
@@ -204,16 +250,9 @@
          super.readAdditionalSaveData(input);
 -        this.setCanPickUpLoot(input.getBooleanOr("CanPickUpLoot", false));
 -        this.persistenceRequired = input.getBooleanOr("PersistenceRequired", false);
-+        output.putBoolean("Bukkit.Aware", this.aware); // CraftBukkit
-+        if (this.spawnType != null) {
-+            output.putString("neoforge:spawn_type", this.spawnType.name());
-+        }
-+        // Paper start - allow changing despawnInPeaceful
-+        if (this.despawnInPeacefulOverride != net.kyori.adventure.util.TriState.NOT_SET) {
-+            output.putString("Paper.DespawnInPeacefulOverride", this.despawnInPeacefulOverride.name());
-+        }
-+        // Paper end - allow changing despawnInPeaceful
-+        output.putInt("Purpur.ticksSinceLastInteraction", this.ticksSinceLastInteraction); // Purpur - Entity lifespan
++        this.aware = input.getBooleanOr("Bukkit.Aware", true); // CraftBukkit
++        this.ticksSinceLastInteraction = input.getIntOr("Purpur.ticksSinceLastInteraction", 0); // Purpur - Entity lifespan
++        this.despawnInPeacefulOverride = input.read("Paper.DespawnInPeacefulOverride", io.papermc.paper.util.PaperCodecs.TRI_STATE_CODEC).orElse(net.kyori.adventure.util.TriState.NOT_SET); // Paper - allow changing despawnInPeaceful
 +        // CraftBukkit start - If looting or persistence is false only use it if it was set after we started using it
 +        boolean canPickUpLoot = input.getBooleanOr("CanPickUpLoot", false);
 +        if (isLevelAtLeast(input, 1) || canPickUpLoot) {
@@ -228,7 +267,7 @@
          this.dropChances = input.read("drop_chances", DropChances.CODEC).orElse(DropChances.DEFAULT);
          this.readLeashData(input);
          this.homeRadius = input.getIntOr("home_radius", -1);
-@@ -425,12 +_,30 @@
+@@ -425,12 +_,20 @@
          this.lootTable = input.read("DeathLootTable", LootTable.KEY_CODEC);
          this.lootTableSeed = input.getLongOr("DeathLootTableSeed", 0L);
          this.setNoAi(input.getBooleanOr("NoAI", false));
@@ -246,16 +285,6 @@
      protected void dropFromLootTable(ServerLevel level, DamageSource source, boolean playerKilled) {
          super.dropFromLootTable(level, source, playerKilled);
 -        this.lootTable = Optional.empty();
-+        this.aware = input.getBooleanOr("Bukkit.Aware", true); // CraftBukkit
-+        this.ticksSinceLastInteraction = input.getIntOr("Purpur.ticksSinceLastInteraction", 0); // Purpur- Entity lifespan
-+        input.getString("neoforge:spawn_type")
-+                .ifPresent(spawnType -> {
-+                    try {
-+                        this.spawnType = EntitySpawnReason.valueOf(spawnType);
-+                    } catch (Exception ignored) {
-+                    }
-+                });
-+        this.despawnInPeacefulOverride = input.read("Paper.DespawnInPeacefulOverride", io.papermc.paper.util.PaperCodecs.TRI_STATE_CODEC).orElse(net.kyori.adventure.util.TriState.NOT_SET); // Paper - allow changing despawnInPeaceful
 +        this.postDeathEventTasks.add(() -> this.lootTable = Optional.empty()); // Paper
      }
  
@@ -438,7 +467,7 @@
          return attributeModifiers.compute(attribute, baseValue, slot);
      }
  
-@@ -699,37 +_,54 @@
+@@ -699,37 +_,51 @@
  
      @Override
      public void checkDespawn() {
@@ -506,9 +535,6 @@
 +            return;
 +        }
 +        // Paper end - Allow nerfed mobs to jump and float
-+        ProfilerFiller profiler = Profiler.get();
-+        profiler.push("sensing");
-+        this.sensing.tick();
          ProfilerFiller profiler = Profiler.get();
          profiler.push("sensing");
          this.sensing.tick();
@@ -562,16 +588,16 @@
          return groupData;
      }
  
-@@ -1143,7 +_,7 @@
-     @Override
-     public InteractionResult interact(Player player, InteractionHand hand, Vec3 location) {
-         if (!this.isAlive()) {
--            return InteractionResult.PASS;
-+        return tryRide(player, hand); // Purpur - Ridables
-         } else {
-             InteractionResult interactionResult = this.checkAndHandleImportantInteractions(player, hand);
-             if (interactionResult.consumesAction()) {
-@@ -1247,32 +_,72 @@
+@@ -1159,7 +_,7 @@
+                         this.gameEvent(GameEvent.ENTITY_INTERACT, player);
+                         return interactionResult;
+                     } else {
+-                        return InteractionResult.PASS;
++                        return tryRide(player, hand); // Purpur - Ridables
+                     }
+                 }
+             }
+@@ -1247,30 +_,69 @@
      public <T extends Mob> @Nullable T convertTo(
          EntityType<T> entityType, ConversionParams params, EntitySpawnReason spawnReason, ConversionParams.AfterConversion<T> afterConversion
      ) {
@@ -646,8 +672,6 @@
  
      public <T extends Mob> @Nullable T convertTo(EntityType<T> entityType, ConversionParams params, ConversionParams.AfterConversion<T> afterConversion) {
 -        return this.convertTo(entityType, params, EntitySpawnReason.CONVERSION, afterConversion);
--    }
--
 +        // Paper start - entity zap event - allow cancellation of conversion post creation
 +        return this.convertTo(entityType, params, afterConversion, EntityTransformEvent.TransformReason.UNKNOWN, CreatureSpawnEvent.SpawnReason.DEFAULT);
 +    }
@@ -659,12 +683,9 @@
 +    public <T extends Mob> @Nullable T convertTo(EntityType<T> entityType, ConversionParams params, ConversionParams.CancellingAfterConversion<T> afterConversion, EntityTransformEvent.@Nullable TransformReason transformReason, CreatureSpawnEvent.@Nullable SpawnReason creatureSpawnReason) {
 +        return this.convertTo(entityType, params, EntitySpawnReason.CONVERSION, afterConversion, transformReason, creatureSpawnReason);
 +        // Paper end - entity zap event - allow cancellation of conversion post creation
-+    }
-+
-+    @Override
+     }
+ 
      @Override
-     public Leashable.@Nullable LeashData getLeashData() {
-         return this.leashData;
 @@ -1311,7 +_,17 @@
      public boolean startRiding(Entity entity, boolean force, boolean sendEventAndTriggers) {
          boolean result = super.startRiding(entity, force, sendEventAndTriggers);
@@ -703,11 +724,10 @@
                  );
                  return new DebugGoalInfo(goalInfo);
              }
-@@ -1506,5 +_,36 @@
- 
+@@ -1507,4 +_,90 @@
      public void swing(InteractionHand hand, SwingAnimation animation) {
          this.swing(hand, animation, false);
-+    }
+     }
 +
 +    /// {@return the type of spawn that created this mob, if applicable}
 +    /// If it could not be determined, this will return null.
@@ -738,5 +758,60 @@
 +            throw new UnsupportedOperationException("Late invocations of Mob#setSpawnCancelled are not permitted.");
 +        }
 +        this.spawnCancelled = cancel;
-     }
++    }
++
++
++    // Purpur start - Ridables
++    public double getMaxY() {
++        return level().getHeight();
++    }
++
++    public InteractionResult tryRide(Player player, InteractionHand hand) {
++        return tryRide(player, hand, InteractionResult.PASS);
++    }
++
++    public InteractionResult tryRide(Player player, InteractionHand hand, InteractionResult result) {
++        if (!isRidable()) {
++            return result;
++        }
++        if (hand != InteractionHand.MAIN_HAND) {
++            return InteractionResult.PASS;
++        }
++        if (player.isShiftKeyDown()) {
++            return InteractionResult.PASS;
++        }
++        if (!player.getItemInHand(hand).isEmpty()) {
++            return InteractionResult.PASS;
++        }
++        if (!this.passengers.isEmpty() || player.isPassenger()) {
++            return InteractionResult.PASS;
++        }
++        if (this instanceof net.minecraft.world.entity.TamableAnimal tamable) {
++            if (tamable.isTame() && !tamable.isOwnedBy(player)) {
++                return InteractionResult.PASS;
++            }
++            if (!tamable.isTame() && !level().purpurConfig.untamedTamablesAreRidable) {
++                return InteractionResult.PASS;
++            }
++        }
++        if (this instanceof net.minecraft.world.entity.AgeableMob ageable) {
++            if (ageable.isBaby() && !level().purpurConfig.babiesAreRidable) {
++                return InteractionResult.PASS;
++            }
++        }
++        if (!player.getBukkitEntity().hasPermission("allow.ride." + net.minecraft.core.registries.BuiltInRegistries.ENTITY_TYPE.getKey(getType()).getPath())) {
++            if (player instanceof net.minecraft.server.level.ServerPlayer serverPlayer) {
++                serverPlayer.sendSystemMessage(io.papermc.paper.adventure.PaperAdventure.asVanilla(net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(org.purpurmc.purpur.PurpurConfig.cannotRideMob)));
++            }
++            return InteractionResult.PASS;
++        }
++        player.setYRot(this.getYRot());
++        player.setXRot(this.getXRot());
++        if (player.startRiding(this)) {
++            return InteractionResult.SUCCESS;
++        } else {
++            return InteractionResult.PASS;
++        }
++    }
++    // Purpur end - Ridables
  }

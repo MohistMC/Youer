@@ -1,10 +1,9 @@
 --- a/net/minecraft/world/entity/animal/golem/SnowGolem.java
 +++ b/net/minecraft/world/entity/animal/golem/SnowGolem.java
-@@ -53,7 +_,52 @@
+@@ -51,9 +_,54 @@
+         super(type, level);
+     }
  
-     @Override
-     protected void registerGoals() {
--        this.goalSelector.addGoal(1, new RangedAttackGoal(this, 1.25, 20, 10.0F));
 +    private java.util.@Nullable UUID summoner; // Purpur - Summoner API
 +    // Purpur start - Summoner API
 +    public java.util.@Nullable UUID getSummoner() {
@@ -48,19 +47,32 @@
 +    }
 +    // Purpur end - Mobs always drop experience
 +
+     @Override
+     protected void registerGoals() {
+-        this.goalSelector.addGoal(1, new RangedAttackGoal(this, 1.25, 20, 10.0F));
 +        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
-+        this.goalSelector.addGoal(1, new RangedAttackGoal(this, level().purpurConfig.snowGolemAttackDistance, level().purpurConfig.snowGolemSnowBallMin, level().purpurConfig.snowGolemSnowBallMax, level().purpurConfig.snowGolemSnowBallModifier)); // Purpur - Snow Golem rate of fire config
++        this.goalSelector.addGoal(1, new RangedAttackGoal(this, level().purpurConfig.snowGolemAttackDistance, () -> level().purpurConfig.snowGolemSnowBallMin, () -> level().purpurConfig.snowGolemSnowBallMax, level().purpurConfig.snowGolemSnowBallModifier)); // Purpur - Snow Golem rate of fire config
 +        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
          this.goalSelector.addGoal(2, new WaterAvoidingRandomStrollGoal(this, 1.0, 1.0000001E-5F));
          this.goalSelector.addGoal(3, new LookAtPlayerGoal(this, Player.class, 6.0F));
          this.goalSelector.addGoal(4, new RandomLookAroundGoal(this));
-@@ -84,7 +_,9 @@
+@@ -74,17 +_,19 @@
+     protected void addAdditionalSaveData(ValueOutput output) {
+         super.addAdditionalSaveData(output);
+         output.putBoolean("Pumpkin", this.hasPumpkin());
++        output.storeNullable("Purpur.Summoner", net.minecraft.core.UUIDUtil.CODEC, getSummoner()); // Purpur - Summoner API
+     }
+ 
+     @Override
+     protected void readAdditionalSaveData(ValueInput input) {
+         super.readAdditionalSaveData(input);
+         this.setPumpkin(input.getBooleanOr("Pumpkin", true));
++        this.setSummoner(input.read("Purpur.Summoner", net.minecraft.core.UUIDUtil.CODEC).orElse(null)); // Purpur - Summoner API
+     }
  
      @Override
      public boolean isSensitiveToWater() {
 -        return true;
-+        output.storeNullable("Purpur.Summoner", net.minecraft.core.UUIDUtil.CODEC, getSummoner()); // Purpur - Summoner API
-+        this.setSummoner(input.read("Purpur.Summoner", net.minecraft.core.UUIDUtil.CODEC).orElse(null)); // Purpur - Summoner API
 +        return this.level().purpurConfig.snowGolemTakeDamageFromWater; // Purpur - Toggle for water sensitive mob damage
      }
  
@@ -158,24 +170,3 @@
      }
  
      @Override
-@@ -180,17 +_,17 @@
-     }
- 
-     @Override
--    public @Nullable SoundEvent getAmbientSound() {
-+    protected @Nullable SoundEvent getAmbientSound() {
-         return SoundEvents.SNOW_GOLEM_AMBIENT;
-     }
- 
-     @Override
--    public @Nullable SoundEvent getHurtSound(DamageSource source) {
-+    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.SNOW_GOLEM_HURT;
-     }
- 
-     @Override
--    public @Nullable SoundEvent getDeathSound() {
-+    protected @Nullable SoundEvent getDeathSound() {
-         return SoundEvents.SNOW_GOLEM_DEATH;
-     }
- 

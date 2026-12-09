@@ -6,8 +6,8 @@
      @Deprecated
 -    private @Nullable Holder<Item> item;
 -    private PatchedDataComponentMap components;
-+    private final @Nullable Holder<Item> item;
-+    private final PatchedDataComponentMap components;
++    private @Nullable Holder<Item> item; // CraftBukkit
++    private PatchedDataComponentMap components; // CraftBukkit
  
      public static DataResult<ItemStack> validateStrict(ItemStack itemStack) {
          DataResult<?> result = validateComponents(itemStack.getComponents());
@@ -76,20 +76,25 @@
      }
  
      public boolean isBroken() {
-@@ -453,6 +_,12 @@
+@@ -453,16 +_,35 @@
      }
  
      public void hurtAndBreak(int amount, ServerLevel level, @Nullable ServerPlayer player, Consumer<ItemStack> onBreak) {
+-        int newAmount = this.processDurabilityChange(amount, level, player);
 +        this.hurtAndBreak(amount, level, (LivingEntity) player, onBreak);
 +    }
 +
 +    /// Neo: overload of [#hurtAndBreak(int, ServerLevel, ServerPlayer, Consumer)] with support for non-player living entities
 +    public void hurtAndBreak(int amount, ServerLevel level, @Nullable LivingEntity player, Consumer<ItemStack> onBreak) {
++        this.hurtAndBreak(amount, level, player, onBreak, false);
++    }
++
++    public void hurtAndBreak(int amount, ServerLevel level, @Nullable LivingEntity player, Consumer<ItemStack> onBreak, boolean force) {
 +        amount = getItem().damageItem(this, amount, player, onBreak);
-         int newAmount = this.processDurabilityChange(amount, level, player);
++        int newAmount = this.processDurabilityChange(amount, level, player, force);
          if (newAmount != 0) {
              this.applyDamage(this.getDamageValue() + newAmount, player, onBreak);
-@@ -460,6 +_,11 @@
+         }
      }
  
      private int processDurabilityChange(int amount, ServerLevel level, @Nullable ServerPlayer player) {
@@ -98,9 +103,17 @@
 +
 +    /// Neo: overload of [#processDurabilityChange(int, ServerLevel, ServerPlayer)] with support for non-player living entities
 +    private int processDurabilityChange(int amount, ServerLevel level, @Nullable LivingEntity player) {
++        return this.processDurabilityChange(amount, level, player, false);
++    }
++
++    private int processDurabilityChange(int amount, ServerLevel level, @Nullable LivingEntity player, boolean force) {
          if (!this.isDamageableItem()) {
              return 0;
-         } else if (player != null && player.hasInfiniteMaterials()) {
+-        } else if (player != null && player.hasInfiniteMaterials()) {
++        } else if (player != null && player.hasInfiniteMaterials() && !force) {
+             return 0;
+         } else {
+             return amount > 0 ? EnchantmentHelper.processDurabilityChange(level, this, amount) : amount;
 @@ -470,7 +_,12 @@
      }
  
@@ -143,15 +156,39 @@
              this.applyDamage(newDamage, serverPlayer, i -> {});
          }
      }
-@@ -501,7 +_,8 @@
+@@ -499,9 +_,14 @@
+     }
+ 
      public void hurtAndBreak(int amount, LivingEntity owner, EquipmentSlot slot) {
++        this.hurtAndBreak(amount, owner, slot, false);
++    }
++
++    public void hurtAndBreak(int amount, LivingEntity owner, EquipmentSlot slot, boolean force) {
          if (owner.level() instanceof ServerLevel serverLevel) {
              this.hurtAndBreak(
 -                amount, serverLevel, owner instanceof ServerPlayer player ? player : null, brokenItem -> owner.onEquippedItemBroken(brokenItem, slot)
 +                // Neo: pass through all entities
-+                amount, serverLevel, owner, brokenItem -> owner.onEquippedItemBroken(brokenItem, slot)
++                amount, serverLevel, owner, brokenItem -> owner.onEquippedItemBroken(brokenItem, slot), force
              );
          }
+     }
+@@ -586,11 +_,14 @@
+     }
+ 
+     public ItemStack copy() {
+-        if (this.isEmpty()) {
++        return this.copy(false); // Paper - Perf: Optimize Hoppers
++    }
++
++    public ItemStack copy(boolean originalItem) { // Paper - Perf: Optimize Hoppers
++        if (!originalItem && this.isEmpty()) {
+             return EMPTY;
+         }
+-
+-        ItemStack copy = new ItemStack(this.typeHolder(), this.count, this.components.copy());
++        ItemStack copy = new ItemStack(originalItem ? this.item : this.typeHolder(), this.count, this.components.copy());
+         copy.setPopTime(this.getPopTime());
+         return copy;
      }
 @@ -725,6 +_,9 @@
  
@@ -163,6 +200,17 @@
          }
      }
  
+@@ -801,6 +_,10 @@
+         }
+     }
+ 
++    public void restorePatch(DataComponentPatch datacomponentpatch) { // CraftBukkit
++        this.components.restorePatch(datacomponentpatch);
++    }
++
+     public void applyComponents(DataComponentPatch patch) {
+         this.components.applyPatch(patch);
+     }
 @@ -836,7 +_,8 @@
      }
  
@@ -229,7 +277,7 @@
      private void addAttributeTooltips(Consumer<Component> consumer, TooltipDisplay display, @Nullable Player player) {
          if (display.shows(DataComponents.ATTRIBUTE_MODIFIERS)) {
              for (EquipmentSlotGroup slot : EquipmentSlotGroup.values()) {
-@@ -1012,19 +_,39 @@
+@@ -1012,22 +_,49 @@
          return !this.getOrDefault(DataComponents.ENCHANTMENTS, ItemEnchantments.EMPTY).isEmpty();
      }
  
@@ -269,6 +317,16 @@
          EnchantmentHelper.forEachModifier(this, slot, consumer);
      }
  
++    public void setItem(Item item) { // CraftBukkit - SPIGOT-5729
++        this.item = item.builtInRegistryHolder();
++        DataComponentPatch patch = this.getComponentsPatch();
++        this.components = new PatchedDataComponentMap(this.item.components());
++        this.applyComponents(patch);
++    }
++
+     public Component getDisplayName() {
+         MutableComponent hoverName = Component.empty().append(this.getHoverName());
+         if (this.has(DataComponents.CUSTOM_NAME)) {
 @@ -1036,7 +_,8 @@
  
          MutableComponent result = ComponentUtils.wrapInSquareBrackets(hoverName);

@@ -1,30 +1,22 @@
 --- a/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/BaseContainerBlockEntity.java
-@@ -33,8 +_,8 @@
- import org.jspecify.annotations.Nullable;
- 
- public abstract class BaseContainerBlockEntity extends BlockEntity implements Container, MenuProvider, Nameable {
--    public LockCode lockKey = LockCode.NO_LOCK;
--    public @Nullable Component name;
-+    private LockCode lockKey = LockCode.NO_LOCK;
-+    private @Nullable Component name;
- 
-     protected BaseContainerBlockEntity(BlockEntityType<?> type, BlockPos worldPosition, BlockState blockState) {
-         super(type, worldPosition, blockState);
-@@ -72,7 +_,12 @@
+@@ -72,10 +_,15 @@
      protected abstract Component getDefaultName();
  
      public boolean canOpen(Player player) {
 -        return this.lockKey.canUnlock(player);
 +        return org.bukkit.craftbukkit.event.CraftEventFactory.callBlockLockCheckEvent(this, this.lockKey, this.getDisplayName(), player); // Paper - Call BlockLockCheckEvent
+     }
+ 
+     public static void sendChestLockedNotifications(Vec3 pos, Player player, Component displayName) {
 +        // Paper start - BlockLockCheckEvent
 +        if (org.bukkit.craftbukkit.event.CraftEventFactory.sendChestLockedNotifications(pos)) {
 +            return;
 +        }
 +        // Paper end - BlockLockCheckEvent
-     }
- 
-     public static void sendChestLockedNotifications(Vec3 pos, Player player, Component displayName) {
+         Level level = player.level();
+         player.sendOverlayMessage(Component.translatable("container.isLocked", displayName));
+         if (!level.isClientSide()) {
 @@ -124,8 +_,17 @@
  
      @Override

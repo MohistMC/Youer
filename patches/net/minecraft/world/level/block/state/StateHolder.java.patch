@@ -1,5 +1,56 @@
 --- a/net/minecraft/world/level/block/state/StateHolder.java
 +++ b/net/minecraft/world/level/block/state/StateHolder.java
+@@ -13,20 +_,47 @@
+ import org.jetbrains.annotations.Contract;
+ import org.jspecify.annotations.Nullable;
+ 
+-public abstract class StateHolder<O, S> {
++public abstract class StateHolder<O, S> implements ca.spottedleaf.moonrise.patches.blockstate_propertyaccess.PropertyAccessStateHolder<O, S> { // Paper - optimise blockstate property access
+     private static final int VALUE_NOT_FOUND = -1;
+     public static final String ID_TAG = "id";
+     public static final String PROPERTIES_TAG = "properties";
+     protected final O owner;
+-    private final Property<?>[] propertyKeys;
+-    private final Comparable<?>[] propertyValues;
++    private Property<?>[] propertyKeys; // Paper - optimise blockstate property access - remove final
++    private Comparable<?>[] propertyValues; // Paper - optimise blockstate property access - remove final
+     private S[][] neighbors;
+ 
++    // Paper start - optimise blockstate property access
++    protected ca.spottedleaf.moonrise.patches.blockstate_propertyaccess.util.ZeroCollidingReferenceStateTable<O, S> optimisedTable;
++    protected final long tableIndex;
++
++    @Override
++    public final long moonrise$getTableIndex() {
++        return this.tableIndex;
++    }
++
++    @Override
++    public final void moonrise$init(final Collection<S> states) {
++        this.optimisedTable.loadInTable(states);
++
++        for (final S neighbour : states) {
++            ((StateHolder<O, S>)(Object)neighbour).optimisedTable = this.optimisedTable;
++            ((StateHolder<O, S>)(Object)neighbour).propertyKeys = null;
++            ((StateHolder<O, S>)(Object)neighbour).propertyValues = null;
++            ((StateHolder<O, S>)(Object)neighbour).neighbors = null;
++        }
++    }
++    // Paper end - optimise blockstate property access
++
+     protected StateHolder(O owner, Property<?>[] propertyKeys, Comparable<?>[] propertyValues) {
+         assert propertyKeys.length == propertyValues.length;
+         this.owner = owner;
+         this.propertyKeys = propertyKeys;
+         this.propertyValues = propertyValues;
++
++        // Paper start - optimise blockstate property access
++        this.optimisedTable = new ca.spottedleaf.moonrise.patches.blockstate_propertyaccess.util.ZeroCollidingReferenceStateTable<>(propertyKeys);
++        this.tableIndex = this.optimisedTable.getIndex((StateHolder<O, S>)(Object)this, propertyKeys, propertyValues);
++        // Paper end - optimise blockstate property access
+     }
+ 
+     public <T extends Comparable<T>> S cycle(Property<T> property) {
 @@ -62,10 +_,10 @@
      }
  

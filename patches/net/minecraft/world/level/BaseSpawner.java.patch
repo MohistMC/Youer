@@ -1,24 +1,6 @@
 --- a/net/minecraft/world/level/BaseSpawner.java
 +++ b/net/minecraft/world/level/BaseSpawner.java
-@@ -48,21 +_,23 @@
-     private static final int DEFAULT_MAX_NEARBY_ENTITIES = 6;
-     private static final int DEFAULT_REQUIRED_PLAYER_RANGE = 16;
-     private static final int DEFAULT_SPAWN_RANGE = 4;
--    public int spawnDelay = 20;
--    public WeightedList<SpawnData> spawnPotentials = WeightedList.of();
--    public @Nullable SpawnData nextSpawnData;
-+    private int spawnDelay = 20;
-+    private WeightedList<SpawnData> spawnPotentials = WeightedList.of();
-+    private @Nullable SpawnData nextSpawnData;
-     private double spin;
-     private double oSpin;
--    public int minSpawnDelay = 200;
--    public int maxSpawnDelay = 800;
--    public int spawnCount = 4;
-+    private int minSpawnDelay = 200;
-+    private int maxSpawnDelay = 800;
-+    private int spawnCount = 4;
-     private @Nullable Entity displayEntity;
+@@ -60,9 +_,11 @@
      public int maxNearbyEntities = 6;
      public int requiredPlayerRange = 16;
      public int spawnRange = 4;
@@ -30,13 +12,11 @@
      }
  
      public void setEntityData(TypedEntityData<EntityType<?>> entityData, @Nullable Level level, RandomSource random, BlockPos pos) {
-@@ -70,8 +_,9 @@
-         entityData.loadInto(spawnData, BuiltInRegistries.ENTITY_TYPE);
+@@ -71,7 +_,8 @@
      }
  
--    public boolean isNearPlayer(Level level, BlockPos pos) {
+     public boolean isNearPlayer(Level level, BlockPos pos) {
 -        return level.hasNearbyAlivePlayer(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, this.requiredPlayerRange);
-+    private boolean isNearPlayer(Level level, BlockPos pos) {
 +        if (level.purpurConfig.spawnerDeactivateByRedstone && level.hasNeighborSignal(pos)) return false; // Purpur - Redstone deactivates spawners
 +        return level.hasNearbyAlivePlayerThatAffectsSpawning(pos.getX() + 0.5, pos.getY() + 0.5, pos.getZ() + 0.5, this.requiredPlayerRange); // Paper - Affects Spawning API
      }
@@ -138,15 +118,6 @@
                          }
                      }
                  }
-@@ -199,7 +_,7 @@
-         }
-     }
- 
--    public void delay(Level level, BlockPos pos) {
-+    private void delay(Level level, BlockPos pos) {
-         RandomSource random = level.random;
-         if (this.maxSpawnDelay <= this.minSpawnDelay) {
-             this.spawnDelay = this.minSpawnDelay;
 @@ -212,12 +_,14 @@
      }
  
@@ -188,15 +159,6 @@
          output.putShort("SpawnCount", (short)this.spawnCount);
          output.putShort("MaxNearbyEntities", (short)this.maxNearbyEntities);
          output.putShort("RequiredPlayerRange", (short)this.requiredPlayerRange);
-@@ -266,7 +_,7 @@
-         }
-     }
- 
--    public void setNextSpawnData(@Nullable Level level, BlockPos pos, SpawnData nextSpawnData) {
-+    protected void setNextSpawnData(@Nullable Level level, BlockPos pos, SpawnData nextSpawnData) {
-         this.nextSpawnData = nextSpawnData;
-     }
- 
 @@ -287,5 +_,12 @@
  
      public double getOSpin() {

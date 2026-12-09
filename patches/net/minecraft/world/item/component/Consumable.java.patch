@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/item/component/Consumable.java
 +++ b/net/minecraft/world/item/component/Consumable.java
-@@ -21,16 +_,18 @@
+@@ -21,14 +_,16 @@
  import net.minecraft.world.InteractionHand;
  import net.minecraft.world.InteractionResult;
  import net.minecraft.world.entity.LivingEntity;
@@ -14,13 +14,11 @@
  import net.minecraft.world.level.Level;
  import net.minecraft.world.level.gameevent.GameEvent;
 +import org.bukkit.event.entity.EntityPotionEffectEvent;
++import net.minecraft.world.entity.player.Player;
  
  public record Consumable(
-+    float consumeSeconds, ItemUseAnimation animation, Holder<SoundEvent> sound, boolean hasConsumeParticles, List<ConsumeEffect> onConsumeEffects
      float consumeSeconds, ItemUseAnimation animation, Optional<Holder<SoundEvent>> sound, boolean hasConsumeParticles, List<ConsumeEffect> onConsumeEffects
- ) {
-     public static final float DEFAULT_CONSUME_SECONDS = 1.6F;
-@@ -85,13 +_,33 @@
+@@ -85,7 +_,16 @@
  
          stack.getAllOfType(ConsumableListener.class).forEach(component -> component.onConsume(level, user, stack, this));
          if (!level.isClientSide()) {
@@ -38,10 +36,10 @@
          }
  
          user.gameEvent(this.animation == ItemUseAnimation.DRINK ? GameEvent.DRINK : GameEvent.EAT);
-         stack.consume(1, user);
+@@ -93,6 +_,17 @@
          return stack;
      }
-+
+ 
 +    // CraftBukkit start
 +    public void cancelUsingItem(ServerPlayer player, ItemStack stack) {
 +        final java.util.List<net.minecraft.network.protocol.Packet<? super net.minecraft.network.protocol.game.ClientGamePacketListener>> packets = new it.unimi.dsi.fastutil.objects.ObjectArrayList<>(); // Paper - properly resend entities - collect packets for bundle
@@ -52,6 +50,16 @@
 +        player.connection.send(new net.minecraft.network.protocol.game.ClientboundBundlePacket(packets));
 +    }
 +    // CraftBukkit end
- 
++
      public boolean canConsume(LivingEntity user, ItemStack stack) {
          FoodProperties foodProperties = stack.get(DataComponents.FOOD);
+         return foodProperties != null && user instanceof Player player ? player.canEat(foodProperties.canAlwaysEat()) : true;
+@@ -122,7 +_,7 @@
+         });
+     }
+ 
+-    private Optional<Holder<SoundEvent>> getConsumingSound(LivingEntity user, ItemStack itemStack) {
++    public Optional<Holder<SoundEvent>> getConsumingSound(LivingEntity user, ItemStack itemStack) {
+         Optional<Holder<SoundEvent>> override = user.getConsumeSoundOverride(itemStack);
+         return override.isPresent() ? override : this.sound;
+     }

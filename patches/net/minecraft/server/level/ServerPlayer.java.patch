@@ -1,6 +1,13 @@
 --- a/net/minecraft/server/level/ServerPlayer.java
 +++ b/net/minecraft/server/level/ServerPlayer.java
-@@ -213,7 +_,29 @@
+@@ -1,5 +_,6 @@
+ package net.minecraft.server.level;
+ 
++import org.bukkit.event.player.PlayerQuitEvent;
+ import com.google.common.cache.CacheBuilder;
+ import com.google.common.cache.CacheLoader;
+ import com.google.common.cache.LoadingCache;
+@@ -213,7 +_,120 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
@@ -27,7 +34,98 @@
 +import org.bukkit.event.player.PlayerTeleportEvent;
 +import org.bukkit.inventory.MainHand;
 +public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patches.chunk_system.player.ChunkSystemServerPlayer { // Paper - rewrite chunk system
++    public String displayName;
++    public net.kyori.adventure.text.Component adventure$displayName;
++    public @org.jspecify.annotations.Nullable Component listName;
++    public boolean tpsBar;
++    public boolean compassBar;
++    public boolean ramBar;
++    public PlayerQuitEvent.@Nullable QuitReason quitReason;
++    public boolean queueHealthUpdatePacket; // Paper - cancellable death events
++    public net.minecraft.network.protocol.game.@org.jspecify.annotations.Nullable ClientboundSetHealthPacket queuedHealthUpdatePacket; // Paper - cancellable death events
++    public static final int MOBCATEGORY_TOTAL_ENUMS = net.minecraft.world.entity.MobCategory.values().length; // Paper - per player mob spawns
++    public final int[] mobCounts = new int[MOBCATEGORY_TOTAL_ENUMS]; // Paper - per player mob spawns
++    public final int[] mobBackoffCounts = new int[MOBCATEGORY_TOTAL_ENUMS]; // Paper - per player mob spawn backoff
++    public java.util.Locale adventure$locale = java.util.Locale.US; // Paper
++    public boolean affectsSpawning; // Purpur
++    private final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder moonrise$viewDistanceHolder = new ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder();
++    private ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PlayerChunkLoaderData moonrise$chunkLoader;
++    public boolean isRealPlayer;
 +    public long lastSave = MinecraftServer.currentTick; // Paper - Incremental chunk and player saving
++    // CraftBukkit start - missing Paper/Spigot fields
++    public @org.jspecify.annotations.Nullable String lastKnownName;
++    public int listOrder = 0;
++    public org.bukkit.Location compassTarget;
++    public int newExp = 0;
++    public int newLevel = 0;
++    public int newTotalExp = 0;
++    public boolean keepLevel = false;
++    public double maxHealthCache;
++    public boolean joining = true;
++    public boolean sentListPacket = false;
++    public boolean suppressTrackerForLogin = false;
++    public long loginTime;
++    public int patrolSpawnDelay; // Paper - Pillager patrol spawn settings and per player options
++    public int containerUpdateDelay;
++    public @Nullable WeatherType weatherType = null;
++    public com.destroystokyo.paper.event.entity.@Nullable PlayerNaturallySpawnCreaturesEvent playerNaturallySpawnedEvent; // Paper - PlayerNaturallySpawnCreaturesEvent
++    public long timeOffset = 0;
++    public boolean relativeTime = true;
++
++    public long getPlayerTime() {
++        if (this.relativeTime) {
++            return this.level().getDefaultClockTime() + this.timeOffset;
++        }
++        return this.level().getDefaultClockTime() - (this.level().getDefaultClockTime() % net.minecraft.SharedConstants.TICKS_PER_GAME_DAY) + this.timeOffset;
++    }
++
++    public void setPlayerWeather(org.bukkit.WeatherType type, boolean plugin) {
++        if (!plugin && this.weatherType != null) {
++            return;
++        }
++        if (plugin) {
++            this.weatherType = type;
++        }
++        if (type == org.bukkit.WeatherType.DOWNFALL) {
++            this.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.STOP_RAINING, 0));
++        } else {
++            this.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.START_RAINING, 0));
++        }
++    }
++
++    private float pluginRainPosition;
++    private float pluginRainPositionPrevious;
++
++    public void updateWeather(float oldRain, float newRain, float oldThunder, float newThunder) {
++        if (this.weatherType == null) {
++            if (oldRain != newRain) {
++                this.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.RAIN_LEVEL_CHANGE, newRain));
++            }
++        } else if (this.pluginRainPositionPrevious != this.pluginRainPosition) {
++            this.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.RAIN_LEVEL_CHANGE, this.pluginRainPosition));
++        }
++        if (oldThunder != newThunder) {
++            if (this.weatherType == org.bukkit.WeatherType.DOWNFALL || this.weatherType == null) {
++                this.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.THUNDER_LEVEL_CHANGE, newThunder));
++            } else {
++                this.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.THUNDER_LEVEL_CHANGE, 0));
++            }
++        }
++    }
++
++    public void tickWeather() {
++        if (this.weatherType == null) return;
++        this.pluginRainPositionPrevious = this.pluginRainPosition;
++        this.pluginRainPosition += this.weatherType == org.bukkit.WeatherType.DOWNFALL ? 0.01F : -0.01F;
++        this.pluginRainPosition = Math.clamp(this.pluginRainPosition, 0.0F, 1.0F);
++    }
++
++    public void resetPlayerWeather() {
++        this.weatherType = null;
++        this.setPlayerWeather(this.level().isRaining() ? org.bukkit.WeatherType.DOWNFALL : org.bukkit.WeatherType.CLEAR, false);
++    }
++
++    public boolean fauxSleeping;
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final int NEUTRAL_MOB_DEATH_NOTIFICATION_RADII_XZ = 32;
      private static final int NEUTRAL_MOB_DEATH_NOTIFICATION_RADII_Y = 10;
@@ -40,45 +138,6 @@
      public final ServerPlayerGameMode gameMode;
      private final PlayerAdvancements advancements;
      private final ServerStatsCounter stats;
-@@ -250,9 +_,9 @@
-     private float lastSentHealth = -1.0E8F;
-     private int lastSentFood = -99999999;
-     private boolean lastFoodSaturationZero = true;
--    public int lastSentExp = -99999999;
-+    private int lastSentExp = -99999999;
-     private ChatVisiblity chatVisibility = ChatVisiblity.FULL;
--    public ParticleStatus particleStatus = ParticleStatus.ALL;
-+    private ParticleStatus particleStatus = ParticleStatus.ALL;
-     private boolean canChatColor = true;
-     private long lastActionTime = Util.getMillis();
-     private @Nullable Entity camera;
-@@ -263,7 +_,7 @@
-     private int levitationStartTime;
-     private boolean disconnected;
-     private int requestedViewDistance = 2;
--    public String language = "en_us";
-+    private String language = "en_us";
-     private @Nullable Vec3 startingToFallPosition;
-     private @Nullable Vec3 enteredNetherPosition;
-     private @Nullable Vec3 enteredLavaOnVehiclePosition;
-@@ -276,7 +_,7 @@
-     private boolean textFilteringEnabled;
-     private boolean allowsListing;
-     private boolean spawnExtraParticlesOnFall = false;
--    public WardenSpawnTracker wardenSpawnTracker = new WardenSpawnTracker();
-+    private WardenSpawnTracker wardenSpawnTracker = new WardenSpawnTracker();
-     private @Nullable BlockPos raidOmenPosition;
-     private Vec3 lastKnownClientMovement = Vec3.ZERO;
-     private Input lastClientInput = Input.EMPTY;
-@@ -285,7 +_,7 @@
-     private long timeEntitySatOnShoulder;
-     private CompoundTag shoulderEntityLeft = new CompoundTag();
-     private CompoundTag shoulderEntityRight = new CompoundTag();
--    public final ContainerSynchronizer containerSynchronizer = new ContainerSynchronizer() {
-+    private final ContainerSynchronizer containerSynchronizer = new ContainerSynchronizer() {
-         private final LoadingCache<TypedDataComponent<?>, Integer> cache = CacheBuilder.newBuilder()
-             .maximumSize(256L)
-             .build(
 @@ -326,6 +_,10 @@
          }
  
@@ -117,15 +176,19 @@
  
      public ServerPlayer(MinecraftServer server, ServerLevel level, GameProfile gameProfile, ClientInformation clientInformation) {
          super(level, gameProfile);
-@@ -451,9 +_,26 @@
-         this.respawnConfig = input.read("respawn", ServerPlayer.RespawnConfig.CODEC).orElse(null);
-         this.spawnExtraParticlesOnFall = input.getBooleanOr("spawn_extra_particles_on_fall", false);
-         this.raidOmenPosition = input.read("raid_omen_position", BlockPos.CODEC).orElse(null);
-+        this.tpsBar = input.getBooleanOr("Purpur.TPSBar", false); // Purpur - Implement TPSBar
-+        this.compassBar = input.getBooleanOr("Purpur.CompassBar", false); // Purpur - Add compass command
-+        this.ramBar = input.getBooleanOr("Purpur.RamBar", false); // Purpur - Implement rambar command
-+        this.loadGameTypes(input); // Paper - Expand PlayerGameModeChangeEvent
-+		input.read("post_effects", Codec.list(Identifier.CODEC)).ifPresent(this.postEffects::addAll);
+@@ -387,6 +_,8 @@
+         this.advancements = server.getPlayerList().getPlayerAdvancements(this);
+         this.updateOptions(clientInformation);
+         this.object = null;
++        this.displayName = this.getScoreboardName();
++        this.adventure$displayName = net.kyori.adventure.text.Component.text(this.getScoreboardName());
+     }
+ 
+     @Override
+@@ -435,6 +_,20 @@
+         return BlockPos.containing(future.join());
+     }
+ 
 +    // Paper start - Expand PlayerGameModeChangeEvent
 +    private void loadGameTypes(ValueInput input) {
 +        if (this.server.getForcedGameType() != null && this.server.getForcedGameType() != readPlayerMode(input, "playerGameType")) {
@@ -136,25 +199,43 @@
 +            }
 +            return;
 +        }
-         this.gameMode
--            .setGameModeForPlayer(this.calculateGameModeForNewPlayer(readPlayerMode(input, "playerGameType")), readPlayerMode(input, "previousPlayerGameType"));
--        input.read("post_effects", Codec.list(Identifier.CODEC)).ifPresent(this.postEffects::addAll);
++        this.gameMode
 +                .setGameModeForPlayer(this.calculateGameModeForNewPlayer(readPlayerMode(input, "playerGameType")), readPlayerMode(input, "previousPlayerGameType"));
 +    }
 +    // Paper end - Expand PlayerGameModeChangeEvent
+     @Override
+     protected void readAdditionalSaveData(ValueInput input) {
+         super.readAdditionalSaveData(input);
+@@ -451,9 +_,12 @@
+         this.respawnConfig = input.read("respawn", ServerPlayer.RespawnConfig.CODEC).orElse(null);
+         this.spawnExtraParticlesOnFall = input.getBooleanOr("spawn_extra_particles_on_fall", false);
+         this.raidOmenPosition = input.read("raid_omen_position", BlockPos.CODEC).orElse(null);
+-        this.gameMode
+-            .setGameModeForPlayer(this.calculateGameModeForNewPlayer(readPlayerMode(input, "playerGameType")), readPlayerMode(input, "previousPlayerGameType"));
+-        input.read("post_effects", Codec.list(Identifier.CODEC)).ifPresent(this.postEffects::addAll);
++        this.tpsBar = input.getBooleanOr("Purpur.TPSBar", false); // Purpur - Implement TPSBar
++        this.compassBar = input.getBooleanOr("Purpur.CompassBar", false); // Purpur - Add compass command
++        this.ramBar = input.getBooleanOr("Purpur.RamBar", false); // Purpur - Implement rambar command
++        this.loadGameTypes(input); // Paper - Expand PlayerGameModeChangeEvent
++		input.read("post_effects", Codec.list(Identifier.CODEC)).ifPresent(this.postEffects::addAll);
 +
          this.setShoulderEntityLeft(input.read("ShoulderEntityLeft", CompoundTag.CODEC).orElseGet(CompoundTag::new));
          this.setShoulderEntityRight(input.read("ShoulderEntityRight", CompoundTag.CODEC).orElseGet(CompoundTag::new));
      }
-@@ -486,7 +_,22 @@
-     private void saveParentVehicle(ValueOutput playerOutput) {
-         Entity rootVehicle = this.getRootVehicle();
-         Entity vehicle = this.getVehicle();
--        if (vehicle != null && rootVehicle != this && rootVehicle.hasExactlyOnePlayerPassenger()) {
+@@ -481,18 +_,58 @@
+         if (!this.getShoulderEntityRight().isEmpty()) {
+             output.store("ShoulderEntityRight", CompoundTag.CODEC, this.getShoulderEntityRight());
+         }
 +        this.getBukkitEntity().setExtraData(output); // CraftBukkit
 +        output.putBoolean("Purpur.TPSBar", this.tpsBar); // Purpur - Implement TPSBar
 +        output.putBoolean("Purpur.CompassBar", this.compassBar); // Purpur - Add compass command
 +        output.putBoolean("Purpur.RamBar", this.ramBar); // Purpur - Add rambar command
+     }
+ 
+     private void saveParentVehicle(ValueOutput playerOutput) {
+         Entity rootVehicle = this.getRootVehicle();
+         Entity vehicle = this.getVehicle();
+-        if (vehicle != null && rootVehicle != this && rootVehicle.hasExactlyOnePlayerPassenger()) {
 +        // CraftBukkit start - handle non-persistent vehicles
 +        boolean persistVehicle = true;
 +        if (vehicle != null) {
@@ -170,15 +251,37 @@
              ValueOutput vehicleWrapper = playerOutput.child("RootVehicle");
              vehicleWrapper.store("Attach", UUIDUtil.CODEC, vehicle.getUUID());
              rootVehicle.save(vehicleWrapper.child("Entity"));
-@@ -595,7 +_,7 @@
-         this.lastSentExp = -1;
+         }
      }
  
--    public void initMenu(AbstractContainerMenu container) {
-+    private void initMenu(AbstractContainerMenu container) {
-         container.addSlotListener(this.containerListener);
-         container.setSynchronizer(this.containerSynchronizer);
-     }
++    @Override
++    public final boolean moonrise$isRealPlayer() {
++        return this.isRealPlayer;
++    }
++
++    @Override
++    public final void moonrise$setRealPlayer(final boolean real) {
++        this.isRealPlayer = real;
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PlayerChunkLoaderData moonrise$getChunkLoader() {
++        return this.moonrise$chunkLoader;
++    }
++
++    @Override
++    public final void moonrise$setChunkLoader(final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.PlayerChunkLoaderData loader) {
++        this.moonrise$chunkLoader = loader;
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder moonrise$getViewDistanceHolder() {
++        return this.moonrise$viewDistanceHolder;
++    }
++
+     public void loadAndSpawnParentVehicle(ValueInput playerInput) {
+         Optional<ValueInput> rootTag = playerInput.child("RootVehicle");
+         if (!rootTag.isEmpty()) {
 @@ -639,9 +_,18 @@
              this.damageCooldownTime--;
          }
@@ -201,15 +304,11 @@
              this.containerMenu = this.inventoryMenu;
          }
  
-@@ -722,7 +_,47 @@
+@@ -722,10 +_,30 @@
                  }
  
                  if (!this.isSleeping()) {
 -                    this.awardStat(Stats.TIME_SINCE_REST);
-+                    // Neo: Advance TIME_SINCE_REST if (a) vanilla daytime handling in effect, or (b) days are shorter, or (c) dayTime has ticked, or (d) dayTime advances are off and we need to ignore day length
-+                    var defaultClock = level().dimensionType().defaultClock();
-+                    if (defaultClock.isEmpty() || !level().getGameRules().get(GameRules.ADVANCE_TIME)) {
-+                        // TODO 26.1: It's debatable whether this should advance in a dimension with no clock BUT in Vanilla it does!
 +                    // Neo: Advance TIME_SINCE_REST if (a) vanilla daytime handling in effect, or (b) days are shorter, or (c) dayTime has ticked, or (d) dayTime advances are off and we need to ignore day length
 +                    var defaultClock = level().dimensionType().defaultClock();
 +                    if (defaultClock.isEmpty() || !level().getGameRules().get(GameRules.ADVANCE_TIME)) {
@@ -230,26 +329,14 @@
 +                    }
 +                } else {
 +                    partialTimeSinceRestTick = 0;
+                 }
 +            } else if (this.valid) {
 +                this.tickInventoryMapsWithoutInventoryTick(); // Paper - Rework map holder tracking
-+                    } else {
-+                        float speed = level().clockManager().getInstance(defaultClock.get()).rate();
-+                        int fullTicks = (int) speed;
-+                        this.partialTimeSinceRestTick += speed;
-+                        if (this.partialTimeSinceRestTick >= 1) {
-+                            this.partialTimeSinceRestTick = 0;
-+                            fullTicks++;
-+                        }
-+
-+                        for (int i = 0; i < fullTicks; i++) {
-+                            this.awardStat(Stats.TIME_SINCE_REST);
-+                        }
-+                    }
-+                } else {
-+                    this.partialTimeSinceRestTick = 0;
-                 }
              }
- 
+-
+             for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
+                 ItemStack itemStack = this.getInventory().getItem(i);
+                 if (!itemStack.isEmpty()) {
 @@ -736,7 +_,7 @@
              if (this.getHealth() != this.lastSentHealth
                  || this.lastSentFood != this.foodData.getFoodLevel()
@@ -301,25 +388,186 @@
          }
      }
  
-@@ -866,7 +_,7 @@
+@@ -875,25 +_,47 @@
+         }
+     }
+ 
+-    private void respawnEntityOnShoulder(CompoundTag tag) {
++    private boolean respawnEntityOnShoulder(CompoundTag tag) {
++        return this.respawnEntityOnShoulder0(tag) != null;
++    }
++
++    @Nullable
++    private Entity respawnEntityOnShoulder0(CompoundTag tag) {
+         ServerLevel serverLevel = this.level();
+         if (!tag.isEmpty()) {
+             try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(this.problemPath(), LOGGER)) {
+-                EntityType.create(
++                return EntityType.create(
+                         TagValueInput.create(reporter.forChild(() -> ".shoulder"), serverLevel.registryAccess(), tag),
+                         serverLevel,
+                         new EntitySpawnRequest(EntitySpawnReason.LOAD, false)
+                     )
+-                    .ifPresent(entity -> {
++                    .map(entity -> {
+                         if (entity instanceof TamableAnimal tamed) {
+                             tamed.setOwner(this);
+                         }
+ 
+                         entity.setPos(this.getX(), this.getY() + 0.7F, this.getZ());
+-                        serverLevel.addWithUUID(entity);
+-                    });
++                        return serverLevel.addWithUUID(entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.SHOULDER_ENTITY) ? entity : null;
++                    }).orElse(null);
+             }
+         }
++        return null;
++    }
++
++    public Entity releaseLeftShoulderEntity() {
++        Entity entity = this.respawnEntityOnShoulder0(this.getShoulderEntityLeft());
++        if (entity != null) {
++            this.setShoulderEntityLeft(new CompoundTag());
++        }
++        return entity;
++    }
++
++    public Entity releaseRightShoulderEntity() {
++        Entity entity = this.respawnEntityOnShoulder0(this.getShoulderEntityRight());
++        if (entity != null) {
++            this.setShoulderEntityRight(new CompoundTag());
++        }
++        return entity;
      }
  
      @Override
--    public void removeEntitiesOnShoulder() {
-+    protected void removeEntitiesOnShoulder() {
-         if (this.timeEntitySatOnShoulder + 20L < this.level().getGameTime()) {
-             this.respawnEntityOnShoulder(this.getShoulderEntityLeft());
-             this.setShoulderEntityLeft(new CompoundTag());
-@@ -939,6 +_,9 @@
+@@ -936,28 +_,107 @@
+         this.level().getScoreboard().forAllObjectives(criteria, this, score -> score.set(value));
+     }
+ 
++    // Paper start - PlayerDeathEvent#getItemsToKeep
++    private static boolean shouldKeepDeathEventItem(
++        final org.bukkit.event.entity.PlayerDeathEvent event,
++        final ItemStack item
++    ) {
++        final List<org.bukkit.inventory.ItemStack> itemsToKeep = event.getItemsToKeep();
++        if (EnchantmentHelper.has(item, net.minecraft.world.item.enchantment.EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP) || itemsToKeep.isEmpty() || item.isEmpty()) {
++            return false;
++        }
++
++        final org.bukkit.inventory.ItemStack bukkitStack = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(item);
++        final java.util.Iterator<org.bukkit.inventory.ItemStack> iterator = itemsToKeep.iterator();
++        while (iterator.hasNext()) {
++            final org.bukkit.inventory.ItemStack itemStack = iterator.next();
++            if (bukkitStack.equals(itemStack)) {
++                iterator.remove();
++                return true;
++            }
++        }
++
++        return false;
++    }
++    // Paper end - PlayerDeathEvent#getItemsToKeep
++
++    private void sendClientboundPlayerCombatKillPacket(boolean displayMessage, Component deathMessage) { // Paper - Expand PlayerDeathEvent
++        if (displayMessage && deathMessage != CommonComponents.EMPTY) {
++            this.connection.send(
++                new ClientboundPlayerCombatKillPacket(this.getId(), deathMessage),
++                PacketSendListener.exceptionallySend(() -> {
++                    int truncatedMessageSize = 256;
++                    String truncatedDeathMessage = deathMessage.getString();
++                    Component explanation = Component.translatable(
++                        "death.attack.message_too_long", Component.literal(truncatedDeathMessage).withStyle(ChatFormatting.YELLOW)
++                    );
++                    Component fakeDeathMessage = Component.translatable("death.attack.even_more_magic", this.getDisplayName())
++                        .withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(explanation)));
++                    return new ClientboundPlayerCombatKillPacket(this.getId(), fakeDeathMessage);
++                })
++            );
++        } else {
++            this.connection.send(new ClientboundPlayerCombatKillPacket(this.getId(), CommonComponents.EMPTY));
++        }
++    }
++
      @Override
      public void die(DamageSource source) {
-         this.gameEvent(GameEvent.ENTITY_DIE);
+-        this.gameEvent(GameEvent.ENTITY_DIE);
 +        if (net.neoforged.neoforge.common.CommonHooks.onLivingDeath(this, source)) {
 +            return;
 +        }
++        // this.gameEvent(GameEvent.ENTITY_DIE); // Paper - move below event cancellation check
          boolean showDeathMessage = this.level().getGameRules().get(GameRules.SHOW_DEATH_MESSAGES);
-         if (showDeathMessage) {
-             Component deathMessage = this.getCombatTracker().getDeathMessage();
+-        if (showDeathMessage) {
+-            Component deathMessage = this.getCombatTracker().getDeathMessage();
+-            this.connection
+-                .send(
+-                    new ClientboundPlayerCombatKillPacket(this.getId(), deathMessage),
+-                    PacketSendListener.exceptionallySend(
+-                        () -> {
+-                            int truncatedMessageSize = 256;
+-                            String truncatedDeathMessage = deathMessage.getString(256);
+-                            Component explanation = Component.translatable(
+-                                "death.attack.message_too_long", Component.literal(truncatedDeathMessage).withStyle(ChatFormatting.YELLOW)
+-                            );
+-                            Component fakeDeathMessage = Component.translatable("death.attack.even_more_magic", this.getDisplayName())
+-                                .withStyle(style -> style.withHoverEvent(new HoverEvent.ShowText(explanation)));
+-                            return new ClientboundPlayerCombatKillPacket(this.getId(), fakeDeathMessage);
+-                        }
+-                    )
+-                );
++        // CraftBukkit start - fire PlayerDeathEvent
++        if (this.isRemoved()) {
++            return;
++        }
++        List<DefaultDrop> loot = new java.util.ArrayList<>(this.getInventory().getContainerSize()); // Paper - Restore vanilla drops behavior
++        boolean keepInventory = this.level().getGameRules().get(GameRules.KEEP_INVENTORY) || this.isSpectator();
++        if (!keepInventory) {
++            for (ItemStack item : this.getInventory().getContents()) {
++                if (!item.isEmpty() && !EnchantmentHelper.has(item, net.minecraft.world.item.enchantment.EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP)) {
++                    loot.add(new DefaultDrop(item, stack -> this.drop(stack, false, net.minecraft.util.Prediction.PREDICTED, true, false, null))); // Paper - Restore vanilla drops behavior; drop function taken from Inventory#dropAll (don't fire drop event)
++                }
++            }
++        }
++        if (!this.isSpectator() && this.shouldDropLoot(this.level())) { // Paper - fix player loottables running when mob loot gamerule is false
++            // SPIGOT-5071: manually add player loot tables (SPIGOT-5195 - ignores keepInventory rule)
++            this.deathDropItems = new java.util.ArrayList<>();
++            this.dropFromLootTable(this.level(), source, this.lastHurtByPlayerMemoryTime > 0);
++            // Paper - Restore vanilla drops behaviour; custom death loot is a noop on server player, remove.
++            loot.addAll(this.deathDropItems);
++            this.deathDropItems = null;
++        } // Paper - fix player loottables running when mob loot gamerule is false
++
++        Component defaultMessage = this.getCombatTracker().getDeathMessage();
++
++        this.keepLevel = keepInventory; // SPIGOT-2222: pre-set keepLevel
++        org.bukkit.event.entity.PlayerDeathEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerDeathEvent(this, source, loot, io.papermc.paper.adventure.PaperAdventure.asAdventure(defaultMessage), showDeathMessage, keepInventory); // Paper - Adventure; Expand PlayerDeathEvent API
++        // Paper start - cancellable death event
++        if (event.isCancelled()) {
++            // make compatible with plugins that might have already set the health in an event listener
++            if (this.getHealth() <= 0) {
++                this.setHealth((float) event.getReviveHealth());
++            }
++            return;
++        }
++        this.gameEvent(GameEvent.ENTITY_DIE); // moved from the top of this method
++        // Paper end
++
++        // SPIGOT-943 - only call if they have an inventory open
++        if (this.containerMenu != this.inventoryMenu) {
++            this.closeContainer(org.bukkit.event.inventory.InventoryCloseEvent.Reason.DEATH); // Paper - Inventory close reason
++        }
++
++        net.kyori.adventure.text.Component apiDeathMessage = event.deathMessage() != null ? event.deathMessage() : net.kyori.adventure.text.Component.empty(); // Paper - Adventure
++        Component deathScreenMessage = io.papermc.paper.adventure.PaperAdventure.asVanilla(event.deathScreenMessageOverride() != null ? event.deathScreenMessageOverride() : apiDeathMessage); // Paper - Expand PlayerDeathEvent API
++
++        if (apiDeathMessage != null && apiDeathMessage != net.kyori.adventure.text.Component.empty() && event.getShowDeathMessages()) { // Paper - Adventure; Expand PlayerDeathEvent API
++            Component deathMessage = io.papermc.paper.adventure.PaperAdventure.asVanilla(apiDeathMessage); // Paper - Adventure
++
++            // Paper - moved up to sendClientboundPlayerCombatKillPacket()
++            this.sendClientboundPlayerCombatKillPacket(event.getShowDeathMessages(), deathScreenMessage); // Paper - Expand PlayerDeathEvent
+             Team team = this.getTeam();
+             if (team == null || team.getDeathMessageVisibility() == Team.Visibility.ALWAYS) {
+                 this.server.getPlayerList().broadcastSystemMessage(deathMessage, false);
 @@ -967,7 +_,7 @@
                  this.server.getPlayerList().broadcastSystemToAllExceptTeam(this, deathMessage);
              }
@@ -329,6 +577,45 @@
          }
  
          this.removeEntitiesOnShoulder();
+@@ -975,11 +_,35 @@
+             this.tellNeutralMobsThatIDied();
+         }
+ 
+-        if (!this.isSpectator()) {
+-            this.dropAllDeathLoot(this.level(), source);
++        // SPIGOT-5478 must be called manually now
++        if (event.shouldDropExperience()) this.dropExperience(this.level(), source.getEntity()); // Paper - tie to event
++        // we clean the player's inventory after the EntityDeathEvent is called so plugins can get the exact state of the inventory.
++        if (!event.getKeepInventory()) {
++            // Paper start - PlayerDeathEvent#getItemsToKeep
++            for (int i = 0; i < this.getInventory().getNonEquipmentItems().size(); i++) {
++                if (!shouldKeepDeathEventItem(event, this.getInventory().getNonEquipmentItems().get(i))) {
++                    this.getInventory().getNonEquipmentItems().set(i, net.minecraft.world.item.ItemStack.EMPTY);
++                }
++            }
++            for (final EquipmentSlot value : EquipmentSlot.VALUES) {
++                if (this.getInventory().equipment.has(value) && !shouldKeepDeathEventItem(event, this.getInventory().equipment.get(value))) {
++                    this.getInventory().equipment.set(value, net.minecraft.world.item.ItemStack.EMPTY);
++                }
++            }
++
++            // remainder of items left in toKeep - plugin added stuff on death that wasn't in the initial loot?
++            if (!event.getItemsToKeep().isEmpty()) {
++                for (org.bukkit.inventory.ItemStack itemStack : event.getItemsToKeep()) {
++                    event.getEntity().getInventory().addItem(itemStack);
++                }
++            }
++            // Paper end - PlayerDeathEvent#getItemsToKeep
+         }
+ 
+-        this.level().getScoreboard().forAllObjectives(ObjectiveCriteria.DEATH_COUNT, this, ScoreAccess::increment);
++        this.setCamera(this); // Remove spectated target
++        // CraftBukkit end
++
++        this.level().getCraftServer().getScoreboardManager().forAllObjectives(ObjectiveCriteria.DEATH_COUNT, this, ScoreAccess::increment); // CraftBukkit - Get our scores instead
+         LivingEntity killer = this.getKillCredit();
+         if (killer != null) {
+             this.awardStat(Stats.ENTITY_KILLED_BY.get(killer.getType()));
 @@ -1042,16 +_,35 @@
      public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
          if (this.isInvulnerableTo(level, source)) {
@@ -375,17 +662,74 @@
      }
  
      @Override
-@@ -1137,7 +_,7 @@
-         }
+@@ -1063,22 +_,52 @@
+         return this.level().isPvpAllowed();
      }
  
--    public static Optional<ServerPlayer.RespawnPosAngle> findRespawnAndUseSpawnBlock(
-+    private static Optional<ServerPlayer.RespawnPosAngle> findRespawnAndUseSpawnBlock(
-         ServerLevel level, ServerPlayer.RespawnConfig respawnConfig, boolean consumeSpawnBlock
-     ) {
-         LevelData.RespawnData respawnData = respawnConfig.respawnData;
-@@ -1161,15 +_,16 @@
-                 .map(p -> ServerPlayer.RespawnPosAngle.of(p, pos, 0.0F));
+-    public TeleportTransition findRespawnPositionAndUseSpawnBlock(boolean consumeSpawnBlock, TeleportTransition.PostTeleportTransition postTeleportTransition) {
++    public record RespawnResult(TeleportTransition transition, boolean isBedSpawn, boolean isAnchorSpawn) {
++    }
++
++    public @Nullable TeleportTransition findRespawnPositionAndUseSpawnBlock(boolean consumeSpawnBlock, TeleportTransition.PostTeleportTransition postTeleportTransition) {
++        ServerPlayer.RespawnResult result = this.findRespawnPositionAndUseSpawnBlock0(consumeSpawnBlock, postTeleportTransition, org.bukkit.event.player.PlayerRespawnEvent.RespawnReason.PLUGIN);
++        return result == null ? null : result.transition();
++    }
++
++    public @Nullable TeleportTransition findRespawnPositionAndUseSpawnBlock(boolean consumeSpawnBlock, TeleportTransition.PostTeleportTransition postTeleportTransition, org.bukkit.event.player.PlayerRespawnEvent.RespawnReason respawnReason) {
++        ServerPlayer.RespawnResult result = this.findRespawnPositionAndUseSpawnBlock0(consumeSpawnBlock, postTeleportTransition, respawnReason);
++        return result == null ? null : result.transition();
++    }
++
++    public ServerPlayer.@Nullable RespawnResult findRespawnPositionAndUseSpawnBlock0(boolean consumeSpawnBlock, TeleportTransition.PostTeleportTransition postTeleportTransition, org.bukkit.event.player.PlayerRespawnEvent.RespawnReason respawnReason) {
++        TeleportTransition teleportTransition;
++        boolean isBedSpawn = false;
++        boolean isAnchorSpawn = false;
++        Runnable consumeAnchorCharge = null;
+         ServerPlayer.RespawnConfig respawnConfig = this.getRespawnConfig();
+         ServerLevel respawnLevel = this.server.getLevel(ServerPlayer.RespawnConfig.getDimensionOrDefault(respawnConfig));
+         if (respawnLevel != null && respawnConfig != null) {
+             Optional<ServerPlayer.RespawnPosAngle> respawn = findRespawnAndUseSpawnBlock(respawnLevel, respawnConfig, consumeSpawnBlock);
+             if (respawn.isPresent()) {
+                 ServerPlayer.RespawnPosAngle respawnPosAngle = respawn.get();
+-                return new TeleportTransition(
++                isBedSpawn = respawnPosAngle.isBedSpawn();
++                isAnchorSpawn = respawnPosAngle.isAnchorSpawn();
++                consumeAnchorCharge = respawnPosAngle.consumeAnchorCharge();
++                teleportTransition = new TeleportTransition(
+                     respawnLevel, respawnPosAngle.position(), Vec3.ZERO, respawnPosAngle.yaw(), respawnPosAngle.pitch(), postTeleportTransition
+                 );
+             } else {
+-                return TeleportTransition.missingRespawnBlock(this, postTeleportTransition);
++                teleportTransition = TeleportTransition.missingRespawnBlock(this, postTeleportTransition);
+             }
+         } else {
+-            return TeleportTransition.createDefault(this, postTeleportTransition);
+-        }
++            teleportTransition = TeleportTransition.createDefault(this, postTeleportTransition);
++        }
++        org.bukkit.Location location = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(teleportTransition.position(), teleportTransition.newLevel(), teleportTransition.yRot(), teleportTransition.xRot());
++        org.bukkit.event.player.PlayerRespawnEvent respawnEvent = new org.bukkit.event.player.PlayerRespawnEvent(this.getBukkitEntity(), location, isBedSpawn, isAnchorSpawn, teleportTransition.missingRespawnBlock(), respawnReason);
++        this.level().getCraftServer().getPluginManager().callEvent(respawnEvent);
++        if (this.connection.isDisconnected()) {
++            return null;
++        }
++        if (location.equals(respawnEvent.getRespawnLocation()) && consumeAnchorCharge != null) {
++            consumeAnchorCharge.run();
++        }
++        return new RespawnResult(teleportTransition.withChangedLocation(respawnEvent.getRespawnLocation()), isBedSpawn, isAnchorSpawn);
+     }
+ 
+     public boolean isReceivingWaypoints() {
+@@ -1155,21 +_,22 @@
+                 level.setBlockAndUpdate(pos, blockState.setValue(RespawnAnchorBlock.CHARGE, blockState.getValue(RespawnAnchorBlock.CHARGE) - 1));
+             }
+ 
+-            return standUpPosition.map(p -> ServerPlayer.RespawnPosAngle.of(p, pos, 0.0F));
++            return standUpPosition.map(p -> ServerPlayer.RespawnPosAngle.of(p, pos, 0.0F, false, false, null));
+         } else if (block instanceof AbstractBedBlock abstractBedBlock && abstractBedBlock.getBedRule(level, pos).canSetSpawn(level)) {
+             return AbstractBedBlock.findStandUpPosition(EntityTypes.PLAYER, level, pos, blockState.getValue(AbstractBedBlock.FACING), yaw)
+-                .map(p -> ServerPlayer.RespawnPosAngle.of(p, pos, 0.0F));
++                .map(p -> ServerPlayer.RespawnPosAngle.of(p, pos, 0.0F, false, false, null));
          } else {
              if (!forced) {
 -                return Optional.empty();
@@ -414,14 +758,13 @@
          if (this.isRemoved()) {
              return null;
          }
-@@ -1200,7 +_,32 @@
+@@ -1200,7 +_,31 @@
          }
  
          if (newLevel.dimension() == lastDimension) {
 -            this.connection.teleport(PositionMoveRotation.of(transition), transition.relatives());
 +
 +        // CraftBukkit start
-+        ResourceKey<net.minecraft.world.level.dimension.LevelStem> oldLevelTypeKey = oldLevel.getTypeKey();
 +
 +        org.bukkit.Location enter = this.getBukkitEntity().getLocation();
 +        PositionMoveRotation absolutePosition = PositionMoveRotation.calculateAbsolute(PositionMoveRotation.of(this), PositionMoveRotation.of(transition), transition.relatives());
@@ -486,15 +829,6 @@
          return this;
      }
  
-@@ -1248,7 +_,7 @@
-         this.connection.send(new ClientboundPlayerRotationPacket(yRot, relativeY, xRot, relativeX));
-     }
- 
--    public void triggerDimensionChangeTriggers(ServerLevel oldLevel) {
-+    private void triggerDimensionChangeTriggers(ServerLevel oldLevel) {
-         ResourceKey<Level> oldKey = oldLevel.dimension();
-         ResourceKey<Level> newKey = this.level().dimension();
-         CriteriaTriggers.CHANGED_DIMENSION.trigger(this, oldKey, newKey);
 @@ -1278,10 +_,21 @@
  
      @Override
@@ -550,7 +884,7 @@
      }
  
      @Override
-@@ -1425,17 +_,26 @@
+@@ -1425,17 +_,31 @@
          this.connection.send(new ClientboundShowDialogPacket(dialog));
      }
  
@@ -559,6 +893,11 @@
          this.containerCounter = this.containerCounter % 100 + 1;
      }
  
++    public int nextContainerCounter0() {
++        this.nextContainerCounter();
++        return this.containerCounter;
++    }
++
      @Override
      public OptionalInt openMenu(@Nullable MenuProvider provider) {
 +        return openMenu(provider, (java.util.function.Consumer<net.minecraft.network.RegistryFriendlyByteBuf>) null);
@@ -578,15 +917,16 @@
              this.closeContainer();
          }
  
-@@ -1448,9 +_,81 @@
+@@ -1448,9 +_,84 @@
  
              return OptionalInt.empty();
          } else {
 -            this.connection.send(new ClientboundOpenScreenPacket(menu.containerId, menu.getType(), provider.getDisplayName()));
 +            // Neo: Support sending additional arbitrary data to menu factories on the client-side
++            AbstractContainerMenu openedMenu = menu;
 +            byte[] extraData = net.neoforged.neoforge.common.util.FriendlyByteBufUtil.writeCustomData(
 +                    buffer -> {
-+                        provider.writeClientSideData(this, menu, buffer);
++                        provider.writeClientSideData(this, openedMenu, buffer);
 +                        if (extraDataWriter != null) {
 +                            extraDataWriter.accept(buffer);
 +                        }
@@ -603,8 +943,9 @@
 +            } else {
 +            // Neo: Support sending additional arbitrary data to menu factories on the client-side
 +            menu.setTitle(provider.getDisplayName());
++            Component title = null; // Paper - Add titleOverride to InventoryOpenEvent
 +            AbstractContainerMenu finalMenu = menu;
-+            var extraData = net.neoforged.neoforge.common.util.FriendlyByteBufUtil.writeCustomData(
++            byte[] menuExtraData = net.neoforged.neoforge.common.util.FriendlyByteBufUtil.writeCustomData(
 +                buffer -> {
 +                    provider.writeClientSideData(this, finalMenu, buffer);
 +                    if (extraDataWriter != null) {
@@ -613,6 +954,7 @@
 +                },
 +                registryAccess()
 +            );
++            extraData = menuExtraData;
 +            // Youer start - fire InventoryOpenEvent for modded containers too, they use the advanced open screen packet
 +            menu.containerOwner = this;
 +            boolean cancelled = false;
@@ -685,6 +1027,36 @@
          this.containerMenu = this.inventoryMenu;
      }
  
+@@ -1668,8 +_,28 @@
+         this.lastSentHealth = -1.0E8F;
+     }
+ 
++    // Purpur start - Component related conveniences
++    public void sendActionBarMessage(@org.jspecify.annotations.Nullable String message) {
++        if (message != null && !message.isEmpty()) {
++            this.sendActionBarMessage(net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(message));
++        }
++    }
++
++    public void sendActionBarMessage(net.kyori.adventure.text.@org.jspecify.annotations.Nullable Component message) {
++        if (message != null) {
++            this.sendActionBarMessage(io.papermc.paper.adventure.PaperAdventure.asVanilla(message));
++        }
++    }
++
++    public void sendActionBarMessage(@org.jspecify.annotations.Nullable Component message) {
++        if (message != null) {
++            this.sendOverlayMessage(message);
++        }
++    }
++    // Purpur end - Component related conveniences
++
+     @Override
+-    protected void completeUsingItem() {
++    public void completeUsingItem() {
+         if (!this.useItem.isEmpty() && this.isUsingItem()) {
+             this.connection.send(new ClientboundEntityEventPacket(this, (byte)9));
+             super.completeUsingItem();
 @@ -1718,7 +_,7 @@
          this.lastSentExp = -1;
          this.lastSentHealth = -1.0F;
@@ -710,11 +1082,10 @@
      }
  
      private void transferInventoryXpAndScore(Player oldPlayer) {
-@@ -1774,7 +_,21 @@
+@@ -1772,9 +_,23 @@
+         CriteriaTriggers.EFFECTS_CHANGED.trigger(this, null);
+     }
  
-     @Override
-     public void teleportTo(double x, double y, double z) {
--        this.connection.teleport(new PositionMoveRotation(new Vec3(x, y, z), Vec3.ZERO, 0.0F, 0.0F), Relative.union(Relative.DELTA, Relative.ROTATION));
 +    // Paper start - use dismount cause
 +    @Override
 +    public void dismountTo(double x, double y, double z) {
@@ -724,6 +1095,9 @@
 +
 +
 +        // Paper start - pass cause
+     @Override
+     public void teleportTo(double x, double y, double z) {
+-        this.connection.teleport(new PositionMoveRotation(new Vec3(x, y, z), Vec3.ZERO, 0.0F, 0.0F), Relative.union(Relative.DELTA, Relative.ROTATION));
 +        this.teleportTo(x, y, z, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN);
 +    }
 +
@@ -751,20 +1125,23 @@
          if (success) {
              this.setYHeadRot(relatives.contains(Relative.Y_ROT) ? this.getYHeadRot() + newYRot : newYRot);
              this.connection.resetFlyingTicks();
-@@ -1831,9 +_,21 @@
+@@ -1830,10 +_,22 @@
+     }
  
      public boolean setGameMode(GameType mode) {
-         boolean wasSpectator = this.isSpectator();
--        if (!this.gameMode.changeGameModeForPlayer(mode)) {
 +        mode = net.neoforged.neoforge.common.CommonHooks.onChangeGameType(this, this.gameMode.getGameModeForPlayer(), mode);
 +        if (mode == null) {
-             return false;
-         }
++            return false;
++        }
 +        // Paper start - Expand PlayerGameModeChangeEvent
 +        org.bukkit.event.player.PlayerGameModeChangeEvent event = this.setGameMode(mode, org.bukkit.event.player.PlayerGameModeChangeEvent.Cause.UNKNOWN, null);
 +        return event != null && !event.isCancelled();
 +    }
 +    public org.bukkit.event.player.@Nullable PlayerGameModeChangeEvent setGameMode(GameType mode, org.bukkit.event.player.PlayerGameModeChangeEvent.Cause cause, net.kyori.adventure.text.@Nullable Component message) {
+         boolean wasSpectator = this.isSpectator();
+-        if (!this.gameMode.changeGameModeForPlayer(mode)) {
+-            return false;
+-        }
 +        mode = net.neoforged.neoforge.common.CommonHooks.onChangeGameType(this, this.gameMode.getGameModeForPlayer(), mode);
 +        if (mode == null) return null;
 +        org.bukkit.event.player.PlayerGameModeChangeEvent event = this.gameMode.changeGameModeForPlayer(mode, cause, message);
@@ -783,18 +1160,30 @@
      }
  
      @Override
-@@ -1909,8 +_,73 @@
+@@ -1893,7 +_,7 @@
+                         () -> {
+                             if (this.acceptsSystemMessages(false)) {
+                                 int truncatedMessageSize = 256;
+-                                String contents = message.getString(256);
++                                String contents = message.getString();
+                                 Component contentsMsg = Component.literal(contents).withStyle(ChatFormatting.YELLOW);
+                                 return new ClientboundSystemChatPacket(
+                                     Component.translatable("multiplayer.message_not_delivered", contentsMsg).withStyle(ChatFormatting.RED), false
+@@ -1909,9 +_,75 @@
  
      public void sendChatMessage(OutgoingChatMessage message, boolean filtered, ChatType.Bound chatType) {
          if (this.acceptsChatMessages()) {
 -            message.sendToPlayer(this, filtered, chatType);
 -        }
-+        // Paper start
-+        this.sendChatMessage(message, filtered, chatType, null);
+-    }
++            // Paper start
++            this.sendChatMessage(message, filtered, chatType, null);
++            // Paper end
++        }
 +    }
-+    public void sendChatMessage(OutgoingChatMessage message, boolean filtered, final ChatType.Bound chatType, @Nullable Component unsigned) {
-+        // Paper end
-+            message.sendToPlayer(this, filtered, chatType, unsigned); // Paper
++
++    public void sendChatMessage(OutgoingChatMessage message, boolean filtered, final ChatType.Bound chatType, @Nullable Component unsigned) { // Paper
++        message.sendToPlayer(this, filtered, chatType, unsigned); // Paper
 +        this.setAfk(false); // Purpur - AFK API
 +    }
 +
@@ -856,9 +1245,9 @@
 +        return !this.isAfk() && super.canBeCollidedWith(entity);
 +    }
 +    // Purpur end - AFK API
-     }
  
      public String getIpAddress() {
+         return this.connection.getRemoteAddress() instanceof InetSocketAddress ipSocketAddress
 @@ -2015,9 +_,28 @@
      public void setCamera(@Nullable Entity newCamera) {
          Entity oldCamera = this.getCamera();
@@ -902,12 +1291,13 @@
      }
  
      public int getTabListOrder() {
-@@ -2069,8 +_,61 @@
+@@ -2069,11 +_,64 @@
      }
  
      public void setRespawnPosition(ServerPlayer.@Nullable RespawnConfig respawnConfig, boolean showMessage) {
 -        if (showMessage && respawnConfig != null && !respawnConfig.isSamePosition(this.respawnConfig)) {
 -            this.sendSystemMessage(SPAWN_SET_MESSAGE);
+-        }
 +        if (net.neoforged.neoforge.event.EventHooks.onPlayerSpawnSet(this, respawnConfig)) {
 +            return;
 +        }
@@ -961,11 +1351,34 @@
 +            if (event.willNotifyPlayer() && event.getNotification() != null) {
 +                this.sendSystemMessage(io.papermc.paper.adventure.PaperAdventure.asVanilla(event.getNotification()));
 +            }
-+        return true;
++        }
 +        // Paper end - Add PlayerSetSpawnEvent
-         }
  
          this.respawnConfig = respawnConfig;
++        return true;
+     }
+ 
+     public SectionPos getLastSectionPos() {
+@@ -2093,8 +_,8 @@
+     }
+ 
+     @Override
+-    public @Nullable ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction) {
+-        ItemEntity entity = super.drop(itemStack, thrownFromHand, prediction);
++    public @Nullable ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction, boolean callEvent, java.util.function.@Nullable Consumer<org.bukkit.entity.Item> entityOperation) {
++        ItemEntity entity = super.drop(itemStack, thrownFromHand, prediction, callEvent, entityOperation);
+         if (thrownFromHand) {
+             ItemStack droppedItemStack = entity != null ? entity.getItem() : ItemStack.EMPTY;
+             if (!droppedItemStack.isEmpty()) {
+@@ -2106,6 +_,8 @@
+         return entity;
+     }
+ 
++    public boolean dropSuccess; // CraftBukkit
++
+     public TextFilter getTextFilter() {
+         return this.textFilter;
+     }
 @@ -2120,6 +_,9 @@
      }
  
@@ -998,24 +1411,6 @@
          this.resetAttackStrengthTicker();
      }
  
-@@ -2324,7 +_,7 @@
-         return this.shoulderEntityLeft;
-     }
- 
--    public void setShoulderEntityLeft(CompoundTag tag) {
-+    protected void setShoulderEntityLeft(CompoundTag tag) {
-         this.shoulderEntityLeft = tag;
-         this.setShoulderParrotLeft(extractParrotVariant(tag));
-     }
-@@ -2333,7 +_,7 @@
-         return this.shoulderEntityRight;
-     }
- 
--    public void setShoulderEntityRight(CompoundTag tag) {
-+    protected void setShoulderEntityRight(CompoundTag tag) {
-         this.shoulderEntityRight = tag;
-         this.setShoulderParrotRight(extractParrotVariant(tag));
-     }
 @@ -2369,6 +_,59 @@
          }
      }
@@ -1091,3 +1486,37 @@
          }
  
          private static float calculateLookAtYaw(Vec3 position, BlockPos lookAtBlockPos) {
+@@ -2409,4 +_,33 @@
+         );
+         public static final ServerPlayer.SavedPosition EMPTY = new ServerPlayer.SavedPosition(Optional.empty(), Optional.empty(), Optional.empty());
+     }
++    public org.bukkit.craftbukkit.entity.CraftPlayer getBukkitEntity() {
++        return (org.bukkit.craftbukkit.entity.CraftPlayer) super.getBukkitEntity();
++    }
++
++    // Purpur - bar toggles
++    public boolean tpsBar() {
++        return this.tpsBar;
++    }
++
++    public void tpsBar(boolean tpsBar) {
++        this.tpsBar = tpsBar;
++    }
++
++    public boolean compassBar() {
++        return this.compassBar;
++    }
++
++    public void compassBar(boolean compassBar) {
++        this.compassBar = compassBar;
++    }
++
++    public boolean ramBar() {
++        return this.ramBar;
++    }
++
++    public void ramBar(boolean ramBar) {
++        this.ramBar = ramBar;
++    }
++
+ }

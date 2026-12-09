@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/material/FlowingFluid.java
 +++ b/net/minecraft/world/level/material/FlowingFluid.java
-@@ -30,6 +_,12 @@
+@@ -30,7 +_,14 @@
  import net.minecraft.world.phys.Vec3;
  import net.minecraft.world.phys.shapes.Shapes;
  import net.minecraft.world.phys.shapes.VoxelShape;
@@ -11,18 +11,14 @@
 +import org.bukkit.event.block.BlockFromToEvent;
 +import org.bukkit.event.block.FluidLevelChangeEvent;
  import org.jspecify.annotations.Nullable;
++import java.util.Properties;
  
  public abstract class FlowingFluid extends Fluid {
-@@ -132,9 +_,18 @@
-             BlockState belowState = level.getBlockState(belowPos);
-             FluidState belowFluid = belowState.getFluidState();
-             if (this.canMaybePassThrough(level, pos, state, Direction.DOWN, belowPos, belowState, belowFluid)) {
--                FluidState newBelowFluid = this.getNewLiquid(level, belowPos, belowState);
--                if (belowFluid.canBeReplacedWith(level, belowPos, newBelowFluid, Direction.DOWN)
--                    && canHoldSpecificFluid(level, belowPos, belowState, newBelowFluid)) {
-+                Fluid newBelowFluidType = newBelowFluid.getType();
-+                if (belowFluid.canBeReplacedWith(level, belowPos, newBelowFluidType, Direction.DOWN)
-+                    && canHoldSpecificFluid(level, belowPos, belowState, newBelowFluidType)) {
+     public static final BooleanProperty SOURCE = BlockStateProperties.SOURCE;
+@@ -135,6 +_,15 @@
+                 FluidState newBelowFluid = this.getNewLiquid(level, belowPos, belowState);
+                 if (belowFluid.canBeReplacedWith(level, belowPos, newBelowFluid, Direction.DOWN)
+                     && canHoldSpecificFluid(level, belowPos, belowState, newBelowFluid)) {
 +                    // CraftBukkit start
 +                    org.bukkit.block.Block source = CraftBlock.at(level, pos);
 +                    BlockFromToEvent event = new BlockFromToEvent(source, BlockFace.DOWN);
@@ -63,10 +59,9 @@
 +            BlockState blockState = level.getBlockStateIfLoaded(relativePos); // Paper - Prevent chunk loading from fluid flowing
 +            if (blockState == null) continue; // Paper - Prevent chunk loading from fluid flowing
              FluidState fluidState = blockState.getFluidState();
--            if (fluidState.is(this) && canPassThroughWall(direction, level, pos, state, relativePos, blockState)) {
+             if (fluidState.is(this) && canPassThroughWall(direction, level, pos, state, relativePos, blockState)) {
 -                if (fluidState.isSource()) {
-+            if (fluidState.getType().isSame(this) && canPassThroughWall(direction, level, pos, state, relativePos, blockState)) {
-+                if (fluidState.isSource() && net.neoforged.neoforge.event.EventHooks.canCreateFluidSource(level, relativePos, blockState)) {
++                if (fluidState.isSource() && net.neoforged.neoforge.event.EventHooks.canCreateFluidSource(this, level, relativePos, blockState)) {
                      neighbourSources++;
                  }
  

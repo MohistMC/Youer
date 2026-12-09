@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
-@@ -26,8 +_,21 @@
+@@ -26,9 +_,111 @@
  import net.minecraft.world.level.storage.ValueInput;
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.AABB;
@@ -20,14 +20,100 @@
 +// CraftBukkit end
 +
  public class HopperBlockEntity extends RandomizableContainerBlockEntity implements Hopper {
++
++    // Paper start - Perf: Optimize Hoppers
++    public static boolean skipHopperEvents;
++    private static boolean skipPullModeEventFire;
++    // Paper end - Perf: Optimize Hoppers
++
++    // Paper start - Add PrepareHopperTransferEvent
++    private static long callPrepareTransferEvent(final Level level, final Container source, final Container destination, final boolean didSourceInitiate) {
++        if (io.papermc.paper.event.inventory.PrepareHopperTransferEvent.getHandlerList().getRegisteredListeners().length == 0 || level.paperConfig().hopper.disableMoveEvent || source.isEmpty()) {
++            return 0L;
++        }
++        final io.papermc.paper.event.inventory.PaperPrepareHopperTransferEvent event = new io.papermc.paper.event.inventory.PaperPrepareHopperTransferEvent(getInventory(source), getInventory(destination), didSourceInitiate);
++        event.callEvent();
++        return event.getDisallowedSlots();
++    }
++
++    private static boolean isSlotDisallowed(final long disallowedSlots, final int slot) {
++        return (disallowedSlots & (1L << slot)) != 0;
++    }
++
++    private static org.bukkit.inventory.Inventory getInventory(final Container container) {
++        final org.bukkit.inventory.Inventory sourceInventory;
++        if (container instanceof net.minecraft.world.CompoundContainer compoundContainer) {
++            sourceInventory = new org.bukkit.craftbukkit.inventory.CraftInventoryDoubleChest(compoundContainer);
++        } else if (container.getOwner() != null) {
++            sourceInventory = container.getOwner().getInventory();
++        } else {
++            sourceInventory = new org.bukkit.craftbukkit.inventory.CraftInventory(container);
++        }
++        return sourceInventory;
++    }
++    // Paper end - Add PrepareHopperTransferEvent
++
++    // Paper start - Perf: Optimize Hoppers
++    private static boolean hopperPull(final Level level, final Hopper hopper, final Container container, ItemStack origItemStack, final int i) {
++        ItemStack movedItem = origItemStack;
++        final int originalItemCount = origItemStack.getCount();
++        final int movedItemCount = Math.min(level.spigotConfig.hopperAmount, originalItemCount);
++        movedItem.setCount(movedItemCount);
++
++        if (!skipPullModeEventFire) {
++            movedItem = callPullMoveEvent(hopper, container, movedItem);
++            if (movedItem == null) {
++                origItemStack.setCount(originalItemCount);
++                return true;
++            }
++        }
++
++        final ItemStack remainingItem = addItem(container, hopper, movedItem, null);
++        final int remainingItemCount = remainingItem.getCount();
++        if (remainingItemCount != movedItemCount) {
++            origItemStack = origItemStack.copy(true);
++            origItemStack.setCount(originalItemCount);
++            if (!origItemStack.isEmpty()) {
++                origItemStack.setCount(originalItemCount - movedItemCount + remainingItemCount);
++            }
++            ignoreBlockEntityUpdates = true;
++            container.setItem(i, origItemStack);
++            ignoreBlockEntityUpdates = false;
++            container.setChanged();
++            return true;
++        }
++        origItemStack.setCount(originalItemCount);
++
++        Container updatedContainer = container;
++        if (container instanceof net.minecraft.world.CompoundContainer compoundContainer) {
++            updatedContainer = i >= compoundContainer.container1.getContainerSize() ? compoundContainer.container2 : compoundContainer.container1;
++        }
++        updatedContainer.setChanged();
++        return false;
++    }
++
++    private static ItemStack callPullMoveEvent(final Hopper hopper, final Container container, final ItemStack itemstack) {
++        final org.bukkit.inventory.Inventory sourceInventory = getInventory(container);
++        final org.bukkit.inventory.Inventory destination = getInventory(hopper);
++        final io.papermc.paper.event.inventory.PaperInventoryMoveItemEvent event = new io.papermc.paper.event.inventory.PaperInventoryMoveItemEvent(sourceInventory, org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(itemstack), destination, false);
++        final boolean result = event.callEvent();
++        if (!event.calledGetItem && !event.calledSetItem) {
++            skipPullModeEventFire = true;
++        }
++        if (!result) {
++            return null;
++        }
++        if (event.calledSetItem) {
++            return org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItem());
++        }
++        return itemstack;
++    }
++    // Paper end - Perf: Optimize Hoppers
      public static final int MOVE_ITEM_SPEED = 8;
      public static final int HOPPER_CONTAINER_SIZE = 5;
-@@ -35,9 +_,20 @@
-     private static final int NO_COOLDOWN_TIME = -1;
-     private static final Component DEFAULT_NAME = Component.translatable("container.hopper");
-     private NonNullList<ItemStack> items = NonNullList.withSize(5, ItemStack.EMPTY);
--    public int cooldownTime = -1;
-+    private int cooldownTime = -1;
+     private static final int[][] CACHED_SLOTS = new int[54][];
+@@ -38,6 +_,17 @@
+     public int cooldownTime = -1;
      private long tickedGameTime;
      private Direction facing;
 +    // Neo: Make the hopper cooldown time transactional (it may change when items are inserted)
@@ -171,7 +257,7 @@
  
          Direction direction = self.facing.getOpposite();
          if (isFullContainer(container, direction)) {
-@@ -216,15 +_,26 @@
+@@ -216,17 +_,23 @@
      public static boolean suckInItems(Level level, Hopper hopper) {
          BlockPos blockPos = BlockPos.containing(hopper.getLevelX(), hopper.getLevelY() + 1.0, hopper.getLevelZ());
          BlockState blockState = level.getBlockState(blockPos);
@@ -191,16 +277,13 @@
                      return true;
                  }
              }
-+
-+            return false;
-+        } else if (containerOrHandler.itemHandler() != null) {
-+            return net.neoforged.neoforge.transfer.item.VanillaInventoryCodeHooks.extractHook(hopper, containerOrHandler.itemHandler());
-+        } else {
-+            boolean isBlocked = hopper.isGridAligned()
-+                && blockState.isCollisionShapeFullBlock(level, blockPos)
  
              return false;
++        } else if (containerOrHandler.itemHandler() != null) {
++            return net.neoforged.neoforge.transfer.item.VanillaInventoryCodeHooks.extractHook(hopper, containerOrHandler.itemHandler());
          } else {
+             boolean isBlocked = hopper.isGridAligned()
+                 && blockState.isCollisionShapeFullBlock(level, blockPos)
 @@ -243,20 +_,10 @@
          }
      }

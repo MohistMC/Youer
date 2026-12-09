@@ -1,0 +1,119 @@
+--- a/net/minecraft/world/level/portal/TeleportTransition.java
++++ b/net/minecraft/world/level/portal/TeleportTransition.java
+@@ -19,13 +_,35 @@
+     boolean missingRespawnBlock,
+     boolean asPassenger,
+     Set<Relative> relatives,
+-    TeleportTransition.PostTeleportTransition postTeleportTransition
++    TeleportTransition.PostTeleportTransition postTeleportTransition,
++    org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause,
++    TeleportTransition.PassengerTeleportationMode passengerTeleportationMode
+ ) {
++    public enum PassengerTeleportationMode {
++        RELATIVE,
++        POSITION_RIDER
++    }
++
+     public static final TeleportTransition.PostTeleportTransition DO_NOTHING = entity -> {};
+     public static final TeleportTransition.PostTeleportTransition PLAY_PORTAL_SOUND = TeleportTransition::playPortalSound;
+     public static final TeleportTransition.PostTeleportTransition PLACE_PORTAL_TICKET = TeleportTransition::placePortalTicket;
+ 
+     public TeleportTransition(
++        ServerLevel newLevel,
++        Vec3 position,
++        Vec3 deltaMovement,
++        float yRot,
++        float xRot,
++        boolean missingRespawnBlock,
++        boolean asPassenger,
++        Set<Relative> relatives,
++        TeleportTransition.PostTeleportTransition postTeleportTransition
++    ) {
++        this(newLevel, position, deltaMovement, yRot, xRot, missingRespawnBlock, asPassenger, relatives, postTeleportTransition,
++            org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN, PassengerTeleportationMode.RELATIVE);
++    }
++
++    public TeleportTransition(
+         ServerLevel newLevel, Vec3 pos, Vec3 speed, float yRot, float xRot, TeleportTransition.PostTeleportTransition postTeleportTransition
+     ) {
+         this(newLevel, pos, speed, yRot, xRot, Set.of(), postTeleportTransition);
+@@ -43,6 +_,46 @@
+         this(newLevel, pos, speed, yRot, xRot, false, false, relatives, postTeleportTransition);
+     }
+ 
++    public TeleportTransition withChangedLocation(final org.bukkit.Location location) {
++        return new TeleportTransition(
++            ((org.bukkit.craftbukkit.CraftWorld) location.getWorld()).getHandle(),
++            org.bukkit.craftbukkit.util.CraftLocation.toVec3(location),
++            this.deltaMovement(),
++            location.getYaw(),
++            location.getPitch(),
++            this.missingRespawnBlock(),
++            this.asPassenger(),
++            this.relatives(),
++            this.postTeleportTransition(),
++            this.cause(),
++            this.passengerTeleportationMode()
++        );
++    }
++
++    public TeleportTransition withVelocity(final Vec3 velocity) {
++        return new TeleportTransition(
++            this.newLevel(), this.position(), velocity, this.yRot(), this.xRot(),
++            this.missingRespawnBlock(), this.asPassenger(), this.relatives(), this.postTeleportTransition(),
++            this.cause(), this.passengerTeleportationMode()
++        );
++    }
++
++    public TeleportTransition withRelatives(final Set<Relative> relatives) {
++        return new TeleportTransition(
++            this.newLevel(), this.position(), this.deltaMovement(), this.yRot(), this.xRot(),
++            this.missingRespawnBlock(), this.asPassenger(), relatives, this.postTeleportTransition(),
++            this.cause(), this.passengerTeleportationMode()
++        );
++    }
++
++    public TeleportTransition withCause(final org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause) {
++        return new TeleportTransition(
++            this.newLevel(), this.position(), this.deltaMovement(), this.yRot(), this.xRot(),
++            this.missingRespawnBlock(), this.asPassenger(), this.relatives(), this.postTeleportTransition(),
++            cause, this.passengerTeleportationMode()
++        );
++    }
++
+     private static void playPortalSound(Entity entity) {
+         if (entity instanceof ServerPlayer player) {
+             player.connection.send(new ClientboundLevelEventPacket(1032, BlockPos.ZERO, 0, false));
+@@ -99,7 +_,9 @@
+             this.missingRespawnBlock(),
+             this.asPassenger(),
+             this.relatives(),
+-            this.postTeleportTransition()
++            this.postTeleportTransition(),
++            this.cause(),
++            this.passengerTeleportationMode()
+         );
+     }
+ 
+@@ -113,7 +_,9 @@
+             this.missingRespawnBlock(),
+             this.asPassenger(),
+             this.relatives(),
+-            this.postTeleportTransition()
++            this.postTeleportTransition(),
++            this.cause(),
++            this.passengerTeleportationMode()
+         );
+     }
+ 
+@@ -127,7 +_,9 @@
+             this.missingRespawnBlock(),
+             true,
+             this.relatives(),
+-            this.postTeleportTransition()
++            this.postTeleportTransition(),
++            this.cause(),
++            this.passengerTeleportationMode()
+         );
+     }
+ 

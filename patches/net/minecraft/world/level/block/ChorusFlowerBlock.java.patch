@@ -29,7 +29,7 @@
                  if (belowState.is(BlockTags.SUPPORTS_CHORUS_FLOWER)) {
                      growUpwards = true;
                  } else if (belowState.is(this.plant)) {
-@@ -66,7 +_,14 @@
+@@ -66,9 +_,17 @@
                      for (int i = 0; i < 4; i++) {
                          BlockState testState = level.getBlockState(pos.below(height + 1));
                          if (!testState.is(this.plant)) {
@@ -38,13 +38,16 @@
 +                            var lowerSoilDecision = testState.canSustainPlant(level, pos.below(height + 1), Direction.UP, state);
 +                            if (!lowerSoilDecision.isDefault()) {
 +                                pillarOnSupportBlock = lowerSoilDecision.isTrue();
-+                            } else
++                            } else {
 +                            var soilDecision2 = testState.canSustainPlant(level, pos.below(height + 1), Direction.UP, state);
 +                            if (!soilDecision2.isDefault()) pillarOnSupportBlock = soilDecision2.isTrue();
 +                            else if (testState.is(BlockTags.SUPPORTS_CHORUS_FLOWER)) {
                                  pillarOnSupportBlock = true;
                              }
++                            }
                              break;
+                         }
+ 
 @@ -83,8 +_,12 @@
                  }
  
@@ -114,9 +117,12 @@
      private static boolean allNeighborsEmpty(LevelReader level, BlockPos pos, @Nullable Direction ignore) {
          for (Direction direction : Direction.Plane.HORIZONTAL) {
              if (direction != ignore && !level.isEmptyBlock(pos.relative(direction))) {
-@@ -155,6 +_,11 @@
+@@ -153,8 +_,13 @@
+     }
+ 
      @Override
-     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+-    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
          BlockState belowState = level.getBlockState(pos.below());
 +        // Neo: let the block decide whether it can sustain this plant
 +        var soilDecision = belowState.canSustainPlant(level, pos.below(), Direction.UP, state);

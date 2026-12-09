@@ -8,7 +8,7 @@
      private static final Logger LOGGER = LogUtils.getLogger();
      private final Holder.Reference<EntityType<?>> builtInRegistryHolder = BuiltInRegistries.ENTITY_TYPE.createIntrusiveHolder(this);
      public static final Codec<EntityType<?>> CODEC = BuiltInRegistries.ENTITY_TYPE.byNameCodec();
-@@ -69,11 +_,44 @@
+@@ -69,7 +_,32 @@
      private final String descriptionId;
      private @Nullable Component description;
      private final Optional<ResourceKey<LootTable>> lootTable;
@@ -42,18 +42,6 @@
      private final float spawnDimensionsScale;
      private final FeatureFlagSet requiredFeatures;
      private final boolean allowedInPeaceful;
-     private final boolean trackDeltas;
-+    /// Neo: holds a predicate mirroring [#trackDeltas]
-+    private final java.util.function.Predicate<EntityType<?>> trackDeltasSupplier;
-+    /// Neo: holds a to-int function mirroring [#clientTrackingRange]
-+    private final java.util.function.ToIntFunction<EntityType<?>> trackingRangeSupplier;
-+    /// Neo: holds a to-int function mirroring [#updateInterval]
-+    private final java.util.function.ToIntFunction<EntityType<?>> updateIntervalSupplier;
-+    /// Neo: indicates that an entity of this type has NBT data only OPs can set
-+    private final boolean onlyOpCanSetNbt;
- 
-     public static Identifier getKey(EntityType<?> type) {
-         return BuiltInRegistries.ENTITY_TYPE.getKey(type);
 @@ -97,6 +_,35 @@
          boolean allowedInPeaceful,
          boolean trackDeltas
@@ -241,18 +229,19 @@
      public String getDescriptionId() {
          return this.descriptionId;
      }
-@@ -310,8 +_,27 @@
+@@ -308,10 +_,28 @@
+     }
+ 
      public static Optional<Entity> create(ValueInput input, Level level, EntitySpawnRequest request) {
-         return Util.ifElse(
-             by(input).map(type -> type.create(level, request)),
--            entity -> entity.load(input),
--            () -> LOGGER.warn("Skipping Entity with id {}", input.getStringOr("id", "[invalid]"))
 +        // Paper start - Don't fire sync event during generation
 +        return create(input, level, request, false);
 +    }
 +
 +    public static Optional<Entity> create(final ValueInput input, final Level level, final EntitySpawnRequest request, final boolean generation) {
-+        // Paper end - Don't fire sync event during generation
+         return Util.ifElse(
+             by(input).map(type -> type.create(level, request)),
+-            entity -> entity.load(input),
+-            () -> LOGGER.warn("Skipping Entity with id {}", input.getStringOr("id", "[invalid]"))
 +            // Paper start - Don't fire sync event during generation
 +            entity -> {
 +                if (generation) entity.generation = true; // Paper - Don't fire sync event during generation

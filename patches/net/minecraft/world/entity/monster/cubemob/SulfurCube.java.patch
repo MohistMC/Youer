@@ -8,18 +8,16 @@
  import org.jspecify.annotations.Nullable;
  
  public class SulfurCube extends AbstractCubeMob implements Bucketable, Shearable {
-@@ -104,8 +_,8 @@
+@@ -104,7 +_,7 @@
      private SulfurCubeArchetype.KnockbackModifiers knockbackModifier = SulfurCubeArchetype.DEFAULT_KNOCKBACK_MODIFIERS;
      private SulfurCubeArchetype.SoundSettings soundSettings = SulfurCubeArchetype.DEFAULT_SOUND_SETTINGS;
      private int fuse = -1;
 -    private final List<SulfurCubeArchetype.ContactDamage> contactDamages = new ArrayList<>();
--    public static final EntityDataAccessor<Integer> MAX_FUSE = SynchedEntityData.defineId(SulfurCube.class, EntityDataSerializers.INT);
 +    private List<SulfurCubeArchetype.ContactDamage> contactDamages = new ArrayList<>();
-+    private static final EntityDataAccessor<Integer> MAX_FUSE = SynchedEntityData.defineId(SulfurCube.class, EntityDataSerializers.INT);
+     public static final EntityDataAccessor<Integer> MAX_FUSE = SynchedEntityData.defineId(SulfurCube.class, EntityDataSerializers.INT);
      private static final EntityDataAccessor<Boolean> FROM_BUCKET = SynchedEntityData.defineId(SulfurCube.class, EntityDataSerializers.BOOLEAN);
      private static final boolean DEFAULT_FROM_BUCKET = false;
-     private static final float HORIZONTAL_HIT_ANGLE_SCALE = 1.6F;
-@@ -140,6 +_,56 @@
+@@ -140,6 +_,52 @@
          this.goalSelector.addGoal(3, new SulfurCube.SulfurCubeSearchForItemsGoal(this));
      }
  
@@ -46,16 +44,12 @@
 +    // Purpur end - Ridables
 +
 +    // Purpur start - Configurable entity base attributes
-+    @Override
 +    protected String getMaxHealthEquation() {return "size";}
 +
-+    @Override
 +    protected String getAttackDamageEquation() {return "size";}
 +
-+    @Override
 +    protected java.util.Map<Integer, Double> getMaxHealthCache() {return new java.util.HashMap<>();}
 +
-+    @Override
 +    protected java.util.Map<Integer, Double> getAttackDamageCache() {return new java.util.HashMap<>();}
 +    // Purpur start - Configurable entity base attributes
 +
@@ -76,21 +70,9 @@
      @Override
      public boolean fromBucket() {
          return this.entityData.get(FROM_BUCKET);
-@@ -153,7 +_,7 @@
-         return this.getFuse() >= 0;
-     }
- 
--    public void setFuse(int fuse) {
-+    private void setFuse(int fuse) {
-         this.fuse = fuse;
-     }
- 
-@@ -196,9 +_,9 @@
-         super.travelInFluid(input);
-         if (this.hasBodyItem() && this.floatsInLiquids) {
+@@ -198,7 +_,7 @@
              float vibeAmount = 0.2F * Mth.sin(this.tickCount * 0.4F);
--            double immersion = this.getFluidHeight(this.isInWater() ? FluidTags.WATER : FluidTags.LAVA) - this.getFluidJumpThreshold() + vibeAmount;
-+            double immersion = this.getFluidHeight(getMaxHeightFluidType()) - this.getFluidJumpThreshold() + vibeAmount;
+             double immersion = this.getFluidHeight(this.isInWater() ? FluidTags.WATER : FluidTags.LAVA) - this.getFluidJumpThreshold() + vibeAmount;
              if (immersion > 0.0) {
 -                this.addDeltaMovement(0.0, Math.min(1.0, immersion) * 0.04F, 0.0);
 +                this.setDeltaMovement(this.getDeltaMovement().add(0.0, Math.min(1.0, immersion) * 0.04F, 0.0));
@@ -231,6 +213,31 @@
                      return itWorked ? InteractionResult.SUCCESS_SERVER : InteractionResult.PASS;
                  } else {
                      return Bucketable.bucketMobPickup(player, hand, this).orElse(super.mobInteract(player, hand));
+@@ -564,14 +_,18 @@
+         }
+     }
+ 
++    // Paper start - move out equip item checks
++    public boolean canEquipItem(ItemStack heldItem) {
++        if (this.isBaby() || this.isPrimed()) return false;
++        final Item swallowedItem = this.getItemBySlot(EquipmentSlot.BODY).getItem();
++        if (heldItem.is(swallowedItem)) return false;
++        return true;
++    }
++    // Paper end - move out equip item checks
++
+     public boolean equipItem(ItemStack heldItem) {
+-        if (!this.isBaby() && !this.isPrimed()) {
++        if (this.canEquipItem(heldItem)) { // Paper - move out equip item checks
+             if (this.hasBodyItem()) {
+-                Item swallowedItem = this.getItemBySlot(EquipmentSlot.BODY).getItem();
+-                if (heldItem.is(swallowedItem)) {
+-                    return false;
+-                }
+-
+                 Vec3 equipmentSpawnOffset = this.getAttachments().getAverage(EntityAttachment.PASSENGER);
+                 if (this.level() instanceof ServerLevel serverLevel) {
+                     this.spawnAtLocation(serverLevel, this.getItemBySlot(EquipmentSlot.BODY), equipmentSpawnOffset);
 @@ -599,7 +_,7 @@
          if (this.level() instanceof ServerLevel serverLevel) {
              for (SulfurCubeArchetype.ContactDamage damage : this.contactDamages) {
@@ -289,7 +296,6 @@
 +            verticalPower = Mth.clamp(verticalPower, -128.0F, 128.0F);
              Vec3 horizontalKnockback = new Vec3(xd, 0.0, zd).normalize().scale(horizontalPower);
 -            this.addDeltaMovement(-horizontalKnockback.x, verticalPower * 1.2, -horizontalKnockback.z);
--            this.soundSettings.hitSound().ifPresent(this::playSound);
 +            // Paper start - knockback events
 +            Vec3 targetMovement = new Vec3(
 +                deltaMovement.x - horizontalKnockback.x, deltaMovement.y + verticalPower * 1.2, deltaMovement.z - horizontalKnockback.z
@@ -301,7 +307,7 @@
 +                this.setDeltaMovement(deltaMovement.add(event.getKnockback().getX(), event.getKnockback().getY(), event.getKnockback().getZ()));
 +            }
 +            // Paper end - knockback events
-+            this.playSound(hitSound.value());
+             this.soundSettings.hitSound().ifPresent(this::playSound);
          } else {
 -            super.knockback(power, xd, zd, source, damage, comesFromEffect);
 +            super.knockback(power, xd, zd, source, damage, comesFromEffect, attacker, eventCause); // Paper - knockback events

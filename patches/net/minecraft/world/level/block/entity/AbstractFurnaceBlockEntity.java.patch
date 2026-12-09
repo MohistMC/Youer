@@ -1,29 +1,35 @@
 --- a/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/AbstractFurnaceBlockEntity.java
-@@ -65,19 +_,57 @@
-     private static final int DEFAULT_LIT_TOTAL_TIME = 0;
-     private static final float DEFAULT_SPEED_MULTIPLIER = 1.0F;
-     protected NonNullList<ItemStack> items = NonNullList.withSize(3, ItemStack.EMPTY);
--    public int litTimeRemaining;
-+    private int litTimeRemaining;
-     private int litTotalTime;
--    public int cookingTimer;
--    public int cookingTotalTime;
-+    private int cookingTimer;
-+    private int cookingTotalTime;
-     private float speedMultiplier = 1.0F;
-     protected final ContainerData dataAccess = new ContainerData() {
-         @Override
+@@ -43,6 +_,8 @@
+ import net.minecraft.world.level.storage.loot.providers.number.ints.ResolvableInt;
+ import net.minecraft.world.phys.Vec3;
+ import org.jspecify.annotations.Nullable;
++import org.bukkit.craftbukkit.entity.CraftHumanEntity;
++import org.bukkit.entity.HumanEntity;
+ 
+ public abstract class AbstractFurnaceBlockEntity extends BaseContainerBlockEntity implements WorldlyContainer, StackedContentsCompatible, RecipeCraftingHolder {
+     protected static final int SLOT_INPUT = 0;
+@@ -75,9 +_,14 @@
          public int get(int dataId) {
              switch (dataId) {
                  case 0:
 +                    if (litTotalTime > Short.MAX_VALUE) {
 +                        // Neo: preserve litTime / litDuration ratio on the client as data slots are synced as shorts.
 +                        return net.minecraft.util.Mth.floor(((double) litTimeRemaining / litTotalTime) * Short.MAX_VALUE);
-+    public final RecipeType<? extends AbstractCookingRecipe> recipeType; // Paper - cook speed multiplier API
++                    }
++
+                     return AbstractFurnaceBlockEntity.this.litTimeRemaining;
+                 case 1:
+-                    return AbstractFurnaceBlockEntity.this.litTotalTime;
++                    return Math.min(AbstractFurnaceBlockEntity.this.litTotalTime, Short.MAX_VALUE);
+                 case 2:
+                     return AbstractFurnaceBlockEntity.this.cookingTimer;
+                 case 3:
+@@ -111,6 +_,61 @@
+     };
+     public final Reference2IntOpenHashMap<ResourceKey<Recipe<?>>> recipesUsed = new Reference2IntOpenHashMap<>();
+     public final RecipeManager.CachedCheck<SingleRecipeInput, ? extends AbstractCookingRecipe> quickCheck;
 +    public double cookSpeedMultiplier = 1.0; // Paper - cook speed multiplier API
-+        this.recipeType = recipeType;
-+    }
 +
 +    // CraftBukkit start - add fields and methods
 +    private int maxStack = MAX_STACK;
@@ -54,22 +60,6 @@
 +        maxStack = size;
 +    }
 +    // CraftBukkit end
-+
-                     return AbstractFurnaceBlockEntity.this.litTimeRemaining;
-                 case 1:
--                    return AbstractFurnaceBlockEntity.this.litTotalTime;
-+                    return Math.min(AbstractFurnaceBlockEntity.this.litTotalTime, Short.MAX_VALUE);
-                 case 2:
-                     return AbstractFurnaceBlockEntity.this.cookingTimer;
-                 case 3:
-@@ -109,8 +_,32 @@
-             return 4;
-         }
-     };
--    public final Reference2IntOpenHashMap<ResourceKey<Recipe<?>>> recipesUsed = new Reference2IntOpenHashMap<>();
--    public final RecipeManager.CachedCheck<SingleRecipeInput, ? extends AbstractCookingRecipe> quickCheck;
-+    private final Reference2IntOpenHashMap<ResourceKey<Recipe<?>>> recipesUsed = new Reference2IntOpenHashMap<>();
-+    private final RecipeManager.CachedCheck<SingleRecipeInput, ? extends AbstractCookingRecipe> quickCheck;
 +    // Neo: Reset cooking time when the input changes inside a transaction
 +    private boolean needsCookingReset = false;
 +    private final net.neoforged.neoforge.transfer.transaction.SnapshotJournal<Boolean> cookingResetJournal = new net.neoforged.neoforge.transfer.transaction.SnapshotJournal<>() {
@@ -97,6 +87,22 @@
  
      protected AbstractFurnaceBlockEntity(
          BlockEntityType<?> type, BlockPos worldPosition, BlockState blockState, RecipeType<? extends AbstractCookingRecipe> recipeType
+@@ -131,6 +_,7 @@
+         this.speedMultiplier = input.getFloatOr("speed_multiplier", 1.0F);
+         this.recipesUsed.clear();
+         this.recipesUsed.putAll(input.read("RecipesUsed", RECIPES_USED_CODEC).orElse(Map.of()));
++        this.cookSpeedMultiplier = input.getDoubleOr("Paper.CookSpeedMultiplier", 1); // Paper - cook speed multiplier API
+     }
+ 
+     @Override
+@@ -143,6 +_,7 @@
+         output.putFloat("speed_multiplier", this.speedMultiplier);
+         ContainerHelper.saveAllItems(output, this.items);
+         output.store("RecipesUsed", RECIPES_USED_CODEC, this.recipesUsed);
++        output.putDouble("Paper.CookSpeedMultiplier", this.cookSpeedMultiplier); // Paper - cook speed multiplier API
+     }
+ 
+     public static void serverTick(ServerLevel level, BlockPos pos, BlockState state, AbstractFurnaceBlockEntity entity) {
 @@ -225,7 +_,8 @@
  
      private static void consumeFuel(ServerLevel level, BlockPos pos, NonNullList<ItemStack> items, ItemStack fuel) {
@@ -107,7 +113,7 @@
          ItemStack newFuel = fuel;
          fuel.shrink(1);
          if (remainder != null) {
-@@ -269,12 +_,14 @@
+@@ -269,17 +_,20 @@
          inputItemStack.shrink(1);
      }
  
@@ -126,15 +132,13 @@
      }
  
      private static int getTotalCookTime(RecipeHolder<? extends AbstractCookingRecipe> recipe, AbstractFurnaceBlockEntity entity) {
-@@ -282,7 +_,7 @@
-         return entity.speedMultiplier > 0.0F ? (int)Math.ceil(cookingTotalTime / entity.speedMultiplier) : cookingTotalTime;
+         int cookingTotalTime = recipe.value().cookingTime();
+-        return entity.speedMultiplier > 0.0F ? (int)Math.ceil(cookingTotalTime / entity.speedMultiplier) : cookingTotalTime;
++        int vanillaTime = entity.speedMultiplier > 0.0F ? (int)Math.ceil(cookingTotalTime / entity.speedMultiplier) : cookingTotalTime;
++        return entity.cookSpeedMultiplier != 1.0D ? (int)Math.ceil(vanillaTime / entity.cookSpeedMultiplier) : vanillaTime;
      }
  
--    public static int getTotalCookTime(ServerLevel level, AbstractFurnaceBlockEntity entity) {
-+    private static int getTotalCookTime(ServerLevel level, AbstractFurnaceBlockEntity entity) {
-         SingleRecipeInput input = new SingleRecipeInput(entity.getItem(0));
-         return entity.quickCheck
-             .getRecipeFor(input, level)
+     public static int getTotalCookTime(ServerLevel level, AbstractFurnaceBlockEntity entity) {
 @@ -326,11 +_,17 @@
  
      @Override
@@ -183,3 +187,58 @@
          player.awardRecipes(recipesToAward);
  
          for (RecipeHolder<?> recipe : recipesToAward) {
+@@ -380,13 +_,16 @@
+     }
+ 
+     public List<RecipeHolder<?>> getRecipesToAwardAndPopExperience(ServerLevel level, Vec3 position) {
++        return this.getRecipesToAwardAndPopExperience(level, position, this.worldPosition, null, null, 0); // CraftBukkit
++    }
++    public List<RecipeHolder<?>> getRecipesToAwardAndPopExperience(ServerLevel level, Vec3 position, BlockPos blockPos, net.minecraft.server.level.@Nullable ServerPlayer serverPlayer, net.minecraft.world.item.@Nullable ItemStack itemStack, int amount) { // CraftBukkit
+         List<RecipeHolder<?>> recipesToAward = new ArrayList<>();
+ 
+         for (Entry<ResourceKey<Recipe<?>>> entry : this.recipesUsed.reference2IntEntrySet()) {
+             level.recipeAccess().byKey(entry.getKey()).ifPresent(recipe -> {
+                 recipesToAward.add((RecipeHolder<?>)recipe);
+                 if (recipe.value() instanceof AbstractCookingRecipe cookingRecipe) {
+-                    createExperience(level, position, entry.getIntValue(), cookingRecipe.experience());
++                    createExperience(level, position, entry.getIntValue(), cookingRecipe.experience(), blockPos, serverPlayer, itemStack, amount); // Paper
+                 }
+             });
+         }
+@@ -394,14 +_,34 @@
+         return recipesToAward;
+     }
+ 
+-    private static void createExperience(ServerLevel level, Vec3 position, int amount, float value) {
++    private static void createExperience(ServerLevel level, Vec3 position, int amount, float value, BlockPos blockPos, net.minecraft.server.level.@Nullable ServerPlayer player, net.minecraft.world.item.@Nullable ItemStack itemStack, int removeCount) {
+         int xpReward = Mth.floor(amount * value);
+         float xpFraction = Mth.frac(amount * value);
+         if (xpFraction != 0.0F && level.getRandom().nextFloat() < xpFraction) {
+             xpReward++;
+         }
+ 
+-        ExperienceOrb.award(level, position, xpReward);
++        // CraftBukkit start - fire FurnaceExtractEvent / BlockExpEvent
++        org.bukkit.event.block.BlockExpEvent event;
++        if (removeCount != 0) {
++            event = new org.bukkit.event.inventory.FurnaceExtractEvent(
++                player.getBukkitEntity(),
++                org.bukkit.craftbukkit.block.CraftBlock.at(level, blockPos),
++                org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(itemStack),
++                removeCount,
++                xpReward
++            );
++        } else {
++            event = new org.bukkit.event.block.BlockExpEvent(
++                org.bukkit.craftbukkit.block.CraftBlock.at(level, blockPos),
++                xpReward
++            );
++        }
++        event.callEvent();
++        xpReward = event.getExpToDrop();
++        // CraftBukkit end
++
++        ExperienceOrb.awardWithDirection(level, position, Vec3.ZERO, xpReward, org.bukkit.entity.ExperienceOrb.SpawnReason.FURNACE, player, null); // Paper
+     }
+ 
+     @Override

@@ -961,7 +961,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
         if (this.world.hasChunkAt(pos)) {
             net.minecraft.world.level.chunk.LevelChunk chunk = this.world.getChunkAt(pos);
 
-            chunk.setBiome(x, y, z, biome);
+            chunk.getSection(chunk.getSectionIndex(y)).setBiome(x, y, z, biome);
             chunk.markUnsaved(); // SPIGOT-2890
         }
     }
@@ -1343,7 +1343,9 @@ public class CraftWorld extends CraftRegionAccessor implements World {
         Preconditions.checkArgument(material.isBlock(), "Material.%s must be a block", material);
 
         // Paper start - restore API behavior for spawning falling blocks
-        FallingBlockEntity entity = new FallingBlockEntity(this.world, location.getX(), location.getY(), location.getZ(), CraftBlockType.bukkitToMinecraft(material).defaultBlockState()); // Paper
+        FallingBlockEntity entity = new FallingBlockEntity(net.minecraft.world.entity.EntityTypes.FALLING_BLOCK, this.world);
+        entity.setPos(location.getX(), location.getY(), location.getZ());
+        entity.blockState = CraftBlockType.bukkitToMinecraft(material).defaultBlockState(); // Paper
         entity.time = 1;
 
         this.world.addFreshEntity(entity, SpawnReason.CUSTOM);
@@ -1357,7 +1359,9 @@ public class CraftWorld extends CraftRegionAccessor implements World {
         Preconditions.checkArgument(data != null, "BlockData cannot be null");
 
         // Paper start - restore API behavior for spawning falling blocks
-        FallingBlockEntity entity = new FallingBlockEntity(this.world, location.getX(), location.getY(), location.getZ(), ((CraftBlockData) data).getState());
+        FallingBlockEntity entity = new FallingBlockEntity(net.minecraft.world.entity.EntityTypes.FALLING_BLOCK, this.world);
+        entity.setPos(location.getX(), location.getY(), location.getZ());
+        entity.blockState = ((CraftBlockData) data).getState();
         entity.time = 1;
 
         this.world.addFreshEntity(entity, SpawnReason.CUSTOM);
@@ -1509,12 +1513,12 @@ public class CraftWorld extends CraftRegionAccessor implements World {
 
     @Override
     public boolean canGenerateStructures() {
-        return this.world.worldGenSettings.options().generateStructures();
+        return this.world.getServer().getWorldGenSettings().options().generateStructures();
     }
 
     @Override
     public boolean hasBonusChest() {
-        return this.world.worldGenSettings.options().generateBonusChest();
+        return this.world.getServer().getWorldGenSettings().options().generateBonusChest();
     }
 
     @Override
@@ -1524,7 +1528,7 @@ public class CraftWorld extends CraftRegionAccessor implements World {
 
     @Override
     public void setHardcore(boolean hardcore) {
-        this.world.serverLevelData.setHardcore(hardcore);
+        // 26.4 stores hardcore in immutable LevelSettings; no runtime setter is available
     }
 
     @Override
@@ -2103,8 +2107,8 @@ public class CraftWorld extends CraftRegionAccessor implements World {
     public void getChunksAtAsync(int minX, int minZ, int maxX, int maxZ, boolean urgent, Runnable cb) {
         warnUnsafeChunk("getting a faraway chunk async", minX, minZ); // Paper
         warnUnsafeChunk("getting a faraway chunk async", maxX, maxZ); // Paper
-        this.getHandle().loadChunks(
-            minX, minZ, maxX, maxZ,
+        this.getHandle().moonrise$loadChunksAsync(
+            minX, maxX, minZ, maxZ,
             urgent ? ca.spottedleaf.concurrentutil.util.Priority.HIGHER : ca.spottedleaf.concurrentutil.util.Priority.NORMAL,
             (List<ChunkAccess> chunks) -> {
                 cb.run();

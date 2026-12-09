@@ -20,16 +20,7 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
-@@ -60,7 +_,7 @@
-     public static final int SPAWN_DISTANCE_BLOCK = 128;
-     public static final int INSCRIBED_SQUARE_SPAWN_DISTANCE_CHUNK = Mth.floor(8.0F / Mth.SQRT_OF_TWO);
-     private static final int MAGIC_NUMBER = (int)Math.pow(17.0, 2.0);
--    public static final MobCategory[] SPAWNING_CATEGORIES = Stream.of(MobCategory.values()).filter(c -> c != MobCategory.MISC).toArray(MobCategory[]::new);
-+    private static final MobCategory[] SPAWNING_CATEGORIES = Stream.of(MobCategory.values()).filter(c -> c != MobCategory.MISC).toArray(MobCategory[]::new);
- 
-     private NaturalSpawner() {
-     }
-@@ -68,23 +_,45 @@
+@@ -68,14 +_,30 @@
      public static NaturalSpawner.SpawnState createState(
          int spawnableChunkCount, ServerLevel level, NaturalSpawner.ChunkGetter chunkGetter, LocalMobCapCalculator localMobCapCalculator
      ) {
@@ -61,9 +52,7 @@
                      BlockPos pos = entity.blockPosition();
                      chunkGetter.query(ChunkPos.pack(pos), chunk -> {
                          MobSpawnSettings naturalMobSpawns = level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos);
-+                        MobSpawnSettings naturalMobSpawns = level.environmentAttributes().getValue(EnvironmentAttributes.NATURAL_MOB_SPAWNS, pos);
-                         MobSpawnSettings.MobSpawnCost mobSpawnCost = naturalMobSpawns.getMobSpawnCost(entity.getType());
-                         if (mobSpawnCost != null) {
+@@ -84,7 +_,12 @@
                              spawnPotential.addCharge(entity.blockPosition(), mobSpawnCost.charge());
                          }
  
@@ -274,7 +263,7 @@
          ServerLevel level,
          MobCategory mobCategory,
          StructureManager structureManager,
-@@ -242,19 +_,25 @@
+@@ -242,20 +_,26 @@
          double nearestPlayerDistanceSqr
      ) {
          EntityType<?> type = currentSpawnData.type();
@@ -301,6 +290,7 @@
 +                return PreSpawnStatus.ABORT;
 +            }
 +            return PreSpawnStatus.CANCELLED;
+         }
 +        final boolean success = type.getCategory() != MobCategory.MISC
 +                // Paper end - PreCreatureSpawnEvent
 +                && (type.canSpawnFarFromPlayer() || !(nearestPlayerDistanceSqr > type.getCategory().getDespawnDistance() * type.getCategory().getDespawnDistance()))
@@ -310,9 +300,9 @@
 +                && SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.NATURAL, pos, level.random)
 +                && level.noCollision(type.getSpawnAABB(pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5));
 +        return success ? PreSpawnStatus.SUCCESS : PreSpawnStatus.FAIL; // Paper - PreCreatureSpawnEvent
-         }
      }
  
+     private static @Nullable Mob getMobForSpawn(ServerLevel level, EntityType<?> type) {
 @@ -267,6 +_,7 @@
              LOGGER.warn("Can't spawn entity of type: {}", BuiltInRegistries.ENTITY_TYPE.getKey(type));
          } catch (Exception e) {

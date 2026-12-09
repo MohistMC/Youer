@@ -1,25 +1,18 @@
 --- a/net/minecraft/world/level/Level.java
 +++ b/net/minecraft/world/level/Level.java
-@@ -90,7 +_,7 @@
+@@ -89,8 +_,10 @@
+ import org.jspecify.annotations.Nullable;
  
  import net.neoforged.neoforge.common.extensions.ILevelExtension;
++import net.minecraft.server.level.ServerLevel;
++import org.bukkit.craftbukkit.block.CraftBlockState;
  
 -public abstract class Level implements LevelAccessor, AutoCloseable, ILevelExtension {
 +public abstract class Level extends net.neoforged.neoforge.attachment.AttachmentHolder implements LevelAccessor, AutoCloseable, ILevelExtension {
      public static final Codec<ResourceKey<Level>> RESOURCE_KEY_CODEC = ResourceKey.codec(Registries.DIMENSION);
      public static final ResourceKey<Level> OVERWORLD = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("overworld"));
      public static final ResourceKey<Level> NETHER = ResourceKey.create(Registries.DIMENSION, Identifier.withDefaultNamespace("the_nether"));
-@@ -102,15 +_,15 @@
-     public static final int MAX_BRIGHTNESS = 15;
-     public static final int MAX_ENTITY_SPAWN_Y = 20000000;
-     public static final int MIN_ENTITY_SPAWN_Y = -20000000;
--    public static final WeightedList<ExplosionParticleInfo> DEFAULT_EXPLOSION_BLOCK_PARTICLES = WeightedList.<ExplosionParticleInfo>builder()
-+    private static final WeightedList<ExplosionParticleInfo> DEFAULT_EXPLOSION_BLOCK_PARTICLES = WeightedList.<ExplosionParticleInfo>builder()
-         .add(new ExplosionParticleInfo(ParticleTypes.POOF, 0.5F, 1.0F))
-         .add(new ExplosionParticleInfo(ParticleTypes.SMOKE, 1.0F, 1.0F))
-         .build();
--    public final List<TickingBlockEntity> blockEntityTickers = new ArrayList<>();
-+    protected final List<TickingBlockEntity> blockEntityTickers = new ArrayList<>();
+@@ -110,7 +_,7 @@
      protected final CollectingNeighborUpdater neighborUpdater;
      private final List<TickingBlockEntity> pendingBlockEntityTickers = new ArrayList<>();
      private boolean tickingBlockEntities;
@@ -28,10 +21,78 @@
      private int skyDarken;
      protected int randValue = RandomSource.createThreadLocalInstance().nextInt();
      protected final int addend = 1013904223;
-@@ -129,6 +_,21 @@
-     private final DamageSources damageSources;
+@@ -130,6 +_,90 @@
      private final PalettedContainerFactory palettedContainerFactory;
      private long subTickCount;
+ 
++    // CraftBukkit start
++    private final org.bukkit.craftbukkit.CraftWorld world = null;
++    public org.bukkit.generator.@org.jspecify.annotations.Nullable ChunkGenerator generator;
++    public boolean captureBlockStates = false;
++    public boolean captureTreeGeneration = false;
++    public java.util.Map<BlockPos, org.bukkit.craftbukkit.block.CraftBlockState> capturedBlockStates = new java.util.LinkedHashMap<>();
++    public java.util.Map<BlockPos, BlockEntity> capturedBlockEntities = new java.util.LinkedHashMap<>();
++    public java.util.@org.jspecify.annotations.Nullable List<net.minecraft.world.entity.item.ItemEntity> captureDrops;
++    public final it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap<org.bukkit.entity.SpawnCategory> ticksPerSpawnCategory = new it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap<>();
++    public boolean populating;
++    public int currentPrimedTnt = 0;
++    // Paper start - add paper world config
++    private final io.papermc.paper.configuration.WorldConfiguration paperConfig = io.papermc.paper.configuration.PaperConfigurations.createWorldDefaultsForTesting();
++    public final io.papermc.paper.antixray.ChunkPacketBlockController chunkPacketBlockController; // Paper - Anti-Xray
++    public io.papermc.paper.configuration.WorldConfiguration paperConfig() {
++        return this.paperConfig;
++    }
++    // Paper end - add paper world config
++    // Purpur start - Purpur config files
++    public final org.purpurmc.purpur.PurpurWorldConfig purpurConfig = new org.purpurmc.purpur.PurpurWorldConfig("world", org.bukkit.World.Environment.NORMAL, net.kyori.adventure.key.Key.key("minecraft", "overworld")); // Purpur
++    public final org.spigotmc.SpigotWorldConfig spigotConfig;
++    private com.google.common.cache.Cache<BreedingCooldownPair, Object> playerBreedingCooldowns; // Purpur
++    public int wakeupInactiveRemainingVillagers;
++    public int wakeupInactiveRemainingAnimals;
++    public int wakeupInactiveRemainingMonsters;
++    public int wakeupInactiveRemainingFlying;
++    private com.google.common.cache.Cache<BreedingCooldownPair, Object> getNewBreedingCooldownCache() {
++        return com.google.common.cache.CacheBuilder.newBuilder().expireAfterWrite(this.purpurConfig.animalBreedingCooldownSeconds, java.util.concurrent.TimeUnit.SECONDS).build();
++    }
++
++    public void resetBreedingCooldowns() {
++        this.playerBreedingCooldowns = this.getNewBreedingCooldownCache();
++    }
++
++    public boolean hasBreedingCooldown(java.util.UUID player, Class<? extends net.minecraft.world.entity.animal.Animal> animalType) {
++        return this.playerBreedingCooldowns.getIfPresent(new BreedingCooldownPair(player, animalType)) != null;
++    }
++
++    public void addBreedingCooldown(java.util.UUID player, Class<? extends net.minecraft.world.entity.animal.Animal> animalType) {
++        this.playerBreedingCooldowns.put(new BreedingCooldownPair(player, animalType), new Object());
++    }
++
++    private static final class BreedingCooldownPair {
++        private final java.util.UUID playerUUID;
++        private final Class<? extends net.minecraft.world.entity.animal.Animal> animalType;
++
++        public BreedingCooldownPair(java.util.UUID playerUUID, Class<? extends net.minecraft.world.entity.animal.Animal> animalType) {
++            this.playerUUID = playerUUID;
++            this.animalType = animalType;
++        }
++
++        @Override
++        public boolean equals(Object o) {
++            if (this == o) return true;
++            if (o == null || getClass() != o.getClass()) return false;
++            BreedingCooldownPair that = (BreedingCooldownPair) o;
++            return playerUUID.equals(that.playerUUID) && animalType.equals(that.animalType);
++        }
++
++        @Override
++        public int hashCode() {
++            return java.util.Objects.hash(playerUUID, animalType);
++        }
++    }
++    // Purpur end
++    public static @org.jspecify.annotations.Nullable BlockPos lastPhysicsProblem;
++    public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos;
++    // CraftBukkit end
 +    /// Neo: holds the order in which neighbor updates should be triggered
 +    private static final Direction[] NEIGHBOR_UPDATE_LIST = java.util.stream.Stream.concat(Direction.Plane.HORIZONTAL.stream(), Direction.Plane.VERTICAL.stream()).toArray(Direction[]::new);
 +    /// Neo: indicates whether block snapshots are currently being rolled back
@@ -47,14 +108,86 @@
 +    /// @deprecated Neo: non-functional
 +    @Deprecated(forRemoval = true, since = "26.3")
 +    private double maxEntityRadius = 2.0D;
- 
++
      protected Level(
          WritableLevelData levelData,
-@@ -164,7 +_,14 @@
+         ResourceKey<Level> dimension,
+@@ -139,6 +_,11 @@
+         int maxChainedNeighborUpdates
+     ) {
+         this.levelData = levelData;
++        this.spigotConfig = new org.spigotmc.SpigotWorldConfig(
++            ((net.minecraft.world.level.storage.ServerLevelData) levelData).getLevelName(),
++            net.kyori.adventure.key.Key.key(dimension.identifier().getNamespace(), dimension.identifier().getPath())
++        );
++        this.playerBreedingCooldowns = this.getNewBreedingCooldownCache(); // Purpur
+         this.dimensionTypeRegistration = dimensionTypeRegistration;
+         this.dimension = dimension;
+         this.isClientSide = isClientSide;
+@@ -147,6 +_,59 @@
+         this.registryAccess = registryAccess;
+         this.palettedContainerFactory = PalettedContainerFactory.create(registryAccess);
+         this.damageSources = new DamageSources(registryAccess);
++        this.chunkPacketBlockController = this.paperConfig().anticheat.antiXray.enabled
++            ? new io.papermc.paper.antixray.ChunkPacketBlockControllerAntiXray(this, net.minecraft.util.Util.backgroundExecutor())
++            : io.papermc.paper.antixray.ChunkPacketBlockController.NO_OPERATION_INSTANCE; // Paper - Anti-Xray
++    }
++
++
++    public org.bukkit.entity.Entity[] getChunkEntities(int chunkX, int chunkZ) { // Paper - rewrite chunk system
++        ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices slices = ((net.minecraft.server.level.ServerLevel)this).moonrise$getEntityLookup().getChunk(chunkX, chunkZ);
++        if (slices == null) {
++            return new org.bukkit.entity.Entity[0];
++        }
++
++        java.util.List<org.bukkit.entity.Entity> ret = new java.util.ArrayList<>();
++        for (net.minecraft.world.entity.Entity entity : slices.getAllEntities()) {
++            org.bukkit.entity.Entity bukkit = entity.getBukkitEntity();
++            if (bukkit != null && bukkit.isValid()) {
++                ret.add(bukkit);
++            }
++        }
++        return ret.toArray(new org.bukkit.entity.Entity[0]);
++    }
++
++    public org.bukkit.craftbukkit.CraftWorld getWorld() {
++        return this.world;
++    }
++
++    public org.bukkit.craftbukkit.CraftServer getCraftServer() {
++        return (org.bukkit.craftbukkit.CraftServer) org.bukkit.Bukkit.getServer();
++    }
++
++    private int getTicksPerSpawn(org.bukkit.entity.SpawnCategory spawnCategory) {
++        return this.paperConfig().entities.spawning.ticksPerSpawn.getInt(org.bukkit.craftbukkit.util.CraftSpawnCategory.toNMS(spawnCategory));
++    }
++
++    public boolean checkEntityCollision(BlockState state, Entity source, net.minecraft.world.phys.shapes.CollisionContext context, BlockPos pos, boolean checkCanSee) {
++        net.minecraft.world.phys.shapes.VoxelShape shape = state.getCollisionShape(this, pos, context);
++        if (shape.isEmpty()) return true;
++        shape = shape.move((double) pos.getX(), (double) pos.getY(), (double) pos.getZ());
++        if (shape.isEmpty()) return true;
++        java.util.List<Entity> entities = this.getEntities(null, shape.bounds());
++        for (int i = 0, len = entities.size(); i < len; ++i) {
++            Entity entity = entities.get(i);
++            if (checkCanSee && source instanceof net.minecraft.server.level.ServerPlayer && entity instanceof net.minecraft.server.level.ServerPlayer
++                && !((net.minecraft.server.level.ServerPlayer) source).getBukkitEntity().canSee(((net.minecraft.server.level.ServerPlayer) entity).getBukkitEntity())) continue;
++            if (entity.isRemoved() || !entity.blocksBuilding) continue;
++            if (net.minecraft.world.phys.shapes.Shapes.joinIsNotEmpty(shape, net.minecraft.world.phys.shapes.Shapes.create(entity.getBoundingBox()), net.minecraft.world.phys.shapes.BooleanOp.AND)) return false;
++        }
++        return true;
++    }
++
++
++    public final int getEntityCount() {
++        return this instanceof net.minecraft.server.level.ServerLevel serverLevel ? serverLevel.moonrise$getEntityLookup().getEntityCount() : 0;
      }
  
-     public boolean isInWorldBounds(BlockPos pos) {
--        return this.isInsideBuildHeight(pos) && isInWorldBoundsHorizontal(pos);
+     public int getNextEntityId() {
+@@ -163,8 +_,15 @@
+         return null;
+     }
+ 
 +    // Paper start
 +    public net.minecraft.world.phys.BlockHitResult.Type clipDirect(Vec3 start, Vec3 end, net.minecraft.world.phys.shapes.CollisionContext context) {
 +        // To be patched over
@@ -62,11 +195,13 @@
 +    }
 +    // Paper end
 +
+     public boolean isInWorldBounds(BlockPos pos) {
+-        return this.isInsideBuildHeight(pos) && isInWorldBoundsHorizontal(pos);
 +        return pos.isInsideBuildHeightAndWorldBoundsHorizontal(this); // Paper - Perf: Optimize isInWorldBounds
      }
  
      public boolean isInValidBounds(BlockPos pos) {
-@@ -194,8 +_,72 @@
+@@ -194,8 +_,75 @@
      }
  
      public LevelChunk getChunk(int chunkX, int chunkZ) {
@@ -74,7 +209,8 @@
 -    }
 +        // Paper start - Perf: make sure loaded chunks get the inlined variant of this function
 +        net.minecraft.server.level.ServerChunkCache cps = ((ServerLevel)this).getChunkSource();
-+        LevelChunk ifLoaded = cps.getChunkAtIfLoadedImmediately(chunkX, chunkZ);
++        net.minecraft.world.level.chunk.ChunkAccess ifLoadedChunk = cps.getChunkAtIfLoadedImmediately(chunkX, chunkZ);
++        LevelChunk ifLoaded = ifLoadedChunk instanceof LevelChunk levelChunk ? levelChunk : null;
 +        if (ifLoaded != null) {
 +            return ifLoaded;
 +        }
@@ -127,11 +263,13 @@
 +    }
 +
 +    public @Nullable LevelChunk getChunkIfLoaded(int x, int z) { // Overridden in ServerLevel for ABI compat which has final
-+        return ((ServerLevel) this).getChunkSource().getChunkAtIfLoadedImmediately(x, z);
++        net.minecraft.world.level.chunk.ChunkAccess chunk = ((ServerLevel) this).getChunkSource().getChunkAtIfLoadedImmediately(x, z);
++        return chunk instanceof LevelChunk levelChunk ? levelChunk : null;
 +    }
 +
 +    public final @Nullable LevelChunk getChunkIfLoaded(BlockPos pos) {
-+        return ((ServerLevel) this).getChunkSource().getChunkAtIfLoadedImmediately(pos.getX() >> 4, pos.getZ() >> 4);
++        net.minecraft.world.level.chunk.ChunkAccess chunk = ((ServerLevel) this).getChunkSource().getChunkAtIfLoadedImmediately(pos.getX() >> 4, pos.getZ() >> 4);
++        return chunk instanceof LevelChunk levelChunk ? levelChunk : null;
 +    }
 +
 +    public final @Nullable BlockState getBlockStateIfLoadedAndInBounds(BlockPos pos) {
@@ -175,6 +313,15 @@
          BlockState newState = this.getBlockState(pos);
          if (newState == blockState) {
              if (oldState != newState) {
+@@ -228,7 +_,7 @@
+ 
+             if ((updateFlags & 2) != 0
+                 && (!this.isClientSide() || (updateFlags & 4) == 0)
+-                && (this.isClientSide() || chunk.getFullStatus() != null && chunk.getFullStatus().isOrAfter(FullChunkStatus.BLOCK_TICKING))) {
++                && (this.isClientSide() || chunk == null || chunk.getFullStatus() != null && chunk.getFullStatus().isOrAfter(FullChunkStatus.BLOCK_TICKING))) {
+                 this.sendBlockUpdated(pos, oldState, blockState, updateFlags);
+             }
+ 
 @@ -247,9 +_,9 @@
              }
  
@@ -187,7 +334,15 @@
      }
  
      public void updatePOIOnBlockStateChange(BlockPos pos, BlockState oldState, BlockState newState) {
-@@ -292,6 +_,7 @@
+@@ -288,10 +_,15 @@
+ 
+     public abstract void sendBlockUpdated(BlockPos pos, BlockState old, BlockState current, @Block.UpdateFlags int updateFlags);
+ 
++    public void notifyAndUpdatePhysics(BlockPos pos, @Nullable LevelChunk chunk, BlockState oldState, BlockState blockState, BlockState newState, int updateFlags, int updateLimit) {
++        this.markAndNotifyBlock(pos, chunk, oldState, blockState, updateFlags, updateLimit);
++    }
++
+     public void setBlocksDirty(BlockPos pos, BlockState oldState, BlockState newState) {
      }
  
      public void updateNeighborsAt(BlockPos pos, Block sourceBlock, @Nullable Orientation orientation) {
@@ -393,7 +548,7 @@
  
      @Override
      public long nextSubTickCount() {
-@@ -1008,12 +_,41 @@
+@@ -1008,12 +_,31 @@
          return this.palettedContainerFactory;
      }
  
@@ -420,6 +575,16 @@
          MOB("mob"),
          TNT("tnt"),
 -        TRIGGER("trigger");
++
++        TRIGGER("trigger"),
++        STANDARD("standard"); // CraftBukkit - Add STANDARD which will always use Explosion.Effect.DESTROY
+ 
+         public static final Codec<Level.ExplosionInteraction> CODEC = StringRepresentable.fromEnum(Level.ExplosionInteraction::values);
+         private final String id;
+@@ -1027,4 +_,14 @@
+             return this.id;
+         }
+     }
 +    // Paper start - optimize redstone (Alternate Current)
 +    public alternate.current.wire.WireHandler getWireHandler() {
 +        // This method is overridden in ServerLevel.
@@ -430,9 +595,4 @@
 +        return null;
 +    }
 +    // Paper end - optimize redstone (Alternate Current)
-+
-+        TRIGGER("trigger"),
-+        STANDARD("standard"); // CraftBukkit - Add STANDARD which will always use Explosion.Effect.DESTROY
- 
-         public static final Codec<Level.ExplosionInteraction> CODEC = StringRepresentable.fromEnum(Level.ExplosionInteraction::values);
-         private final String id;
+ }

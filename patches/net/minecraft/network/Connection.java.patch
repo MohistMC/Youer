@@ -1,6 +1,6 @@
 --- a/net/minecraft/network/Connection.java
 +++ b/net/minecraft/network/Connection.java
-@@ -25,6 +_,7 @@
+@@ -25,10 +_,12 @@
  import java.net.SocketAddress;
  import java.util.Objects;
  import java.util.Queue;
@@ -8,16 +8,21 @@
  import java.util.concurrent.ConcurrentLinkedQueue;
  import java.util.concurrent.RejectedExecutionException;
  import java.util.function.Consumer;
-@@ -62,15 +_,20 @@
+ import javax.crypto.Cipher;
++import javax.crypto.SecretKey;
+ import net.minecraft.SharedConstants;
+ import net.minecraft.network.chat.Component;
+ import net.minecraft.network.protocol.BundlerInfo;
+@@ -62,12 +_,17 @@
      public static final Marker PACKET_RECEIVED_MARKER = Util.make(MarkerFactory.getMarker("PACKET_RECEIVED"), m -> m.add(PACKET_MARKER));
      public static final Marker PACKET_SENT_MARKER = Util.make(MarkerFactory.getMarker("PACKET_SENT"), m -> m.add(PACKET_MARKER));
      private static final ProtocolInfo<ServerHandshakePacketListener> INITIAL_PROTOCOL = HandshakeProtocols.SERVERBOUND;
 -    public static final Component PACKET_HANDLER_ERROR_DISCONNECT_REASON = Component.translatable("disconnect.packetError");
      private final PacketFlow receiving;
--    private volatile Connection.ClientboundDisconnectPacketType disconnectPacketType = Connection.ClientboundDisconnectPacketType.NONE;
++    public static final Component PACKET_HANDLER_ERROR_DISCONNECT_REASON = Component.translatable("disconnect.packetError");
+     private volatile Connection.ClientboundDisconnectPacketType disconnectPacketType = Connection.ClientboundDisconnectPacketType.NONE;
 -    private final Queue<Consumer<Connection>> pendingActions = new ConcurrentLinkedQueue<>();
-+    private volatile boolean sendLoginDisconnect = true;
-+    private final Queue<WrappedConsumer> pendingActions = Queues.newConcurrentLinkedQueue(); // Paper - Optimize network
++    private final Queue<Consumer<Connection>> pendingActions = new ConcurrentLinkedQueue<>(); // Paper - Optimize network
      public Channel channel;
      public SocketAddress address;
 +    // Spigot Start
@@ -28,21 +33,42 @@
      private volatile @Nullable PacketListener disconnectListener;
      private volatile @Nullable PacketListener packetListener;
      private @Nullable DisconnectionDetails disconnectionDetails;
-+    private @Nullable DisconnectionDetails disconnectionDetails;
-     private boolean disconnectionHandled;
-     private int receivedPackets;
-     private int sentPackets;
-@@ -80,6 +_,9 @@
+@@ -80,6 +_,34 @@
      private boolean handlingFault;
      private volatile @Nullable DisconnectionDetails delayedDisconnect;
      private @Nullable BandwidthDebugMonitor bandwidthDebugMonitor;
++    public String hostname = ""; // CraftBukkit
++    public boolean handleConnectionDisconnectOnNextTick = false; // Paper
++    public boolean isPending = true; // Paper - Optimize network
++    public org.bukkit.event.player.PlayerResourcePackStatusEvent.@Nullable Status resourcePackStatus; // Paper
++    private boolean encrypted; // Paper - Use Velocity cipher
++    public int protocolVersion; // Paper
++    public java.net.InetSocketAddress virtualHost; // Paper
++    private static boolean enableExplicitFlush = Boolean.getBoolean("paper.explicit-flush"); // Paper
++    public final net.minecraft.server.level.ServerPlayer getPlayer() {
++        if (this.packetListener instanceof net.minecraft.server.network.ServerGamePacketListenerImpl impl) {
++            return impl.player;
++        } else if (this.packetListener instanceof net.minecraft.server.network.ServerCommonPacketListenerImpl) {
++            return null;
++        }
++        return null;
++    }
++    protected final Object PACKET_LIMIT_LOCK = new Object();
++    protected final io.papermc.paper.util.@org.jspecify.annotations.Nullable IntervalledCounter allPacketCounts = io.papermc.paper.configuration.GlobalConfiguration.get().packetLimiter.allPackets.maxPacketRate() > 0
++        ? new io.papermc.paper.util.IntervalledCounter((long)(io.papermc.paper.configuration.GlobalConfiguration.get().packetLimiter.allPackets.interval() * 1.0e9)) : null;
++    protected final java.util.Map<Class<? extends net.minecraft.network.protocol.Packet<?>>, io.papermc.paper.util.IntervalledCounter> packetSpecificLimits = new java.util.HashMap<>();
++    private boolean stopReadingPackets;
++    public java.net.@org.jspecify.annotations.Nullable SocketAddress haProxyAddress; // Paper
++    public java.util.@org.jspecify.annotations.Nullable Optional<net.minecraft.network.chat.Component> legacySavedLoginEventResultOverride; // Paper
++    public boolean handledLegacyLoginEvent; // Paper
++    public net.minecraft.server.level.@org.jspecify.annotations.Nullable ServerPlayer savedPlayerForLegacyEvents; // Paper
 +    /// Neo: holds the active inbound protocol
 +    @Nullable
 +    private ProtocolInfo<?> inboundProtocol;
  
      public Connection(PacketFlow receiving) {
          this.receiving = receiving;
-@@ -94,30 +_,79 @@
+@@ -94,30 +_,70 @@
          super.channelActive(ctx);
          this.channel = ctx.channel();
          this.address = this.channel.remoteAddress();
@@ -104,15 +130,6 @@
                      Component reason = Component.translatable("disconnect.genericReason", "Internal Exception: " + cause);
                      PacketListener listener = this.packetListener;
 +                    if (listener != null) {
-+                        ConnectionProtocol protocol = listener.protocol();
-+                        if (protocol == ConnectionProtocol.CONFIGURATION || protocol == ConnectionProtocol.PLAY) {
-+                            // Neo: Always log critical network exceptions for config and play packets
-+                            LOGGER.error("Exception caught in connection", cause);
-+                        }
-+                    }
-+                    DisconnectionDetails details;
-+                    if (listener != null) {
-+                        details = listener.createDisconnectionInfo(reason, cause);
 +                        ConnectionProtocol protocol = listener.protocol();
 +                        if (protocol == ConnectionProtocol.CONFIGURATION || protocol == ConnectionProtocol.PLAY) {
 +                            // Neo: Always log critical network exceptions for config and play packets
@@ -322,7 +339,7 @@
  
      private void sendPacket(Packet<?> packet, @Nullable ChannelFutureListener listener, boolean flush) {
          this.sentPackets++;
-@@ -312,47 +_,139 @@
+@@ -312,47 +_,133 @@
      }
  
      private void doSendPacket(Packet<?> packet, @Nullable ChannelFutureListener listener, boolean flush) {
@@ -411,17 +428,13 @@
 +
 +        // If we are on main, we are safe here in that nothing else should be processing queue off main anymore
 +        // But if we are not on main due to login/status, the parent is synchronized on packetQueue
-+        final java.util.Iterator<WrappedConsumer> iterator = this.pendingActions.iterator();
++        final java.util.Iterator<Consumer<Connection>> iterator = this.pendingActions.iterator();
 +        while (iterator.hasNext()) {
-+            final WrappedConsumer queued = iterator.next(); // poll -> peek
++            final Consumer<Connection> queued = iterator.next(); // poll -> peek
 +
 +            // Fix NPE (Spigot bug caused by handleDisconnection())
 +            if (queued == null) {
 +                return true;
-+            }
-+
-+            if (queued.isConsumed()) {
-+                continue;
 +            }
 +
 +            if (queued instanceof PacketSendAction packetSendAction) {
@@ -432,9 +445,7 @@
              }
 +
 +            iterator.remove();
-+            if (queued.tryMarkConsumed()) {
-+                queued.accept(this);
-+            }
++            queued.accept(this);
          }
 +        return true;
      }
@@ -504,6 +515,63 @@
          return new Bootstrap().group(eventLoopGroupHolder.eventLoopGroup()).handler(new ChannelInitializer<Channel>() {
              @Override
              protected void initChannel(Channel channel) {
+@@ -528,17 +_,18 @@
+         return connection;
+     }
+ 
+-    public void setEncryptionKey(Cipher decryptCipher, Cipher encryptCipher) {
+-        this.setInboundEncryptionKey(decryptCipher);
+-        this.setOutboundEncryptionKey(encryptCipher);
+-    }
+-
+-    public void setInboundEncryptionKey(Cipher decryptCipher) {
+-        this.channel.pipeline().addBefore("splitter", "decrypt", new CipherDecoder(decryptCipher));
+-    }
+-
+-    public void setOutboundEncryptionKey(Cipher encryptCipher) {
+-        this.channel.pipeline().addBefore("prepender", "encrypt", new CipherEncoder(encryptCipher));
++    public void setEncryptionKey(SecretKey inboundKey, javax.crypto.spec.IvParameterSpec inboundIv, SecretKey outboundKey, javax.crypto.spec.IvParameterSpec outboundIv) throws net.minecraft.util.crypto.CryptException {
++        if (!this.encrypted) {
++            try {
++                final com.velocitypowered.natives.encryption.VelocityCipher decryptionCipher = com.velocitypowered.natives.util.Natives.cipher.get().forDecryption(inboundKey, inboundIv.getIV());
++                final com.velocitypowered.natives.encryption.VelocityCipher encryptionCipher = com.velocitypowered.natives.util.Natives.cipher.get().forEncryption(outboundKey, outboundIv.getIV());
++                this.encrypted = true;
++                this.channel.pipeline().addBefore("splitter", "decrypt", new CipherDecoder(decryptionCipher));
++                this.channel.pipeline().addBefore("prepender", "encrypt", new CipherEncoder(encryptionCipher));
++            } catch (final java.security.GeneralSecurityException e) {
++                throw new net.minecraft.util.crypto.CryptException(e);
++            }
++        }
+     }
+ 
+     public boolean isConnected() {
+@@ -563,6 +_,14 @@
+         }
+     }
+ 
++    // Paper start - add proper async disconnect
++    public void enableAutoRead() {
++        if (this.channel != null) {
++            this.channel.config().setAutoRead(true);
++        }
++    }
++    // Paper end - add proper async disconnect
++
+     public void setupCompression(int threshold, boolean validateDecompressed) {
+         if (threshold >= 0) {
+             this.setupInboundCompression(threshold, validateDecompressed);
+@@ -580,9 +_,9 @@
+ 
+     public void setupInboundCompression(int threshold, boolean validateDecompressed) {
+         if (this.channel.pipeline().get("decompress") instanceof CompressionDecoder compressionDecoder) {
+-            compressionDecoder.setThreshold(threshold, validateDecompressed);
++            compressionDecoder.setThreshold(null, threshold, validateDecompressed);
+         } else {
+-            this.channel.pipeline().addAfter("splitter", "decompress", new CompressionDecoder(threshold, validateDecompressed));
++            this.channel.pipeline().addAfter("splitter", "decompress", new CompressionDecoder(null, threshold, validateDecompressed));
+         }
+     }
+ 
 @@ -616,6 +_,26 @@
                      );
                      disconnectListener.onDisconnect(details);
@@ -522,7 +590,7 @@
 +                        case WAITING_FOR_DUPE_DISCONNECT:
 +                        case PROTOCOL_SWITCHING:
 +                        case ACCEPTED:
-+                            final com.mojang.authlib.GameProfile profile = loginListener.authenticatedProfile; /* Should be non-null at this stage */
++                            final com.mojang.authlib.GameProfile profile = loginListener.resolvedUserProfile; /* Should be non-null at this stage */
 +                            new com.destroystokyo.paper.event.player.PlayerConnectionCloseEvent(profile.id(), profile.name(),
 +                                this.address, false).callEvent();
 +                    }
@@ -531,12 +599,10 @@
              }
          }
      }
-@@ -630,6 +_,21 @@
- 
-     public void setBandwidthLogger(LocalSampleLogger bandwidthLogger) {
+@@ -632,9 +_,109 @@
          this.bandwidthDebugMonitor = new BandwidthDebugMonitor(bandwidthLogger);
-+    }
-+
+     }
+ 
 +    /// Neo: {@return the underlying Netty channel}
 +    public Channel channel() {
 +        return this.channel;
@@ -550,6 +616,96 @@
 +    /// Neo: {@return the active inbound protocol}
 +    public ProtocolInfo<?> getInboundProtocol() {
 +        return Objects.requireNonNull(this.inboundProtocol, "Inbound protocol not set?");
-     }
- 
++    }
++
      public enum ClientboundDisconnectPacketType {
+         NONE,
+         LOGIN,
+         STRICT;
+     }
++    public void clearPacketQueue() {
++        final net.minecraft.server.level.ServerPlayer player = this.getPlayer();
++        for (final Consumer<Connection> queuedAction : this.pendingActions) {
++            if (queuedAction instanceof PacketSendAction packetSendAction) {
++                final Packet<?> packet = packetSendAction.packet;
++                if (packet.hasFinishListener()) {
++                    packet.onPacketDispatchFinish(player, null);
++                }
++            }
++        }
++        this.pendingActions.clear();
++    }
++
++    private static final class InnerUtil {
++        private static java.util.@Nullable List<Packet<?>> buildExtraPackets(final Packet<?> packet) {
++            final java.util.List<Packet<?>> extra = packet.getExtraPackets();
++            if (extra == null || extra.isEmpty()) {
++                return null;
++            }
++            final java.util.List<Packet<?>> ret = new java.util.ArrayList<>(1 + extra.size());
++            buildExtraPackets0(extra, ret);
++            return ret;
++        }
++
++        private static void buildExtraPackets0(final java.util.List<Packet<?>> extraPackets, final java.util.List<Packet<?>> into) {
++            for (final Packet<?> extra : extraPackets) {
++                into.add(extra);
++                final java.util.List<Packet<?>> extraExtra = extra.getExtraPackets();
++                if (extraExtra != null && !extraExtra.isEmpty()) {
++                    buildExtraPackets0(extraExtra, into);
++                }
++            }
++        }
++
++        private static boolean canSendImmediate(final Connection connection, final Packet<?> packet) {
++            return connection.isPending || connection.packetListener.protocol() != ConnectionProtocol.PLAY
++                || packet instanceof net.minecraft.network.protocol.common.ClientboundKeepAlivePacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundPlayerChatPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundSystemChatPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundCommandSuggestionsPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundSetTitleTextPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundSetSubtitleTextPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundSetTitlesAnimationPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundClearTitlesPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundSoundPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundSoundEntityPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundStopSoundPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundLevelParticlesPacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundPlayerInfoUpdatePacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundPlayerInfoRemovePacket
++                || packet instanceof net.minecraft.network.protocol.game.ClientboundBossEventPacket
++                || packet instanceof net.minecraft.network.protocol.ping.ClientboundPongResponsePacket;
++        }
++    }
++
++    private void killForPacketSpam() {
++        this.sendPacket(new ClientboundDisconnectPacket(io.papermc.paper.adventure.PaperAdventure.asVanilla(io.papermc.paper.configuration.GlobalConfiguration.get().packetLimiter.kickMessage)), PacketSendListener.thenRun(() -> this.disconnect(io.papermc.paper.adventure.PaperAdventure.asVanilla(io.papermc.paper.configuration.GlobalConfiguration.get().packetLimiter.kickMessage))), true);
++        this.setReadOnly();
++        this.stopReadingPackets = true;
++    }
++
++    private static class WrappedConsumer implements Consumer<Connection> {
++        private final Consumer<Connection> delegate;
++
++        WrappedConsumer(Consumer<Connection> delegate) {
++            this.delegate = delegate;
++        }
++
++        @Override
++        public void accept(Connection connection) {
++            this.delegate.accept(connection);
++        }
++    }
++
++    private static final class PacketSendAction extends WrappedConsumer {
++        private final Packet<?> packet;
++
++        PacketSendAction(Packet<?> packet, @Nullable ChannelFutureListener listener, boolean flush) {
++            super(connection -> connection.sendPacket(packet, listener, flush));
++            this.packet = packet;
++        }
++    }
++
+ }

@@ -1,12 +1,14 @@
 --- a/net/minecraft/world/item/crafting/Ingredient.java
 +++ b/net/minecraft/world/item/crafting/Ingredient.java
-@@ -24,18 +_,22 @@
+@@ -23,19 +_,39 @@
+ import net.minecraft.world.level.ItemLike;
  import org.jspecify.annotations.Nullable;
  
- public final class Ingredient implements Predicate<ItemStack>, StackedContents.IngredientInfo<Holder<Item>> {
+-public final class Ingredient implements Predicate<ItemStack>, StackedContents.IngredientInfo<Holder<Item>> {
 -    public static final StreamCodec<RegistryFriendlyByteBuf, Ingredient> CONTENTS_STREAM_CODEC = ByteBufCodecs.holderSet(Registries.ITEM)
 -        .map(Ingredient::new, i -> i.values);
 -    public static final StreamCodec<RegistryFriendlyByteBuf, Optional<Ingredient>> OPTIONAL_CONTENTS_STREAM_CODEC = ByteBufCodecs.holderSet(Registries.ITEM)
++public final class Ingredient implements Predicate<ItemStack>, StackedContents.IngredientInfo<io.papermc.paper.inventory.recipe.ItemOrExact> { // Paper - Improve exact choice recipe ingredients
 +    public static final StreamCodec<RegistryFriendlyByteBuf, Ingredient> CONTENTS_STREAM_CODEC = net.neoforged.neoforge.common.crafting.IngredientCodecs.streamCodec(ByteBufCodecs.holderSet(Registries.ITEM)
 +        .map(Ingredient::new, i -> i.getValuesForSync()));
 +    public static final StreamCodec<RegistryFriendlyByteBuf, Optional<Ingredient>> OPTIONAL_CONTENTS_STREAM_CODEC = net.neoforged.neoforge.common.crafting.IngredientCodecs.optionalStreamCodec(ByteBufCodecs.holderSet(Registries.ITEM)
@@ -18,11 +20,26 @@
 +        ));
      public static final Codec<HolderSet<Item>> NON_AIR_HOLDER_SET_CODEC = HolderSetCodec.create(Registries.ITEM, Item.CODEC, false);
 -    public static final Codec<Ingredient> CODEC = ExtraCodecs.nonEmptyHolderSet(NON_AIR_HOLDER_SET_CODEC).xmap(Ingredient::new, i -> i.values);
--    public final HolderSet<Item> values;
 +    public static final Codec<Ingredient> CODEC = net.neoforged.neoforge.common.crafting.IngredientCodecs.codec(ExtraCodecs.nonEmptyHolderSet(NON_AIR_HOLDER_SET_CODEC).xmap(Ingredient::new, i -> i.values));
-+    private final HolderSet<Item> values;
+     public final HolderSet<Item> values;
 +    private net.neoforged.neoforge.common.crafting.@org.jspecify.annotations.Nullable ICustomIngredient customIngredient = null;
 +    private java.util.@org.jspecify.annotations.Nullable List<Holder<Item>> customIngredientValues;
++    public java.util.function.@org.jspecify.annotations.Nullable Predicate<ItemStack> stackPredicate; // Paper - add PredicateChoice
++    private java.util.@org.jspecify.annotations.Nullable List<ItemStack> itemStacks; // CraftBukkit
++
++    public boolean isExact() {
++        return this.itemStacks != null;
++    }
++
++    public java.util.@org.jspecify.annotations.Nullable List<ItemStack> itemStacks() {
++        return this.itemStacks;
++    }
++
++    public static Ingredient ofStacks(java.util.List<ItemStack> stacks) {
++        Ingredient ingredient = Ingredient.of(stacks.stream().map(ItemStack::getItem));
++        ingredient.itemStacks = stacks;
++        return ingredient;
++    }
  
      private Ingredient(HolderSet<Item> values) {
 +        //Neo: Skip validating holderset contents for holdersets if they are not immediately resolvable
@@ -30,7 +47,7 @@
          values.unwrap().ifRight(directValues -> {
              if (directValues.isEmpty()) {
                  throw new UnsupportedOperationException("Ingredients can't be empty");
-@@ -48,35 +_,101 @@
+@@ -48,35 +_,131 @@
          this.values = values;
      }
  
@@ -61,6 +78,17 @@
      }
  
      public boolean test(ItemStack input) {
++        if (this.stackPredicate != null) {
++            return this.stackPredicate.test(input);
++        }
++        if (this.isExact()) {
++            for (ItemStack item : this.itemStacks()) {
++                if (item.getItem() == input.getItem() && ItemStack.isSameItemSameComponents(input, item)) {
++                    return true;
++                }
++            }
++            return false;
++        }
 +        // Neo: defer to custom ingredient if present
 +        if (this.customIngredient != null) {
 +            return this.customIngredient.test(input);
@@ -76,11 +104,30 @@
          return this.values.contains(item);
      }
  
++    // Paper start - Improve exact choice recipe ingredients
++    @Override
++    public boolean acceptsItem(final io.papermc.paper.inventory.recipe.ItemOrExact itemOrExact) {
++        return switch (itemOrExact) {
++            case io.papermc.paper.inventory.recipe.ItemOrExact.Item(final Holder<Item> item) ->
++                !this.isExact() && (this.customIngredient != null ? this.updateCustomIngredientValues().contains(item) : this.values.contains(item));
++            case io.papermc.paper.inventory.recipe.ItemOrExact.Exact(final ItemStack exact) -> {
++                if (this.stackPredicate != null) {
++                    yield this.stackPredicate.test(exact);
++                }
++                if (this.isExact()) {
++                    yield this.itemStacks.contains(exact);
++                }
++                yield net.minecraft.world.entity.player.Inventory.isUsableForCrafting(exact) && (this.customIngredient != null ? this.customIngredient.test(exact) : exact.is(this.values));
++            }
++        };
++    }
++    // Paper end - Improve exact choice recipe ingredients
++
      @Override
      public boolean equals(@Nullable Object o) {
 -        return o instanceof Ingredient other ? Objects.equals(this.values, other.values) : false;
 +        // Neo: check custom ingredient
-+        return o instanceof Ingredient other ? Objects.equals(this.customIngredient, other.customIngredient) && Objects.equals(this.values, other.values) : false;
++        return o instanceof Ingredient other ? Objects.equals(this.customIngredient, other.customIngredient) && Objects.equals(this.values, other.values) && Objects.equals(this.itemStacks, other.itemStacks) : false;
      }
  
      @Override

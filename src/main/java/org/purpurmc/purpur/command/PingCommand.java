@@ -26,7 +26,7 @@ public class PingCommand {
     private static int execute(CommandSourceStack sender, Collection<ServerPlayer> targets) {
         for (ServerPlayer player : targets) {
             String output = String.format(PurpurConfig.pingCommandOutput, player.getGameProfile().name(), player.connection.latency());
-            sender.sendSuccess(output, false);
+            sender.sendSuccess(() -> net.minecraft.network.chat.Component.literal(output), false);
         }
         return targets.size();
     }

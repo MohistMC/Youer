@@ -8,27 +8,29 @@
          if (isPrecise) {
              BlockState stateAbove = level.getBlockState(pos.above());
              boolean nothingAbove = stateAbove.getCollisionShape(level, pos).isEmpty() && stateAbove.getFluidState().isEmpty();
-@@ -90,11 +_,15 @@
-     }
- 
+@@ -92,10 +_,12 @@
      private static BlockState getColumnState(Block bubbleColumn, BlockState belowState, BlockState occupyState) {
-+            return bubbleColumn.defaultBlockState().setValue(DRAG_DOWN, org.purpurmc.purpur.PurpurConfig.soulSandBlockReverseBubbleColumnFlow); // Purpur - Config to reverse bubble column flow
-+            return bubbleColumn.defaultBlockState().setValue(DRAG_DOWN, !org.purpurmc.purpur.PurpurConfig.magmaBlockReverseBubbleColumnFlow);
          if (belowState.is(bubbleColumn)) {
              return belowState;
 -        } else if (belowState.is(BlockTags.ENABLES_BUBBLE_COLUMN_PUSH_UP)) {
+-            return bubbleColumn.defaultBlockState().setValue(DRAG_DOWN, false);
+-        } else if (belowState.is(BlockTags.ENABLES_BUBBLE_COLUMN_DRAG_DOWN)) {
+-            return bubbleColumn.defaultBlockState().setValue(DRAG_DOWN, true);
 +        }
 +        net.neoforged.neoforge.common.enums.BubbleColumnDirection bubbleColumnDirection = belowState.getBubbleColumnDirection(); // Neo: PR #931
 +        if (bubbleColumnDirection == net.neoforged.neoforge.common.enums.BubbleColumnDirection.UPWARD) {
-             return bubbleColumn.defaultBlockState().setValue(DRAG_DOWN, false);
--        } else if (belowState.is(BlockTags.ENABLES_BUBBLE_COLUMN_DRAG_DOWN)) {
++            return bubbleColumn.defaultBlockState().setValue(DRAG_DOWN, org.purpurmc.purpur.PurpurConfig.soulSandBlockReverseBubbleColumnFlow); // Purpur - Config to reverse bubble column flow
 +        } else if (bubbleColumnDirection == net.neoforged.neoforge.common.enums.BubbleColumnDirection.DOWNWARD) {
-             return bubbleColumn.defaultBlockState().setValue(DRAG_DOWN, true);
++            return bubbleColumn.defaultBlockState().setValue(DRAG_DOWN, !org.purpurmc.purpur.PurpurConfig.magmaBlockReverseBubbleColumnFlow);
          } else {
              return occupyState.is(bubbleColumn) ? Blocks.WATER.defaultBlockState() : occupyState;
-@@ -164,7 +_,7 @@
+         }
+@@ -162,9 +_,9 @@
+     }
+ 
      @Override
-     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+-    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
          BlockState belowState = level.getBlockState(pos.below());
 -        return belowState.is(this) || belowState.is(BlockTags.ENABLES_BUBBLE_COLUMN_PUSH_UP) || belowState.is(BlockTags.ENABLES_BUBBLE_COLUMN_DRAG_DOWN);
 +        return belowState.is(this) || belowState.getBubbleColumnDirection() != net.neoforged.neoforge.common.enums.BubbleColumnDirection.NONE; // Neo: PR #931

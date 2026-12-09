@@ -1,5 +1,12 @@
 --- a/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/BeehiveBlockEntity.java
+@@ -1,5 +_,6 @@
+ package net.minecraft.world.level.block.entity;
+ 
++import com.google.common.collect.Lists;
+ import com.mojang.logging.LogUtils;
+ import com.mojang.serialization.Codec;
+ import com.mojang.serialization.codecs.RecordCodecBuilder;
 @@ -49,6 +_,10 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
@@ -11,7 +18,7 @@
  public class BeehiveBlockEntity extends BlockEntity {
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final String TAG_FLOWER_POS = "flower_pos";
-@@ -80,12 +_,13 @@
+@@ -80,7 +_,8 @@
          "leash",
          "UUID"
      );
@@ -21,13 +28,6 @@
      private static final int MIN_TICKS_BEFORE_REENTERING_HIVE = 400;
      private static final int MIN_OCCUPATION_TICKS_NECTAR = 2400;
      public static final int MIN_OCCUPATION_TICKS_NECTARLESS = 600;
--    private List<BeehiveBlockEntity.BeeData> stored = new ArrayList<>();
--    public @Nullable BlockPos savedFlowerPos;
-+    private final List<BeehiveBlockEntity.BeeData> stored = new ArrayList<>();
-+    private @Nullable BlockPos savedFlowerPos;
- 
-     public BeehiveBlockEntity(BlockPos worldPosition, BlockState blockState) {
-         super(BlockEntityTypes.BEEHIVE, worldPosition, blockState);
 @@ -101,12 +_,17 @@
      }
  
@@ -279,12 +279,17 @@
          input.read("bees", BeehiveBlockEntity.Occupant.LIST_CODEC).orElse(List.of()).forEach(this::storeBee);
          this.savedFlowerPos = input.read("flower_pos", BlockPos.CODEC).orElse(null);
      }
-@@ -302,7 +_,8 @@
+@@ -297,12 +_,13 @@
+         super.saveAdditional(output);
+         output.store("bees", BeehiveBlockEntity.Occupant.LIST_CODEC, this.getBees());
+         output.storeNullable("flower_pos", BlockPos.CODEC, this.savedFlowerPos);
++        output.putInt("Bukkit.MaxEntities", this.maxBees); // Paper - persist max bukkit occupants
+     }
+ 
      @Override
      protected void applyImplicitComponents(DataComponentGetter components) {
          super.applyImplicitComponents(components);
 -        this.stored.clear();
-+        output.putInt("Bukkit.MaxEntities", this.maxBees); // Paper - persist max bukkit occupants
 +        this.stored = Lists.newArrayList(); // CraftBukkit - SPIGOT-7790: create new copy (may be modified in physics event triggered by honey change)
          List<BeehiveBlockEntity.Occupant> bees = components.getOrDefault(DataComponents.BEES, Bees.EMPTY).bees();
          bees.forEach(this::storeBee);

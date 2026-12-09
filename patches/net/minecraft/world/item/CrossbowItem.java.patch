@@ -1,14 +1,5 @@
 --- a/net/minecraft/world/item/CrossbowItem.java
 +++ b/net/minecraft/world/item/CrossbowItem.java
-@@ -41,7 +_,7 @@
-     private static final float START_SOUND_PERCENT = 0.2F;
-     private static final float MID_SOUND_PERCENT = 0.5F;
-     private static final float ARROW_POWER = 3.15F;
--    public static final float FIREWORK_POWER = 1.6F;
-+    private static final float FIREWORK_POWER = 1.6F;
-     public static final float MOB_ARROW_POWER = 1.6F;
-     private static final CrossbowItem.ChargingSounds DEFAULT_SOUNDS = new CrossbowItem.ChargingSounds(
-         Optional.of(SoundEvents.CROSSBOW_LOADING_START), Optional.of(SoundEvents.CROSSBOW_LOADING_MIDDLE), Optional.of(SoundEvents.CROSSBOW_LOADING_END)
 @@ -66,7 +_,7 @@
          ItemStack itemStack = player.getItemInHand(hand);
          ChargedProjectiles chargedProjectiles = itemStack.get(DataComponents.CHARGED_PROJECTILES);
@@ -18,13 +9,14 @@
              return InteractionResult.CONSUME;
          } else if (!player.getProjectile(itemStack).isEmpty()) {
              this.startSoundPlayed = false;
-@@ -89,7 +_,19 @@
+@@ -88,8 +_,20 @@
+         return getPowerForTime(timeHeld, itemStack, entity) >= 1.0F && isCharged(itemStack);
      }
  
-     private static boolean tryLoadProjectiles(LivingEntity shooter, ItemStack heldItem) {
--        List<ItemStack> drawn = draw(heldItem, shooter.getProjectile(heldItem), shooter);
 +    private static final ThreadLocal<Boolean> tryLoadProjectiles$consume = ThreadLocal.withInitial(() -> true);
 +
+     private static boolean tryLoadProjectiles(LivingEntity shooter, ItemStack heldItem) {
+-        List<ItemStack> drawn = draw(heldItem, shooter.getProjectile(heldItem), shooter);
 +        boolean consume = tryLoadProjectiles$consume.get();
 +        tryLoadProjectiles$consume.remove();
 +        ItemStack projectile = shooter.getProjectile(heldItem);
@@ -52,7 +44,7 @@
          }
  
          Projectile projectileEntity = super.createProjectile(level, shooter, heldItem, projectile, isCrit);
-@@ -171,10 +_,22 @@
+@@ -171,10 +_,19 @@
          Level level, LivingEntity shooter, InteractionHand hand, ItemStack weapon, float power, float uncertainty, @Nullable LivingEntity targetOverride
      ) {
          if (level instanceof ServerLevel serverLevel) {
@@ -63,9 +55,6 @@
              if (charged != null && !charged.isEmpty()) {
                  List<ItemStack> projectiles = charged.itemCopies().toList();
 -                this.shoot(serverLevel, shooter, hand, weapon, projectiles, power, uncertainty, shooter instanceof Player, targetOverride);
-+            if (shooter instanceof Player player && net.neoforged.neoforge.event.EventHooks.onArrowLoose(weapon, shooter.level(), player, 1) < 0) {
-+                return;
-+            }
 +                float previousStrength = shoot$drawStrength.get();
 +                shoot$drawStrength.set(1.0F);
 +                try {

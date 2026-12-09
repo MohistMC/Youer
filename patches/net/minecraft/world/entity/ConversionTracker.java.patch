@@ -1,13 +1,17 @@
 --- a/net/minecraft/world/entity/ConversionTracker.java
 +++ b/net/minecraft/world/entity/ConversionTracker.java
-@@ -23,8 +_,8 @@
-     private final String conversionTimeTag;
-     private final int totalConversionTime;
+@@ -25,6 +_,14 @@
      private final @Nullable BiConsumer<M, ServerLevel> postConversionStep;
--    public int afflictionTime = 0;
--    public int conversionTime;
-+    private int afflictionTime = 0;
-+    private int conversionTime;
+     public int afflictionTime = 0;
+     public int conversionTime;
++    private org.bukkit.event.entity.EntityTransformEvent.TransformReason transformReason = org.bukkit.event.entity.EntityTransformEvent.TransformReason.UNKNOWN; // Paper - add spawn and transform reasons
++    private org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason spawnReason = org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT; // Paper - add spawn and transform reasons
++
++    public ConversionTracker<M> setEventReasons(final org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason spawnReason, final org.bukkit.event.entity.EntityTransformEvent.TransformReason transformReason) { // Paper - add spawn and transform reasons
++        this.spawnReason = spawnReason;
++        this.transformReason = transformReason;
++        return this;
++    }
  
      public ConversionTracker(
          M mob,
@@ -21,23 +25,26 @@
                  if (this.isConverting()) {
                      this.conversionTime--;
                      if (this.conversionTime < 0) {
-@@ -75,7 +_,7 @@
-         return this.mob.getEntityData().get(this.conversionId);
-     }
- 
--    public void setConverting(boolean isConverting) {
-+    private void setConverting(boolean isConverting) {
-         this.mob.getEntityData().set(this.conversionId, isConverting);
-     }
- 
-@@ -95,7 +_,9 @@
+@@ -95,7 +_,8 @@
      }
  
      private void doConversion(ServerLevel serverLevel) {
 -        this.mob.convertTo(this.convertsTo.get(), ConversionParams.single(this.mob, true, true), converted -> {
 +        M mob = this.mob.convertTo(this.convertsTo.get(), ConversionParams.single(this.mob, true, true), converted -> {
 +            net.neoforged.neoforge.event.EventHooks.onLivingConvert(this.mob, converted);
-+            net.neoforged.neoforge.event.EventHooks.onLivingConvert(this.mob, converted);
              if (this.postConversionStep != null) {
                  this.postConversionStep.accept((M)converted, serverLevel);
              }
+@@ -103,7 +_,11 @@
+             if (!converted.isSilent()) {
+                 serverLevel.levelEvent(null, this.conversionSound.get(), converted.blockPosition(), 0);
+             }
+-        });
++        }, this.transformReason, this.spawnReason); // Paper - add spawn and transform reasons
++
++        if (mob == null) {
++            this.conversionTime = this.totalConversionTime; // Paper - Fix issues with mob conversion; reset conversion time to prevent event spam
++        }
+     }
+ 
+     public void startConversion(int time) {

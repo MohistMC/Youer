@@ -44,7 +44,7 @@
              level.blockEvent(pos, this, 0, 0);
              level.gameEvent(source, GameEvent.NOTE_BLOCK_PLAY, pos);
          }
-@@ -109,7 +_,13 @@
+@@ -109,7 +_,9 @@
      @Override
      protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
          if (!level.isClientSide()) {
@@ -52,14 +52,10 @@
 +            int _new = net.neoforged.neoforge.common.CommonHooks.onNoteChange(level, pos, state, state.getValue(NOTE), state.cycle(NOTE).getValue(NOTE));
 +            if (_new == -1) return InteractionResult.FAIL;
 +            if (!io.papermc.paper.configuration.GlobalConfiguration.get().blockUpdates.disableNoteblockUpdates) state = state.setValue(NOTE, _new); // Paper - prevent noteblock note from updating
-+            level.setBlockAndUpdate(pos, state);
-+            this.playNote(player, state, level, pos);
-+            player.awardStat(Stats.TUNE_NOTEBLOCK);
-+            state = state.setValue(NOTE, newNote);
              level.setBlockAndUpdate(pos, state);
              this.playNote(player, state, level, pos);
              player.awardStat(Stats.TUNE_NOTEBLOCK);
-@@ -132,10 +_,22 @@
+@@ -132,10 +_,19 @@
  
      @Override
      protected boolean triggerEvent(BlockState state, Level level, BlockPos pos, int b0, int b1) {
@@ -72,14 +68,11 @@
          float pitch;
          if (instrument.isTunable()) {
 -            int note = state.getValue(NOTE);
-+        net.neoforged.neoforge.event.level.NoteBlockEvent.Play e = new net.neoforged.neoforge.event.level.NoteBlockEvent.Play(level, pos, state, state.getValue(NOTE), state.getValue(INSTRUMENT));
-+        if (net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(e).isCanceled()) return false;
-+        state = state.setValue(NOTE, e.getVanillaNoteId()).setValue(INSTRUMENT, e.getInstrument());
 +        // Paper start - move NotePlayEvent call to fix instrument/note changes
-+        org.bukkit.event.block.NotePlayEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callNotePlayEvent(level, pos, instrument, state.getValue(NOTE));
-+        if (event.isCancelled()) return false;
++        org.bukkit.event.block.NotePlayEvent paperEvent = org.bukkit.craftbukkit.event.CraftEventFactory.callNotePlayEvent(level, pos, instrument, state.getValue(NOTE));
++        if (paperEvent.isCancelled()) return false;
 +        // Paper end - move NotePlayEvent call to fix instrument/note changes
-+            int note = event.getNote().getId(); // Paper - move NotePlayEvent call to fix instrument/note changes
++            int note = paperEvent.getNote().getId(); // Paper - move NotePlayEvent call to fix instrument/note changes
              pitch = getPitchFromNote(note);
              level.addParticle(ParticleTypes.NOTE, pos.getX() + 0.5, pos.getY() + 1.2, pos.getZ() + 0.5, note / 24.0, 0.0, 0.0);
          } else {

@@ -1,5 +1,38 @@
 --- a/net/minecraft/world/level/block/SpeleothemBlock.java
 +++ b/net/minecraft/world/level/block/SpeleothemBlock.java
+@@ -78,7 +_,7 @@
+     }
+ 
+     @Override
+-    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+         return this.isValidSpeleothemPlacement(level, pos, state.getValue(TIP_DIRECTION));
+     }
+ 
+@@ -395,7 +_,7 @@
+         if (this.isUnmergedTipWithDirection(existingStateAtTargetPos, growToDirection.getOpposite()) && this.shouldMergeTips()) {
+             this.createMergedTips(existingStateAtTargetPos, level, targetPos);
+         } else if (existingStateAtTargetPos.isAir() || existingStateAtTargetPos.is(Blocks.WATER)) {
+-            this.createSpeleothem(level, targetPos, growToDirection, SpeleothemThickness.TIP);
++            this.createSpeleothem(level, targetPos, growToDirection, SpeleothemThickness.TIP, growFromPos); // CraftBukkit
+         }
+     }
+ 
+@@ -403,12 +_,12 @@
+         return true;
+     }
+ 
+-    private void createSpeleothem(LevelAccessor level, BlockPos pos, Direction direction, SpeleothemThickness thickness) {
++    private void createSpeleothem(LevelAccessor level, BlockPos pos, Direction direction, SpeleothemThickness thickness, BlockPos source) { // CraftBukkit
+         BlockState state = this.defaultBlockState()
+             .setValue(TIP_DIRECTION, direction)
+             .setValue(THICKNESS, thickness)
+             .setValue(WATERLOGGED, level.getFluidState(pos).isSourceOfType(Fluids.WATER));
+-        level.setBlockAndUpdate(pos, state);
++        org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockSpreadEvent(level, source, pos, state, Block.UPDATE_ALL); // CraftBukkit
+     }
+ 
+     private void createMergedTips(BlockState tipState, LevelAccessor level, BlockPos tipPos) {
 @@ -422,8 +_,8 @@
              stalagmitePos = tipPos.below();
          }

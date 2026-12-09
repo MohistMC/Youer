@@ -52,7 +52,93 @@
                  i -> i.group(
                          elementCodec.mapResult(ExtraCodecs.orElsePartial(defaultValue))
                              .listOf()
-@@ -117,16 +_,40 @@
+@@ -64,29 +_,80 @@
+             );
+     }
+ 
+-    private PalettedContainer(Strategy<T> strategy, Configuration dataConfiguration, BitStorage storage, Palette<T> palette) {
++    private static <T> T readPalette(final PalettedContainer.Data<T> data, final int paletteIdx) {
++        final Palette<T> palette = data.palette;
++        if (palette instanceof ca.spottedleaf.moonrise.patches.fast_palette.FastHashMapPalette<T> hashMapPalette) {
++            return hashMapPalette.valueFor(paletteIdx);
++        }
++        return palette.valueFor(paletteIdx);
++    }
++
++    // Paper start - Anti-Xray - Add preset values
++    private PalettedContainer(Strategy<T> strategy, Configuration dataConfiguration, BitStorage storage, Palette<T> palette,
++                              List<T> values, T defaultValue, T @Nullable [] presetValues) {
++        this.presetValues = presetValues;
++        // Paper end - Anti-Xray - Add preset values
+         this.strategy = strategy;
+         this.data = new PalettedContainer.Data<>(dataConfiguration, storage, palette);
++        // Paper start - Anti-Xray
++        if (presetValues != null
++            && (dataConfiguration instanceof Configuration.Simple simpleFactory && simpleFactory.factory() == Strategy.SINGLE_VALUE_PALETTE_FACTORY
++            ? this.data.palette.valueFor(0) != defaultValue
++            : !(dataConfiguration instanceof Configuration.Global))) {
++            int maxSize = 1 << dataConfiguration.bitsInMemory();
++            for (int i = 0; i < presetValues.length; i++) {
++                if (this.data.palette.getSize() >= maxSize) {
++                    java.util.Set<T> allValues = new java.util.HashSet<>(values);
++                    int duplicates = values.size() - allValues.size();
++                    allValues.addAll(Arrays.asList(presetValues));
++                    int newBits = net.minecraft.util.Mth.ceillog2(allValues.size() + duplicates);
++                    if (newBits > dataConfiguration.bitsInMemory()) {
++                        this.onResize(newBits, null);
++                    } else {
++                        for (int j = i; j < presetValues.length; j++) {
++                            this.data.palette.idFor(presetValues[j], this);
++                        }
++                    }
++                    break;
++                }
++                this.data.palette.idFor(presetValues[i], this);
++            }
++        }
++        // Paper end - Anti-Xray
+     }
+ 
+-    private PalettedContainer(PalettedContainer<T> source) {
++    private PalettedContainer(PalettedContainer<T> source, T @Nullable [] presetValues) { // Paper - Anti-Xray
++        this.presetValues = presetValues;
+         this.strategy = source.strategy;
+         this.data = source.data.copy();
+     }
+ 
++    @Deprecated @io.papermc.paper.annotation.DoNotUse
+     public PalettedContainer(T initialValue, Strategy<T> strategy) {
+-        this(initialValue, strategy, 0);
+-    }
+-
++        this(initialValue, strategy, null); // Paper - Anti-Xray
++    }
++    public PalettedContainer(T initialValue, Strategy<T> strategy, T @Nullable [] presetValues) { // Paper - Anti-Xray
++        this(initialValue, strategy, 0, presetValues); // Paper - Anti-Xray
++    }
+     public PalettedContainer(T initialValue, Strategy<T> strategy, int dataBits) {
++        this(initialValue, strategy, dataBits, null); // Paper - Anti-Xray
++    }
++    public PalettedContainer(T initialValue, Strategy<T> strategy, int dataBits, T @Nullable [] presetValues) { // Paper - Anti-Xray
++        this.presetValues = presetValues;
+         this.strategy = strategy;
+         this.data = this.createOrReuseData(null, dataBits);
+         this.data.palette.idFor(initialValue, this);
++        this.addPresetValues(); // Paper - Anti-Xray
+     }
+ 
+     private PalettedContainer(Strategy<T> strategy, int dataBits) {
++        this(strategy, dataBits, null); // Paper - Anti-Xray
++    }
++    private PalettedContainer(Strategy<T> strategy, int dataBits, T @Nullable [] presetValues) { // Paper - Anti-Xray
++        this.presetValues = presetValues;
+         this.strategy = strategy;
+         this.data = this.createOrReuseData(null, dataBits);
++        this.addPresetValues(); // Paper - Anti-Xray
+     }
+ 
+     public static <T> PalettedContainer<T> fromInitializer(Strategy<T> strategy, PalettedContainer.Initializer<T> initializer) {
+@@ -117,16 +_,45 @@
          return new PalettedContainer.Data<>(dataConfiguration, storage, palette);
      }
  
@@ -84,14 +170,21 @@
          newData.copyFrom(oldData.palette, oldData.storage);
          this.data = newData;
 -        return newData.palette.idFor(lastAddedValue, PaletteResize.noResizeExpected());
+-    }
+-
+-    public T getAndSet(int x, int y, int z, T value) {
 +        // Paper start - Anti-Xray
 +        this.addPresetValues();
 +        return lastAddedValue == null ? -1 : newData.palette.idFor(lastAddedValue, PaletteResize.noResizeExpected());
 +        // Paper end - Anti-Xray
-     }
++    }
 +    // Paper end - Anti-Xray
- 
--    public T getAndSet(int x, int y, int z, T value) {
++
++    public T get(final int index) { // Paper - public
++        final PalettedContainer.Data<T> data = this.data;
++        return readPalette(data, data.storage.get(index));
++    }
++
 +    public synchronized T getAndSet(final int x, final int y, final int z, final T value) { // Paper - synchronize
          this.acquire();
  
@@ -123,6 +216,18 @@
          this.acquire();
  
          try {
+@@ -182,11 +_,6 @@
+         return this.get(this.strategy.getIndex(x, y, z));
+     }
+ 
+-    protected T get(int index) {
+-        PalettedContainer.Data<T> data = this.data;
+-        return data.palette.valueFor(data.storage.get(index));
+-    }
+-
+     @Override
+     public void getAll(Consumer<T> consumer) {
+         Palette<T> palette = this.data.palette();
 @@ -204,24 +_,38 @@
              newData.palette.read(buffer, this.strategy.globalMap());
              buffer.readFixedSizeLongArray(newData.storage.getRaw());
@@ -295,6 +400,27 @@
          int[] buffer = new int[storage.getSize()];
          storage.unpack(buffer);
          PaletteResize<T> dummyResizer = PaletteResize.noResizeExpected();
+@@ -337,17 +_,17 @@
+ 
+     @Override
+     public PalettedContainer<T> copy() {
+-        return new PalettedContainer<>(this);
++        return new PalettedContainer<>(this, this.presetValues); // Paper - Anti-Xray
+     }
+ 
+     @Override
+     public PalettedContainer<T> recreate() {
+-        return new PalettedContainer<>(this.data.palette.valueFor(0), this.strategy);
++        return new PalettedContainer<>(this.data.palette.valueFor(0), this.strategy, this.presetValues); // Paper - Anti-Xray
+     }
+ 
+     @Override
+     public PalettedContainer<T> recreate(T initialValue, int dataBits) {
+-        return new PalettedContainer<>(initialValue, this.strategy, dataBits);
++        return new PalettedContainer<>(initialValue, this.strategy, dataBits, this.presetValues); // Paper - Anti-Xray
+     }
+ 
+     @Override
 @@ -366,7 +_,7 @@
          void accept(final T entry, final int count);
      }

@@ -10,7 +10,7 @@ import org.purpurmc.purpur.event.entity.RidableSpacebarEvent;
 
 public class MoveControllerWASD<T extends Mob> extends MoveControl<T> {
     protected final Mob entity;
-    private final double speedModifier;
+    public double speedModifier;
 
     public MoveControllerWASD(T entity) {
         this(entity, 1.0D);

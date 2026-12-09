@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/entity/BlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/BlockEntity.java
-@@ -41,15 +_,22 @@
+@@ -41,21 +_,33 @@
  
  import net.neoforged.neoforge.common.extensions.IBlockEntityExtension;
  
@@ -8,6 +8,9 @@
 +public abstract class BlockEntity extends net.neoforged.neoforge.attachment.AttachmentHolder implements DebugValueSource, TypedInstance<BlockEntityType<?>>, IBlockEntityExtension {
      private static final Codec<BlockEntityType<?>> TYPE_CODEC = BuiltInRegistries.BLOCK_ENTITY_TYPE.byNameCodec();
      private static final Logger LOGGER = LogUtils.getLogger();
++    static boolean ignoreBlockEntityUpdates; // Paper - Perf: Optimize Hoppers
++    private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
++    public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer;
 +    /// @deprecated  Neo: Field accesses are redirected to [#getType()] with a coremod.
 +    @Deprecated
      private final BlockEntityType<?> type;
@@ -16,6 +19,7 @@
      protected boolean remove;
      private BlockState blockState;
      private DataComponentMap components = DataComponentMap.EMPTY;
++    public boolean real = true; // Paper - mark block entities that aren't actually in the level
 +    /// Neo: injected ability to store arbitrary NBT onto block entities in ways that allow inter-mod compat without compile-time dependencies
 +    @Nullable
 +    private CompoundTag customPersistentData;
@@ -24,29 +28,52 @@
  
      public BlockEntity(BlockEntityType<?> type, BlockPos worldPosition, BlockState blockState) {
          this.type = type;
-@@ -68,7 +_,8 @@
+         this.worldPosition = worldPosition.immutable();
+         this.validateBlockState(blockState);
+         this.blockState = blockState;
++        this.persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(DATA_TYPE_REGISTRY);
+     }
+ 
+     private void validateBlockState(BlockState blockState) {
+@@ -68,10 +_,11 @@
          return this.type.isValid(blockState);
      }
  
 -    public static BlockPos getPosFromTag(ChunkPos base, CompoundTag entityTag) {
 +    public static BlockPos getPosFromTag(@Nullable ChunkPos base, CompoundTag entityTag) { // Paper - allow reading non-validated pos from tag - nullable
-+        if (base != null) { // Paper - allow reading non-validated pos from tag - used to parse block entities on items
          int x = entityTag.getIntOr("x", 0);
          int y = entityTag.getIntOr("y", 0);
          int z = entityTag.getIntOr("z", 0);
-@@ -96,6 +_,8 @@
++        if (base != null) { // Paper - allow reading non-validated pos from tag - used to parse block entities on items
+         int sectionX = SectionPos.blockToSectionCoord(x);
+         int sectionZ = SectionPos.blockToSectionCoord(z);
+         if (sectionX != base.x() || sectionZ != base.z()) {
+@@ -79,6 +_,7 @@
+             x = base.getBlockX(SectionPos.sectionRelative(x));
+             z = base.getBlockZ(SectionPos.sectionRelative(z));
+         }
++        } // Paper - allow reading non-validated pos from tag - used to parse block entities on items
+ 
+         return new BlockPos(x, y, z);
+     }
+@@ -96,6 +_,10 @@
      }
  
      protected void loadAdditional(ValueInput input) {
++        this.persistentDataContainer.clear();
++        input.read("PublicBukkitValues", CompoundTag.CODEC).ifPresent(this.persistentDataContainer::putAll);
 +        input.read("NeoForgeData", CompoundTag.CODEC).ifPresent(neoData -> this.customPersistentData = neoData);
 +        input.child(ATTACHMENTS_NBT_KEY).ifPresent(this::deserializeAttachments);
      }
  
      public final void loadWithComponents(ValueInput input) {
-@@ -108,6 +_,14 @@
+@@ -108,6 +_,17 @@
      }
  
      protected void saveAdditional(ValueOutput output) {
++        if (!this.persistentDataContainer.isEmpty()) {
++            output.store("PublicBukkitValues", CompoundTag.CODEC, this.persistentDataContainer.toTagCompound());
++        }
 +        if (this.customPersistentData != null) {
 +            output.store("NeoForgeData", CompoundTag.CODEC, this.customPersistentData.copy());
 +        }
@@ -58,15 +85,6 @@
      }
  
      public final CompoundTag saveWithFullMetadata(HolderGetter.Provider registries) {
-@@ -153,7 +_,7 @@
-         this.saveAdditional(output);
-     }
- 
--    public void saveId(ValueOutput output) {
-+    private void saveId(ValueOutput output) {
-         addEntityType(output, this.getType());
-     }
- 
 @@ -193,7 +_,8 @@
      }
  
@@ -93,7 +111,31 @@
      }
  
      public void preRemoveSideEffects(BlockPos pos, BlockState state) {
-@@ -334,6 +_,50 @@
+@@ -281,6 +_,12 @@
+     }
+ 
+     public final void applyComponents(DataComponentMap prototype, DataComponentPatch patch) {
++        // CraftBukkit start
++        this.applyComponentsSet(prototype, patch);
++    }
++
++    public final Set<DataComponentType<?>> applyComponentsSet(DataComponentMap prototype, DataComponentPatch patch) {
++        // CraftBukkit end
+         final Set<DataComponentType<?>> implicitComponents = new HashSet<>();
+         implicitComponents.add(DataComponents.BLOCK_ENTITY_DATA);
+         implicitComponents.add(DataComponents.BLOCK_STATE);
+@@ -300,6 +_,10 @@
+         });
+         DataComponentPatch newPatch = patch.forget(implicitComponents::contains);
+         this.components = newPatch.split().added();
++        // CraftBukkit start
++        implicitComponents.remove(DataComponents.BLOCK_ENTITY_DATA);
++        return implicitComponents;
++        // CraftBukkit end
+     }
+ 
+     protected void collectImplicitComponents(DataComponentMap.Builder components) {
+@@ -334,6 +_,67 @@
  
      @Override
      public void registerDebugValues(ServerLevel level, DebugValueSource.Registration registration) {
@@ -141,6 +183,23 @@
 +        var ret = this.attachmentTypesToSync;
 +        this.attachmentTypesToSync = null;
 +        return ret;
++    }
++
++    public org.bukkit.inventory.@Nullable InventoryHolder getOwner() {
++        return this.getOwner(true);
++    }
++
++    public org.bukkit.inventory.@Nullable InventoryHolder getOwner(boolean useSnapshot) {
++        if (this.level == null || !this.real) return null;
++        org.bukkit.block.Block block = org.bukkit.craftbukkit.block.CraftBlock.at(this.level, this.worldPosition);
++        org.bukkit.block.BlockState state = block.getState(useSnapshot);
++        return state instanceof final org.bukkit.inventory.InventoryHolder inventoryHolder ? inventoryHolder : null;
++    }
++
++    public CompoundTag sanitizeSentNbt(CompoundTag tag) { // Paper - Sanitize sent data
++        tag.remove("PublicBukkitValues");
++
++        return tag;
      }
  
      private record BlockEntityPathElement(BlockEntity blockEntity) implements ProblemReporter.PathElement {

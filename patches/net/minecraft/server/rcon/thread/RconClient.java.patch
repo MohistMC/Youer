@@ -9,7 +9,7 @@
  import java.util.Locale;
  import net.minecraft.server.ServerInterface;
  import net.minecraft.server.rcon.PktUtils;
-@@ -21,6 +_,11 @@
+@@ -21,13 +_,16 @@
      private static final int SERVERDATA_AUTH_FAILURE = -1;
      private boolean authed;
      private final Socket client;
@@ -17,10 +17,17 @@
 +    private final DedicatedServer serverInterface;
 +    private final RconConsoleSource rconConsoleSource;
 +    // CraftBukkit end
-+        this.serverInterface = (DedicatedServer) serverInterface; // CraftBukkit
      private final byte[] buf = new byte[1460];
      private final String rconPassword;
-     private final ServerInterface serverInterface;
+-    private final ServerInterface serverInterface;
+ 
+     public RconClient(ServerInterface serverInterface, String rconPassword, Socket socket) {
+         super("RCON Client " + socket.getInetAddress());
+-        this.serverInterface = serverInterface;
++        this.serverInterface = (DedicatedServer) serverInterface; // CraftBukkit
+         this.client = socket;
+ 
+         try {
 @@ -37,6 +_,7 @@
          }
  
@@ -38,13 +45,12 @@
                                  } catch (Exception e) {
                                      this.sendCmdResponse(requestid, "Error executing: " + command + " (" + e.getMessage() + ")");
                                  }
-@@ -123,13 +_,16 @@
+@@ -123,13 +_,15 @@
      }
  
      private void sendCmdResponse(int requestid, String response) throws IOException {
 -        int len = response.length();
 -
-+            this.send(requestid, 0, new String(java.util.Arrays.copyOfRange(whole, start, dataLen+start), StandardCharsets.UTF_8));
 +        // Neo: handle UTF8-encoded characters correctly
 +        byte[] whole = response.getBytes(StandardCharsets.UTF_8);
 +        int len = whole.length;

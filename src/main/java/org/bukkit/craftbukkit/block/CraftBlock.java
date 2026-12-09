@@ -484,7 +484,7 @@ public class CraftBlock implements Block {
 
         // Modelled off Player#hasCorrectToolForDrops
         if (!state.isAir() && (item == null || !state.requiresCorrectToolForDrops() || nmsItem.isCorrectToolForDrops(state))) {
-            net.minecraft.world.level.block.Block.dropResources(state, this.level.getMinecraftWorld(), this.position, this.level.getBlockEntity(this.position), null, nmsItem, false);
+            net.minecraft.world.level.block.Block.dropResources(state, this.level.getMinecraftWorld(), this.position, this.level.getBlockEntity(this.position), null, nmsItem);
             if (dropExperience) block.popExperience(this.level.getMinecraftWorld(), this.position, block.getExpDrop(state, this.level.getMinecraftWorld(), this.position, nmsItem, true));
             result = true;
         }
@@ -527,7 +527,7 @@ public class CraftBlock implements Block {
         TreeType treeType;
         InteractionResult result;
         try {
-            result = BoneMealItem.applyBonemeal(context);
+            result = BoneMealItem.applyBonemeal(context.getItemInHand(), world, this.position, null) ? InteractionResult.SUCCESS : InteractionResult.PASS;
         } finally {
             world.captureTreeGeneration = false;
 

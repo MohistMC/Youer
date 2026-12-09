@@ -7,6 +7,7 @@ import org.bukkit.event.HandlerList;
 import org.bukkit.event.player.PlayerEvent;
 import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.NullMarked;
+import net.minecraft.commands.CommandSourceStack;
 
 /**
  * Fired any time a Brigadier RootCommandNode is generated for a player to inform the client of commands.
@@ -30,7 +31,7 @@ import org.jspecify.annotations.NullMarked;
  */
 @ApiStatus.Experimental
 @NullMarked
-public class AsyncPlayerSendCommandsEvent<S extends CommandSourceStack> extends PlayerEvent {
+public class AsyncPlayerSendCommandsEvent<S> extends PlayerEvent {
 
     private static final HandlerList HANDLER_LIST = new HandlerList();
 

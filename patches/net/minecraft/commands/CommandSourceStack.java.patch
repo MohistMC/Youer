@@ -13,7 +13,7 @@
  import net.neoforged.neoforge.common.extensions.ICommandSourceStackExtension;
  
 -public class CommandSourceStack implements ExecutionCommandSource<CommandSourceStack>, PermissionSetSupplier, ICommandSourceStackExtension {
-+public class CommandSourceStack implements SharedSuggestionProvider, ExecutionCommandSource<CommandSourceStack>, ICommandSourceStackExtension, io.papermc.paper.command.brigadier.PaperCommandSourceStack { // Paper - Brigadier API
++public class CommandSourceStack implements PermissionSetSupplier, ExecutionCommandSource<CommandSourceStack>, ICommandSourceStackExtension, io.papermc.paper.command.brigadier.PaperCommandSourceStack { // Paper - Brigadier API
      public static final SimpleCommandExceptionType ERROR_NOT_PLAYER = new SimpleCommandExceptionType(Component.translatable("permissions.requires.player"));
      public static final SimpleCommandExceptionType ERROR_NOT_ENTITY = new SimpleCommandExceptionType(Component.translatable("permissions.requires.entity"));
      public final CommandSource source;
@@ -58,10 +58,15 @@
      public CommandSourceStack withRotation(Vec2 rotation) {
          return this.rotation.equals(rotation)
              ? this
-@@ -364,6 +_,45 @@
+@@ -364,6 +_,50 @@
          return this.permissions;
      }
  
++    @Override
++    public CommandSourceStack legacyCommandSourceStack() { // Paper - brigadier API
++        return this;
++    }
++
 +    // Paper start - Fix permission levels for command blocks
 +    private boolean forceRespectPermissionLevel() {
 +        return this.source == CommandSource.NULL || (this.source instanceof final net.minecraft.world.level.BaseCommandBlock commandBlock && commandBlock.getLevel().paperConfig().commandBlocks.forceFollowPermLevel);
@@ -104,26 +109,20 @@
      public Vec3 getPosition() {
          return this.worldPosition;
      }
-@@ -474,23 +_,28 @@
- 
-     private static void broadcastToAdmins(MinecraftServer server, CommandSource source, Component displayName, Component message) {
-         Component broadcast = Component.translatable("chat.type.admin", displayName, message).withStyle(ChatFormatting.GRAY, ChatFormatting.ITALIC);
--        GameRules gameRules = server.getGameRules();
-+        GameRules gameRules = this.level.getGameRules();
+@@ -477,20 +_,25 @@
+         GameRules gameRules = server.getGameRules();
          if (gameRules.get(GameRules.SEND_COMMAND_FEEDBACK)) {
--            for (ServerPlayer player : server.getPlayerList().getPlayers()) {
+             for (ServerPlayer player : server.getPlayerList().getPlayers()) {
 -                if (player.commandSource() != source && server.getPlayerList().isOp(player.nameAndId())) {
-+            for (ServerPlayer player : this.server.getPlayerList().getPlayers()) {
-+                if (player.commandSource() != this.source && player.getBukkitEntity().hasPermission("minecraft.admin.command_feedback")) { // CraftBukkit
++                if (player.commandSource() != source && player.getBukkitEntity().hasPermission("minecraft.admin.command_feedback")) { // CraftBukkit
                      player.sendSystemMessage(broadcast);
                  }
              }
          }
  
 -        if (source != server && gameRules.get(GameRules.LOG_ADMIN_COMMANDS)) {
--            server.sendSystemMessage(broadcast);
-+        if (this.source != this.server && gameRules.get(GameRules.LOG_ADMIN_COMMANDS) && (!org.spigotmc.SpigotConfig.silentCommandBlocks || !(this.source instanceof net.minecraft.world.level.BaseCommandBlock.CloseableCommandBlockSource))) { // Spigot // Paper - Fix spigot config silentCommandBlocks filtering player commands
-+            this.server.sendSystemMessage(broadcast);
++        if (source != server && gameRules.get(GameRules.LOG_ADMIN_COMMANDS) && (!org.spigotmc.SpigotConfig.silentCommandBlocks || !(source instanceof net.minecraft.world.level.BaseCommandBlock.CloseableCommandBlockSource))) { // Spigot // Paper - Fix spigot config silentCommandBlocks filtering player commands
+             server.sendSystemMessage(broadcast);
          }
      }
  

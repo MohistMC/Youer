@@ -1,35 +1,20 @@
 --- a/net/minecraft/network/PacketProcessor.java
 +++ b/net/minecraft/network/PacketProcessor.java
-@@ -13,7 +_,7 @@
+@@ -12,8 +_,9 @@
+ import net.neoforged.neoforge.network.handling.QueuedPacket;
  
  public class PacketProcessor implements AutoCloseable {
++    public static final java.util.concurrent.ConcurrentLinkedDeque<PacketListener> packetProcessing = new java.util.concurrent.ConcurrentLinkedDeque<>();
      private static final Logger LOGGER = LogUtils.getLogger();
 -    private final Queue<PacketProcessor.ListenerAndPacket<?>> packetsToBeHandled = new ConcurrentLinkedQueue<>();
 +    private final Queue<net.neoforged.neoforge.network.handling.QueuedPacket> packetsToBeHandled = new ConcurrentLinkedQueue<>();
      private final Thread runningThread;
      private boolean closed;
  
-@@ -30,7 +_,57 @@
-             throw new RejectedExecutionException("Server already shutting down");
-         }
+@@ -27,10 +_,48 @@
  
--        this.packetsToBeHandled.add(new PacketProcessor.ListenerAndPacket<>(listener, packet));
-+    // Paper start - improve tick loop
-+    public final boolean executeSinglePacket() {
-+        if (this.closed) {
-+            return false;
-+        }
-+
-+        final net.neoforged.neoforge.network.handling.QueuedPacket task = this.packetsToBeHandled.poll();
-+        if (task == null) {
-+            return false;
-+        }
-+
-+        task.handle();
-+        return true;
-+    }
-+    // Paper end - improve tick loop
-+
+     public <T extends PacketListener & PacketProcessor.Handler> void scheduleIfPossible(T listener, Packet<? super T> packet) {
+         if (this.closed) {
 +            throw new io.papermc.paper.util.ServerStopRejectedExecutionException("Server already shutting down"); // Paper - do not prematurely disconnect players on stop
 +        }
 +
@@ -47,24 +32,33 @@
 +        // Paper end - improve tick loop
 +    }
 +
-+    /// Neo: Enqueue a main thread task from a custom payload packet handler.
-+    /// Use via [net.neoforged.neoforge.network.handling.IPayloadContext#enqueueWork]
-+    @org.jetbrains.annotations.ApiStatus.Internal
-+    public void scheduleIfPossible(Runnable task) {
++    // Paper start - improve tick loop
++    public final boolean executeSinglePacket() {
 +        if (this.closed) {
-+        } else {
-+            this.packetsToBeHandled.add(new net.neoforged.neoforge.network.handling.QueuedPacket.CustomPayload(task));
++            return false;
++        }
++
++        final net.neoforged.neoforge.network.handling.QueuedPacket task = this.packetsToBeHandled.poll();
++        if (task == null) {
++            return false;
++        }
++
++        task.handle();
++        return true;
 +    }
++    // Paper end - improve tick loop
 +
 +    /// Neo: Enqueue a main thread task from a custom payload packet handler.
 +    /// Use via [net.neoforged.neoforge.network.handling.IPayloadContext#enqueueWork]
 +    @org.jetbrains.annotations.ApiStatus.Internal
 +    public void scheduleIfPossible(Runnable task) {
 +        if (this.closed) {
-+            throw new RejectedExecutionException("Server already shutting down");
+             throw new RejectedExecutionException("Server already shutting down");
 +        } else {
 +            this.packetsToBeHandled.add(new net.neoforged.neoforge.network.handling.QueuedPacket.CustomPayload(task));
-+        }
+         }
+-
+-        this.packetsToBeHandled.add(new PacketProcessor.ListenerAndPacket<>(listener, packet));
      }
  
      public void processQueuedPackets() {

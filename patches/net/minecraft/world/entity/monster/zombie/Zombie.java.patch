@@ -1,15 +1,18 @@
 --- a/net/minecraft/world/entity/monster/zombie/Zombie.java
 +++ b/net/minecraft/world/entity/monster/zombie/Zombie.java
-@@ -72,8 +_,14 @@
+@@ -69,11 +_,17 @@
+ import net.minecraft.world.level.storage.ValueInput;
+ import net.minecraft.world.level.storage.ValueOutput;
+ import org.jspecify.annotations.Nullable;
++import org.bukkit.event.entity.CreatureSpawnEvent;
++import org.bukkit.event.entity.EntityCombustByEntityEvent;
++import org.bukkit.event.entity.EntityTargetEvent;
++import org.bukkit.event.entity.EntityTransformEvent;
  
  public class Zombie extends Monster {
      private static final Identifier SPEED_MODIFIER_BABY_ID = Identifier.withDefaultNamespace("baby");
 -    private static final AttributeModifier SPEED_MODIFIER_BABY = new AttributeModifier(
 -        SPEED_MODIFIER_BABY_ID, 0.5, AttributeModifier.Operation.ADD_MULTIPLIED_BASE
-+import org.bukkit.event.entity.CreatureSpawnEvent;
-+import org.bukkit.event.entity.EntityCombustByEntityEvent;
-+import org.bukkit.event.entity.EntityTargetEvent;
-+import org.bukkit.event.entity.EntityTransformEvent;
 +    // Paper start  - Make baby speed configurable
 +    private final AttributeModifier SPEED_MODIFIER_BABY = new AttributeModifier(
 +        SPEED_MODIFIER_BABY_ID, this.level().paperConfig().entities.behavior.babyZombieMovementModifier, AttributeModifier.Operation.ADD_MULTIPLIED_BASE
@@ -26,19 +29,14 @@
      private static final EntityDataAccessor<Boolean> DATA_FROSTBITE_CONVERSION_ID = SynchedEntityData.defineId(Zombie.class, EntityDataSerializers.BOOLEAN);
      public static final int DROWNING_AFFLICTION_TICKS = 600;
      public static final int DROWNING_CONVERSION_TICKS = 300;
-@@ -96,17 +_,17 @@
-         .withEyeHeight(0.775F)
-         .withAttachments(EntityAttachments.builder().attach(EntityAttachment.VEHICLE, 0.0F, 0.1875F, 0.0F));
-     private static final float BREAK_DOOR_CHANCE = 0.1F;
--    public static final Predicate<Difficulty> DOOR_BREAKING_PREDICATE = d -> d == Difficulty.HARD;
-+    private static final Predicate<Difficulty> DOOR_BREAKING_PREDICATE = d -> d == Difficulty.HARD;
+@@ -99,14 +_,14 @@
+     public static final Predicate<Difficulty> DOOR_BREAKING_PREDICATE = d -> d == Difficulty.HARD;
      private static final boolean DEFAULT_BABY = false;
      private static final boolean DEFAULT_CAN_BREAK_DOORS = false;
 -    private final BreakDoorGoal breakDoorGoal = new BreakDoorGoal(this, DOOR_BREAKING_PREDICATE);
 +    private final BreakDoorGoal breakDoorGoal; // Paper - move down
      private boolean canBreakDoors = false;
--    public final ConversionTracker<Zombie> drowningTracker = new ConversionTracker<>(
-+    private final ConversionTracker<Zombie> drowningTracker = new ConversionTracker<>(
+     public final ConversionTracker<Zombie> drowningTracker = new ConversionTracker<>(
          this,
          DATA_DROWNED_CONVERSION_ID,
          this::convertsToWhenDrowning,
@@ -223,23 +221,23 @@
                  zombie.finalizeSpawn(
                      level, level.getCurrentDifficultyAt(zombie.blockPosition()), EntitySpawnReason.CONVERSION, new Zombie.ZombieGroupData(false, true)
                  );
-@@ -274,6 +_,7 @@
+@@ -274,12 +_,13 @@
                  zombie.setGossips(villager.getGossips().copy());
                  zombie.setTradeOffers(villager.getOffers().copy());
                  zombie.setVillagerXp(villager.getVillagerXp());
+-                if (!this.isSilent()) {
+-                    level.levelEvent(null, 1026, this.blockPosition(), 0);
 +                net.neoforged.neoforge.event.EventHooks.onLivingConvert(villager, zombie);
-                 if (!this.isSilent()) {
-                     level.levelEvent(null, 1026, this.blockPosition(), 0);
++                if (!zombie.isSilent()) {
++                    level.levelEvent(null, 1026, zombie.blockPosition(), 0);
                  }
-@@ -282,7 +_,7 @@
-         return zombieVillager != null;
+             }
+         );
+-        return zombieVillager != null;
++        return zombieVillager;
      }
  
--    public boolean isSunSensitive() {
-+    protected boolean isSunSensitive() {
-         return true;
-     }
- 
+     public boolean isSunSensitive() {
 @@ -318,13 +_,13 @@
                  if (SpawnPlacements.isSpawnPositionOk(type, level, spawnPos)
                      && SpawnPlacements.checkSpawnRules(type, level, EntitySpawnReason.REINFORCEMENT, spawnPos, level.getRandom())) {
@@ -272,27 +270,6 @@
 +                // CraftBukkit end
              }
          }
- 
-@@ -356,17 +_,17 @@
-     }
- 
-     @Override
--    public SoundEvent getAmbientSound() {
-+    protected SoundEvent getAmbientSound() {
-         return SoundEvents.ZOMBIE_AMBIENT;
-     }
- 
-     @Override
--    public SoundEvent getHurtSound(DamageSource source) {
-+    protected SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.ZOMBIE_HURT;
-     }
- 
-     @Override
--    public SoundEvent getDeathSound() {
-+    protected SoundEvent getDeathSound() {
-         return SoundEvents.ZOMBIE_DEATH;
-     }
  
 @@ -450,8 +_,9 @@
      @Override

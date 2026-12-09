@@ -30,7 +30,7 @@ public class PaperPlayerLoginConnection extends ReadablePlayerCookieConnectionIm
     public @Nullable PlayerProfile getUnsafeProfile() {
         // This can possibly error as requestedUsername can have wacky stuff. But its fine I doubt mojang will support this
         // much longer.
-        return new CraftPlayerProfile(this.packetListener.requestedUuid, this.packetListener.requestedUsername);
+        return new CraftPlayerProfile(java.util.Objects.requireNonNull(this.packetListener.resolvedUserProfile).id(), this.packetListener.requestedUsername);
     }
 
     @Override

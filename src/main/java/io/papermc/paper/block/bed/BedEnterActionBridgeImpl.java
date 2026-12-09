@@ -23,7 +23,7 @@ public class BedEnterActionBridgeImpl implements BedEnterActionBridge {
 
     @Override
     public BedEnterProblem createExplosionProblem() {
-        return new BedEnterProblemImpl(Player.BedSleepingProblem.EXPLOSION);
+        return new BedEnterProblemImpl(new Player.BedSleepingProblem(net.minecraft.network.chat.Component.translatable("block.minecraft.bed.explode")));
     }
 
     @Override

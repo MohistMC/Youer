@@ -26,40 +26,38 @@
                  LOGGER.warn("Ignored advancement '{}' in progress file {} - it doesn't exist anymore?", id, this.playerSavePath);
              } else {
                  this.startProgress(advancement, progress);
-@@ -169,12 +_,36 @@
+@@ -166,15 +_,34 @@
+         AdvancementProgress progress = this.getOrStartProgress(holder);
+         boolean wasDone = progress.isDone();
+         if (progress.grantProgress(criterion)) {
++            // Forge: don't grant advancements for fake players
++            if (this.player instanceof net.neoforged.neoforge.common.util.FakePlayer) return false;
++            // Paper start - Add PlayerAdvancementCriterionGrantEvent
++            if (!new com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent((org.bukkit.entity.Player) this.player.getBukkitEntity(), holder.toBukkit(), criterion).callEvent()) {
++                progress.revokeProgress(criterion);
++                return false;
++            }
++            // Paper end - Add PlayerAdvancementCriterionGrantEvent
              this.unregisterListeners(holder);
              this.progressChanged.add(holder);
              result = true;
 +            net.neoforged.neoforge.event.EventHooks.onAdvancementProgressedEvent(this.player, holder, progress, criterion, net.neoforged.neoforge.event.entity.player.AdvancementEvent.AdvancementProgressEvent.ProgressType.GRANT);
              if (!wasDone && progress.isDone()) {
++                // Paper start - Add Adventure message to PlayerAdvancementDoneEvent
++                final net.kyori.adventure.text.Component message = holder.value().display()
++                    .filter(net.minecraft.advancements.DisplayInfo::announceToChat)
++                    .map(display -> io.papermc.paper.adventure.PaperAdventure.asAdventure(display.type().createAnnouncement(holder, this.player)))
++                    .orElse(null);
++                final org.bukkit.event.player.PlayerAdvancementDoneEvent event = new org.bukkit.event.player.PlayerAdvancementDoneEvent((org.bukkit.entity.Player) this.player.getBukkitEntity(), holder.toBukkit(), message);
++                this.player.level().getCraftServer().getPluginManager().callEvent(event); // CraftBukkit
++                // Paper end
                  holder.value().rewards().grant(this.player);
                  holder.value().display().ifPresent(display -> {
 -                    if (display.announceToChat() && this.player.level().getGameRules().get(GameRules.SHOW_ADVANCEMENT_MESSAGES)) {
 -                        this.playerList.broadcastSystemMessage(display.type().createAnnouncement(holder, this.player), false);
-+        // Forge: don't grant advancements for fake players
-+        if (this.player instanceof net.neoforged.neoforge.common.util.FakePlayer) return false;
-+            // Paper start - Add PlayerAdvancementCriterionGrantEvent
-+            if (!new com.destroystokyo.paper.event.player.PlayerAdvancementCriterionGrantEvent(this.player.getBukkitEntity(), holder.toBukkit(), criterion).callEvent()) {
-+                progress.revokeProgress(criterion);
-+                return false;
-+            }
-+            // Paper end - Add PlayerAdvancementCriterionGrantEvent
-+            net.neoforged.neoforge.event.EventHooks.onAdvancementProgressedEvent(this.player, holder, progress, criterion, net.neoforged.neoforge.event.entity.player.AdvancementEvent.AdvancementProgressEvent.ProgressType.GRANT);
-+                // Paper start - Add Adventure message to PlayerAdvancementDoneEvent
-+                final net.kyori.adventure.text.Component message = holder.value().display().flatMap(info -> {
-+                    return java.util.Optional.ofNullable(
-+                            info.announceToChat() ? io.papermc.paper.adventure.PaperAdventure.asAdventure(info.type().createAnnouncement(holder, this.player)) : null
-+                    );
-+                }).orElse(null);
-+                final org.bukkit.event.player.PlayerAdvancementDoneEvent event = new org.bukkit.event.player.PlayerAdvancementDoneEvent(this.player.getBukkitEntity(), holder.toBukkit(), message);
-+                this.player.level().getCraftServer().getPluginManager().callEvent(event); // CraftBukkit
-+                // Paper end
-+                    // Paper start - Add Adventure message to PlayerAdvancementDoneEvent
 +                    if (event.message() != null && this.player.level().getGameRules().get(GameRules.SHOW_ADVANCEMENT_MESSAGES)) {
-+                        if (org.purpurmc.purpur.PurpurConfig.advancementOnlyBroadcastToAffectedPlayer) this.player.sendMessage(message); else // Purpur - Configurable broadcast settings
++                        if (org.purpurmc.purpur.PurpurConfig.advancementOnlyBroadcastToAffectedPlayer) ((org.bukkit.entity.Player) this.player.getBukkitEntity()).sendMessage(message); else // Purpur
 +                        this.playerList.broadcastSystemMessage(io.papermc.paper.adventure.PaperAdventure.asVanilla(event.message()), false);
-+                        // Paper end
-+                    net.neoforged.neoforge.event.EventHooks.onAdvancementEarnedEvent(this.player, holder);
                      }
 +                    net.neoforged.neoforge.event.EventHooks.onAdvancementEarnedEvent(this.player, holder);
                  });

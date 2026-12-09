@@ -47,7 +47,7 @@ public class RegisterParticleProvidersEvent extends Event implements IModBusEven
      */
     @SuppressWarnings("deprecation")
     public <T extends ParticleOptions> void registerSpecial(ParticleType<T> type, ParticleProvider<T> provider) {
-        particleResources.register(type, provider);
+        throw new UnsupportedOperationException("Use client particle provider registries in 26.4");
     }
 
     /**
@@ -63,6 +63,6 @@ public class RegisterParticleProvidersEvent extends Event implements IModBusEven
      */
     @SuppressWarnings("deprecation")
     public <T extends ParticleOptions> void registerSpriteSet(ParticleType<T> type, ParticleResources.SpriteParticleRegistration<T> registration) {
-        particleResources.register(type, registration);
+        throw new UnsupportedOperationException("Use client particle provider registries in 26.4");
     }
 }

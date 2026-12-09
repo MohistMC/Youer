@@ -45,7 +45,6 @@ import net.minecraft.nbt.NbtUtils;
 import net.minecraft.network.chat.ComponentUtils;
 import net.minecraft.network.chat.ResolutionContext;
 import net.minecraft.util.RandomSource;
-import net.minecraft.world.damagesource.FallLocation;
 import net.minecraft.world.damagesource.FellFromLocation;
 import net.minecraft.world.entity.ai.attributes.DefaultAttributes;
 import net.minecraft.world.entity.ai.village.poi.PoiManager;

@@ -21,11 +21,10 @@
  import org.jspecify.annotations.Nullable;
  
  public class ExperienceOrb extends Entity {
-@@ -45,17 +_,62 @@
-     private int health = 5;
+@@ -46,16 +_,62 @@
      public int count = 1;
      private @Nullable Player followingPlayer;
--    private final RandomSource synchronizedRandom = RandomSource.create(0L);
+     private final RandomSource synchronizedRandom = RandomSource.create(0L);
 -
 -    public ExperienceOrb(Level level, double x, double y, double z, int value) {
 -        this(level, new Vec3(x, y, z), Vec3.ZERO, value);
@@ -100,15 +99,6 @@
          return 0.03;
      }
  
-@@ -108,7 +_,7 @@
-         } else {
-             super.tick();
-             boolean colliding = !this.level().noCollision(this.getBoundingBox());
--            if (this.isEyeInFluid(FluidTags.WATER)) {
-+            if (this.getFluidInteraction().isEyeInFluidMatching(this, (_, type, _) -> type.getIsWaterLike())) {
-                 this.setUnderwaterMovement();
-             } else if (!colliding) {
-                 this.applyGravity();
 @@ -142,7 +_,9 @@
              this.applyEffectsFromBlocks();
              float friction = this.getAirDrag();
@@ -120,7 +110,7 @@
              }
  
              this.setDeltaMovement(this.getDeltaMovement().scale(friction));
-@@ -152,7 +_,7 @@
+@@ -152,22 +_,23 @@
  
              this.age++;
              if (this.age >= 6000) {
@@ -129,7 +119,16 @@
              }
          }
      }
-@@ -167,7 +_,7 @@
+ 
+     @Override
+-    protected float getAirDrag() {
++    public float getAirDrag() {
+         return 0.98F;
+     }
+ 
+     private void followNearbyPlayer() {
++        Player prevTarget = this.followingPlayer; // CraftBukkit - store old target
+         if (this.followingPlayer == null
              || this.followingPlayer.isRemoved()
              || this.followingPlayer.isSpectator()
              || this.followingPlayer.distanceToSqr(this) > 64.0) {

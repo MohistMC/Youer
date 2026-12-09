@@ -1,22 +1,42 @@
 --- a/net/minecraft/world/level/block/state/BlockBehaviour.java
 +++ b/net/minecraft/world/level/block/state/BlockBehaviour.java
-@@ -88,8 +_,13 @@
+@@ -83,13 +_,18 @@
+ import net.minecraft.world.phys.shapes.Shapes;
+ import net.minecraft.world.phys.shapes.VoxelShape;
+ import org.jspecify.annotations.Nullable;
++import net.minecraft.world.item.context.UseOnContext;
++import net.minecraft.world.level.ServerExplosion;
+ 
+ public abstract class BlockBehaviour implements FeatureElement {
      protected static final Direction[] UPDATE_SHAPE_ORDER = new Direction[]{
          Direction.WEST, Direction.EAST, Direction.NORTH, Direction.SOUTH, Direction.DOWN, Direction.UP
      };
--    public final boolean hasCollision;
+     public final boolean hasCollision;
 -    protected final float explosionResistance;
-+    protected final boolean hasCollision;
 +// CraftBukkit start
-+import net.minecraft.world.item.context.UseOnContext;
-+import net.minecraft.world.level.ServerExplosion;
 +// CraftBukkit end
 +
 +    public float explosionResistance;
      protected final boolean isRandomlyTicking;
      protected final Optional<ResourceKey<BlockSoundSet>> blockSoundSet;
      protected final float friction;
-@@ -164,7 +_,8 @@
+@@ -156,7 +_,14 @@
+     }
+ 
+     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+-    }
++        org.spigotmc.AsyncCatcher.catchOp("block onPlace"); // Spigot
++    }
++
++    // CraftBukkit start
++    protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston, net.minecraft.world.item.context.@Nullable UseOnContext context) {
++        this.onPlace(state, level, pos, oldState, movedByPiston);
++    }
++    // CraftBukkit end
+ 
+     protected void affectNeighborsAfterRemoval(BlockState state, ServerLevel level, BlockPos pos, boolean movedByPiston) {
+     }
+@@ -164,15 +_,18 @@
      protected void onExplosionHit(BlockState state, ServerLevel level, BlockPos pos, Explosion explosion, BiConsumer<ItemStack, BlockPos> onHit) {
          if (!state.isAir() && explosion.getBlockInteraction() != Explosion.BlockInteraction.TRIGGER_BLOCK) {
              Block block = state.getBlock();
@@ -26,6 +46,18 @@
                  BlockEntity blockEntity = state.hasBlockEntity() ? level.getBlockEntity(pos) : null;
                  LootParams.Builder params = new LootParams.Builder(level)
                      .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(pos))
+                     .withParameter(LootContextParams.TOOL, ItemStack.EMPTY)
+                     .withOptionalParameter(LootContextParams.BLOCK_ENTITY, blockEntity)
+                     .withOptionalParameter(LootContextParams.THIS_ENTITY, explosion.getDirectSourceEntity());
+-                if (explosion.getBlockInteraction() == Explosion.BlockInteraction.DESTROY_WITH_DECAY) {
+-                    params.withParameter(LootContextParams.EXPLOSION_RADIUS, explosion.radius());
++                // CraftBukkit start - add yield
++                if (explosion instanceof net.minecraft.world.level.ServerExplosion serverExplosion && serverExplosion.yield < 1.0F) {
++                    params.withParameter(LootContextParams.EXPLOSION_RADIUS, 1.0F / serverExplosion.yield);
++                    // CraftBukkit end
+                 }
+ 
+                 boolean doDropExperienceHack = explosion.getIndirectSourceEntity() instanceof Player;
 @@ -180,8 +_,8 @@
                  state.getDrops(params).forEach(stack -> onHit.accept(stack, pos));
              }
@@ -46,13 +78,13 @@
      }
  
      protected boolean canBeReplaced(BlockState state, Fluid fluid) {
-@@ -287,7 +_,7 @@
-         }
+@@ -291,7 +_,7 @@
+         return null;
      }
  
--    public @Nullable MenuProvider getMenuProvider(BlockState state, Level level, BlockPos pos) {
-+    protected @Nullable MenuProvider getMenuProvider(BlockState state, Level level, BlockPos pos) {
-         return null;
+-    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+         return true;
      }
  
 @@ -335,8 +_,9 @@
@@ -106,7 +138,123 @@
          private final boolean requiresCorrectToolForDrops;
          private final boolean canOcclude;
          private final BlockBehaviour.StatePredicate isRedstoneConductor;
-@@ -512,7 +_,12 @@
+@@ -445,6 +_,84 @@
+         private VoxelShape[] occlusionShapesByFace;
+         private boolean propagatesSkylightDown;
+         private int lightDampening;
++        private boolean isConditionallyFullOpaque; // Paper - rewrite chunk system
++
++        @Override
++        public final boolean starlight$isConditionallyFullOpaque() { // Paper - rewrite chunk system
++            return this.isConditionallyFullOpaque;
++        }
++        // Paper start - optimise collisions
++        private static final int RANDOM_OFFSET = 704237939;
++        private static final Direction[] DIRECTIONS_CACHED = Direction.values();
++        private static final java.util.concurrent.atomic.AtomicInteger ID_GENERATOR = new java.util.concurrent.atomic.AtomicInteger();
++        private final int id1 = it.unimi.dsi.fastutil.HashCommon.murmurHash3(it.unimi.dsi.fastutil.HashCommon.murmurHash3(ID_GENERATOR.getAndIncrement() + RANDOM_OFFSET) + RANDOM_OFFSET);
++        private final int id2 = it.unimi.dsi.fastutil.HashCommon.murmurHash3(it.unimi.dsi.fastutil.HashCommon.murmurHash3(ID_GENERATOR.getAndIncrement() + RANDOM_OFFSET) + RANDOM_OFFSET);
++        private boolean occludesFullBlock;
++        private boolean emptyCollisionShape;
++        private boolean emptyConstantCollisionShape;
++        private VoxelShape constantCollisionShape;
++        private boolean isSpecialCollidingBlock;
++
++        private static boolean isSpecialCollidingBlock(final BlockBehaviour.BlockStateBase block) {
++            // note: cannot reference Blocks here, as Blocks#<clinit> initialises the state caches in parallel
++            return block.hasLargeCollisionShape() || block.getBlock() instanceof net.minecraft.world.level.block.piston.MovingPistonBlock;
++        }
++
++        private static void initCaches(final VoxelShape shape, final boolean neighbours) {
++            ((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)shape).moonrise$isFullBlock();
++            ((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)shape).moonrise$occludesFullBlock();
++            shape.toAabbs();
++            if (!shape.isEmpty()) {
++                shape.bounds();
++            }
++            if (neighbours) {
++                for (final Direction direction : DIRECTIONS_CACHED) {
++                    initCaches(((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)shape).moonrise$getFaceShapeClamped(direction), false);
++                    initCaches(shape.getFaceShape(direction), false);
++                }
++            }
++        }
++
++        @Override
++        public final boolean moonrise$hasCache() {
++            return this.cache != null;
++        }
++
++        @Override
++        public final boolean moonrise$occludesFullBlock() {
++            return this.occludesFullBlock;
++        }
++
++        @Override
++        public final boolean moonrise$emptyCollisionShape() {
++            return this.emptyCollisionShape;
++        }
++
++        @Override
++        public final boolean moonrise$emptyContextCollisionShape() {
++            return this.emptyConstantCollisionShape;
++        }
++
++        @Override
++        public final int moonrise$uniqueId1() {
++            return this.id1;
++        }
++
++        @Override
++        public final int moonrise$uniqueId2() {
++            return this.id2;
++        }
++
++        @Override
++        public final VoxelShape moonrise$getConstantContextCollisionShape() {
++            return this.constantCollisionShape;
++        }
++
++        @Override
++        public final boolean moonrise$isSpecialCollidingBlock() {
++            return this.isSpecialCollidingBlock;
++        }
++        // Paper end - optimise collisions
+ 
+         protected BlockStateBase(Block owner, Property<?>[] propertyKeys, Comparable<?>[] propertyValues) {
+             super(owner, propertyKeys, propertyValues);
+@@ -470,6 +_,15 @@
+             this.replaceable = properties.replaceable;
+         }
+ 
++        // Paper start - Perf: impl cached craft block data, lazy load to fix issue with loading at the wrong time
++        private org.bukkit.craftbukkit.block.data.@Nullable CraftBlockData cachedBlockData;
++
++        public org.bukkit.craftbukkit.block.data.CraftBlockData asBlockData() {
++            if (this.cachedBlockData == null) this.cachedBlockData = org.bukkit.craftbukkit.block.data.CraftBlockData.createData(this.asState());
++            return (org.bukkit.craftbukkit.block.data.CraftBlockData) this.cachedBlockData.clone();
++        }
++        // Paper end - Perf: impl cached craft block data, lazy load to fix issue with loading at the wrong time
++
+         private boolean calculateSolid() {
+             if (this.owner.properties.forceSolidOn) {
+                 return SolidDebugger.logAndGet(this.typeHolder(), SolidDebugger.Reason.FORCE_SOLID_ON);
+@@ -494,12 +_,14 @@
+             }
+         }
+ 
++        protected boolean shapeExceedsCube = true; // Paper - moved from actual method to here
+         public void initCache() {
+             this.fluidState = this.owner.getFluidState(this.asState());
+             this.isRandomlyTicking = this.owner.isRandomlyTicking(this.asState());
+             if (!this.getBlock().hasDynamicShape()) {
+                 this.cache = new BlockBehaviour.BlockStateBase.Cache(this.asState());
+             }
++            this.shapeExceedsCube = this.cache == null || this.cache.largeCollisionShape; // Paper - moved from actual method to here
+ 
+             this.legacySolid = this.calculateSolid();
+             this.occlusionShape = this.canOcclude ? this.owner.getOcclusionShape(this.asState()) : Shapes.empty();
+@@ -512,12 +_,51 @@
                  this.occlusionShapesByFace = new VoxelShape[DIRECTIONS.length];
  
                  for (Direction direction : DIRECTIONS) {
@@ -119,6 +267,60 @@
 +                    this.occlusionShapesByFace[direction.ordinal()] = faceOcclusionShape;
                  }
              }
+ 
+             this.propagatesSkylightDown = this.owner.propagatesSkylightDown(this.asState());
+             this.lightDampening = this.owner.getLightDampening(this.asState());
++            this.isConditionallyFullOpaque = this.canOcclude & this.useShapeForLightOcclusion; // Paper - rewrite chunk system
++            // Paper start - optimise collisions
++            this.isSpecialCollidingBlock = isSpecialCollidingBlock(this);
++            if (this.cache != null) {
++                final VoxelShape collisionShape = this.cache.collisionShape;
++                if (this.isAir()) {
++                    this.constantCollisionShape = Shapes.empty();
++                } else {
++                    this.constantCollisionShape = null;
++                }
++                this.occludesFullBlock = ((ca.spottedleaf.moonrise.patches.collisions.shape.CollisionVoxelShape)collisionShape).moonrise$occludesFullBlock();
++                this.emptyCollisionShape = collisionShape.isEmpty();
++                this.emptyConstantCollisionShape = this.constantCollisionShape != null && this.constantCollisionShape.isEmpty();
++                // init caches
++                initCaches(collisionShape, true);
++                if (this.constantCollisionShape != null) {
++                    initCaches(this.constantCollisionShape, true);
++                }
++            } else {
++                this.occludesFullBlock = false;
++                this.emptyCollisionShape = false;
++                this.emptyConstantCollisionShape = false;
++                this.constantCollisionShape = null;
++            }
++
++            if (this.occlusionShape != null) {
++                initCaches(this.occlusionShape, true);
++            }
++            if (this.occlusionShapesByFace != null) {
++                for (final VoxelShape shape : this.occlusionShapesByFace) {
++                    initCaches(shape, true);
++                }
++            }
++            // Paper end - optimise collisions
+         }
+ 
+         public Block getBlock() {
+@@ -534,7 +_,13 @@
+             return this.legacySolid;
+         }
+ 
+-        public boolean isValidSpawn(BlockGetter level, BlockPos pos, EntityType<?> type) {
++        // Paper start - Protect Bedrock and End Portal/Frames from being destroyed
++        public final boolean isDestroyable() {
++            return this.getBlock().isDestroyable();
++        }
++        // Paper end - Protect Bedrock and End Portal/Frames from being destroyed
++
++        public boolean isValidSpawn(final BlockGetter level, final BlockPos pos, final EntityType<?> type) {
+             return this.getBlock().properties.isValidSpawn.test(this.asState(), level, pos, type);
+         }
  
 @@ -562,14 +_,19 @@
              return this.useShapeForLightOcclusion;
@@ -194,6 +396,20 @@
              return this.getBlock().useItemOn(itemStack, this.asState(), level, hitResult.getBlockPos(), player, hand, hitResult);
          }
  
+@@ -857,11 +_,11 @@
+             return this.getBlock() instanceof EntityBlock ? ((EntityBlock)this.getBlock()).getTicker(level, this.asState(), type) : null;
+         }
+ 
+-        public FluidState getFluidState() {
++        public final FluidState getFluidState() { // Paper - Perf: Final for inlining
+             return this.fluidState;
+         }
+ 
+-        public boolean isRandomlyTicking() {
++        public final boolean isRandomlyTicking() { // Paper - Perf: Final for inlining
+             return this.isRandomlyTicking;
+         }
+ 
 @@ -869,14 +_,20 @@
              return this.getBlock().getSeed(this.asState(), pos);
          }
@@ -215,6 +431,15 @@
          public BlockSoundSet getSounds(LevelReader level) {
              return this.getSoundsAsHolder(level).map(Holder::value).orElse(BlockSoundSet.EMPTY);
          }
+@@ -991,7 +_,7 @@
+ 
+     public static class Properties {
+         private Function<BlockState, MapColor> mapColor = var0 -> MapColor.NONE;
+-        private boolean hasCollision = true;
++        public boolean hasCollision = true;
+         private Optional<ResourceKey<BlockSoundSet>> blockSoundSet = Optional.of(BlockSoundSets.STONE);
+         private ToIntFunction<BlockState> lightEmission = var0 -> 0;
+         private float explosionResistance;
 @@ -1020,7 +_,8 @@
          private NoteBlockInstrument instrument = NoteBlock.DEFAULT_INSTRUMENT;
          private boolean replaceable;

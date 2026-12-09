@@ -1,6 +1,6 @@
 --- a/net/minecraft/core/dispenser/InsertIntoContainerDispenseBehavior.java
 +++ b/net/minecraft/core/dispenser/InsertIntoContainerDispenseBehavior.java
-@@ -21,11 +_,18 @@
+@@ -21,16 +_,39 @@
          ServerLevel level = source.level();
          BlockPos pos = source.pos();
          Direction direction = level.getBlockState(pos).getValue(DropperBlock.FACING);
@@ -8,17 +8,42 @@
 -        if (into == null) {
 +        // Neo: support both containers and resource handlers
 +        var containerOrHandler = HopperBlockEntity.getContainerOrHandlerAt(level, pos.relative(direction), direction.getOpposite());
-+        Container into = containerOrHandler.container();
 +        if (containerOrHandler.isEmpty()) {
              return DispenseBehavior.DispenseResult.failure();
          } else {
 -            ItemStack remaining = HopperBlockEntity.addItem(source.blockEntity(), into, dispensed.copyWithCount(1), direction.getOpposite());
+-            if (remaining.isEmpty()) {
+-                remaining = dispensed.copy();
+-                remaining.shrink(1);
+-                return DispenseBehavior.DispenseResult.success(remaining);
 +            ItemStack remaining;
-+            if (into == null) {
++            if (containerOrHandler.container() == null) {
 +                remaining = net.neoforged.neoforge.transfer.item.ItemUtil.insertItemReturnRemaining(containerOrHandler.itemHandler(), dispensed.copyWithCount(1), false, null);
-+            } else {
-+                remaining = HopperBlockEntity.addItem(source.blockEntity(), into, dispensed.copyWithCount(1), direction.getOpposite());
-+            }
-             if (remaining.isEmpty()) {
-                 remaining = dispensed.copy();
-                 remaining.shrink(1);
++                if (remaining.isEmpty()) {
++                    remaining = dispensed.copy();
++                    remaining.shrink(1);
++                    return DispenseBehavior.DispenseResult.success(remaining);
++                }
++                return DispenseBehavior.DispenseResult.stoppingFailure();
+             } else {
++                Container into = containerOrHandler.container();
++                // CraftBukkit start - Fire event when pushing items into other inventories
++                org.bukkit.inventory.ItemStack originalItemStack = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(dispensed.copyWithCount(1));
++                final org.bukkit.inventory.Inventory destinationInventory = switch (into) {
++                    case net.minecraft.world.CompoundContainer compoundContainer -> new org.bukkit.craftbukkit.inventory.CraftInventoryDoubleChest(compoundContainer);
++                    default -> into.getOwner().getInventory();
++                };
++                final org.bukkit.event.inventory.InventoryMoveItemEvent event = new org.bukkit.event.inventory.InventoryMoveItemEvent(source.blockEntity().getOwner().getInventory(), originalItemStack, destinationInventory, true);
++                if (!event.callEvent()) {
++                    return DispenseBehavior.DispenseResult.stoppingFailure();
++                }
++                remaining = HopperBlockEntity.addItem(source.blockEntity(), into, org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItem()), direction.getOpposite());
++                if (event.getItem().equals(originalItemStack) && remaining.isEmpty()) {
++                    // CraftBukkit end
++                    remaining = dispensed.copy();
++                    remaining.shrink(1);
++                    return DispenseBehavior.DispenseResult.success(remaining);
++                }
+                 return DispenseBehavior.DispenseResult.stoppingFailure();
+             }
+         }

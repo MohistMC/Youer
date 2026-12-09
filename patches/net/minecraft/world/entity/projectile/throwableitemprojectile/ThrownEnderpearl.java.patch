@@ -1,15 +1,6 @@
 --- a/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
 +++ b/net/minecraft/world/entity/projectile/throwableitemprojectile/ThrownEnderpearl.java
-@@ -43,7 +_,7 @@
-     }
- 
-     @Override
--    public Item getDefaultItem() {
-+    protected Item getDefaultItem() {
-         return Items.ENDER_PEARL;
-     }
- 
-@@ -105,6 +_,9 @@
+@@ -105,11 +_,14 @@
                  Vec3 teleportPos = this.oldPosition();
                  if (owner instanceof ServerPlayer player) {
                      if (player.connection.isAcceptingMessages()) {
@@ -19,12 +10,18 @@
                          if (this.random.nextFloat() < 0.05F && level.isSpawningMonsters() && level.getLevelData().getDifficulty() != Difficulty.PEACEFUL) {
                              Endermite endermite = EntityTypes.ENDERMITE.create(level, EntitySpawnReason.TRIGGERED);
                              if (endermite != null) {
+                                 endermite.snapTo(owner.getX(), owner.getY(), owner.getZ(), owner.getYRot(), owner.getXRot());
+-                                level.addFreshEntity(endermite);
++                                level.addFreshEntity(endermite, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.ENDER_PEARL); // Paper - add reason
+                             }
+                         }
+ 
 @@ -123,10 +_,11 @@
                          if (newOwner != null) {
                              newOwner.resetFallDistance();
                              newOwner.resetCurrentImpulseContext();
 -                            newOwner.hurtServer(player.level(), this.damageSources().enderPearl(), 5.0F);
-+                            newOwner.hurtServer(player.level(), this.damageSources().enderPearl(), event.getAttackDamage());
++                            newOwner.hurtServer(player.level(), this.damageSources().enderPearl().eventEntityDamager(this), event.getAttackDamage()); // CraftBukkit // Paper - fix DamageSource API
                          }
  
                          this.playSound(level, teleportPos);
@@ -32,15 +29,36 @@
                      }
                  } else {
                      Entity newOwner = owner.teleport(
-@@ -143,7 +_,7 @@
+@@ -143,9 +_,9 @@
                      this.playSound(level, teleportPos);
                  }
  
 -                this.discard();
 +                this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
              } else {
-                 this.discard();
+-                this.discard();
++                this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.HIT); // CraftBukkit - add Bukkit remove cause
              }
+         }
+     }
+@@ -168,7 +_,7 @@
+                 && !owner.isAlive()
+                 && !serverPlayer.wonGame
+                 && serverPlayer.level().getGameRules().get(GameRules.ENDER_PEARLS_VANISH_ON_DEATH)) {
+-                this.discard();
++                this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+             } else {
+                 super.tick();
+             }
+@@ -189,7 +_,7 @@
+         }
+     }
+ 
+-    private void playSound(Level level, Vec3 position) {
++    public void playSound(Level level, Vec3 position) {
+         level.playSound(null, position.x, position.y, position.z, SoundEvents.PLAYER_TELEPORT, SoundSource.PLAYERS);
+     }
+ 
 @@ -197,7 +_,7 @@
      public @Nullable Entity teleport(TeleportTransition transition) {
          Entity newEntity = super.teleport(transition);
@@ -55,7 +73,7 @@
      @Override
      public boolean canTeleport(Level from, Level to) {
 -        return from.dimension() == Level.END && to.dimension() == Level.OVERWORLD && this.getOwner() instanceof ServerPlayer player
-+        return from.getTypeKey() == net.minecraft.world.level.dimension.LevelStem.END && to.getTypeKey() == net.minecraft.world.level.dimension.LevelStem.OVERWORLD && this.getOwner() instanceof ServerPlayer player // CraftBukkit
++        return from.dimension() == net.minecraft.world.level.Level.END && to.dimension() == net.minecraft.world.level.Level.OVERWORLD && this.getOwner() instanceof ServerPlayer player // CraftBukkit
              ? super.canTeleport(from, to) && player.seenCredits
              : super.canTeleport(from, to);
      }

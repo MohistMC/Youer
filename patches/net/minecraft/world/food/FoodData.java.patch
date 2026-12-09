@@ -1,17 +1,20 @@
 --- a/net/minecraft/world/food/FoodData.java
 +++ b/net/minecraft/world/food/FoodData.java
-@@ -10,9 +_,19 @@
- public class FoodData {
-     private static final int DEFAULT_TICK_TIMER = 0;
-     private static final float DEFAULT_EXHAUSTION_LEVEL = 0.0F;
--    private int foodLevel = 20;
--    private float saturationLevel = 5.0F;
--    public float exhaustionLevel;
+@@ -6,12 +_,22 @@
+ import net.minecraft.world.level.gamerules.GameRules;
+ import net.minecraft.world.level.storage.ValueInput;
+ import net.minecraft.world.level.storage.ValueOutput;
 +import java.util.concurrent.atomic.AtomicBoolean;
 +import net.minecraft.network.protocol.game.ClientboundSetHealthPacket;
 +import net.minecraft.world.item.ItemStack;
 +import org.bukkit.event.entity.EntityExhaustionEvent;
 +import org.bukkit.event.entity.EntityRegainHealthEvent;
+ 
+ public class FoodData {
+     private static final int DEFAULT_TICK_TIMER = 0;
+     private static final float DEFAULT_EXHAUSTION_LEVEL = 0.0F;
+-    private int foodLevel = 20;
+-    private float saturationLevel = 5.0F;
 +    public int foodLevel = 20;
 +    public float saturationLevel = 5.0F;
 +    // CraftBukkit start
@@ -19,10 +22,9 @@
 +    public int unsaturatedRegenRate = FoodConstants.HEALTH_TICK_COUNT;
 +    public int starvationRate = FoodConstants.HEALTH_TICK_COUNT;
 +    // CraftBukkit end
-+    private float exhaustionLevel;
+     public float exhaustionLevel;
      private int tickTimer;
  
-     private void add(int food, float saturation) {
 @@ -28,6 +_,17 @@
          this.add(foodProperties.nutrition(), foodProperties.saturation());
      }
@@ -59,8 +61,7 @@
          }
  
          boolean naturalRegen = level.getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION);
--        if (naturalRegen && this.saturationLevel > 0.0F && player.canHealNaturally() && this.foodLevel >= 20) {
-+        if (naturalRegen && this.saturationLevel > 0.0F && player.isHurt() && this.foodLevel >= 20) {
+         if (naturalRegen && this.saturationLevel > 0.0F && player.canHealNaturally() && this.foodLevel >= 20) {
              this.tickTimer++;
 -            if (this.tickTimer >= 10) {
 +            if (this.tickTimer >= this.saturatedRegenRate) { // CraftBukkit
@@ -73,8 +74,7 @@
                  this.addExhaustion(saturationSpent);
                  this.tickTimer = 0;
              }
--        } else if (naturalRegen && this.foodLevel >= 18 && player.canHealNaturally()) {
-+        } else if (naturalRegen && this.foodLevel >= 18 && player.isHurt()) {
+         } else if (naturalRegen && this.foodLevel >= 18 && player.canHealNaturally()) {
              this.tickTimer++;
 -            if (this.tickTimer >= 80) {
 -                player.healNaturally(1.0F);

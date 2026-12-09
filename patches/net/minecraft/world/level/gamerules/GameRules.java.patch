@@ -8,12 +8,52 @@
  import net.minecraft.util.ExtraCodecs;
  import net.minecraft.world.flag.FeatureFlagSet;
  import net.minecraft.world.flag.FeatureFlags;
-@@ -92,7 +_,7 @@
-     public static final GameRule<Boolean> TNT_EXPLOSION_DROP_DECAY = registerBoolean("tnt_explosion_drop_decay", GameRuleCategory.DROPS, false);
-     public static final GameRule<Boolean> UNIVERSAL_ANGER = registerBoolean("universal_anger", GameRuleCategory.MOBS, false);
-     public static final GameRule<Boolean> WATER_SOURCE_CONVERSION = registerBoolean("water_source_conversion", GameRuleCategory.UPDATES, true);
--    public final GameRuleMap rules;
-+    private final GameRuleMap rules;
+@@ -123,6 +_,14 @@
+         return this.rules.keySet().stream();
+     }
  
-     public static Codec<GameRules> codec(FeatureFlagSet enabledFeatures) {
-         return GameRuleMap.CODEC.xmap(map -> new GameRules(enabledFeatures, map), gameRules -> gameRules.rules);
++    // Purpur - Add mobGriefing override to everything affected
++    public <T> boolean get(GameRule<T> rule, Boolean gameRuleOverride) {
++        if (gameRuleOverride != null) {
++            return gameRuleOverride;
++        }
++        return (Boolean) this.get(rule);
++    }
++
+     public <T> T get(GameRule<T> gameRule) {
+         T value = this.rules.get(gameRule);
+         if (value == null) {
+@@ -138,7 +_,7 @@
+         } else {
+             this.rules.set(gameRule, value);
+             if (server != null) {
+-                server.onGameRuleChanged(gameRule, value);
++                server.onGameRuleChanged(server.overworld(), gameRule, value);
+             }
+         }
+     }
+@@ -146,6 +_,24 @@
+     public GameRules copy(FeatureFlagSet enabledFeatures) {
+         return new GameRules(enabledFeatures, GameRuleMap.copyOf(this.rules));
+     }
++
++    // Paper start - per-world game rules
++    public <T> void set(GameRule<T> gameRule, T value, @Nullable ServerLevel level) {
++        this.set(gameRule, value, level == null ? null : level.getServer());
++    }
++
++    public void setAll(GameRules other, @Nullable ServerLevel level) {
++        this.setAll(other.rules, level);
++    }
++
++    public void setAll(GameRuleMap gameRulesMap, @Nullable ServerLevel level) {
++        gameRulesMap.keySet().forEach(gameRule -> this.setFromOther(gameRulesMap, (GameRule<?>)gameRule, level));
++    }
++
++    private <T> void setFromOther(GameRuleMap gameRulesMap, GameRule<T> gameRule, @Nullable ServerLevel level) {
++        this.set(gameRule, Objects.requireNonNull(gameRulesMap.get(gameRule)), level);
++    }
++    // Paper end - per-world game rules
+ 
+     public void setAll(GameRules other, @Nullable MinecraftServer server) {
+         this.setAll(other.rules, server);

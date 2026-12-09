@@ -1,28 +1,10 @@
 --- a/net/minecraft/world/entity/projectile/FireworkRocketEntity.java
 +++ b/net/minecraft/world/entity/projectile/FireworkRocketEntity.java
-@@ -36,19 +_,19 @@
- import org.jspecify.annotations.Nullable;
- 
- public class FireworkRocketEntity extends Projectile implements ItemSupplier {
--    public static final EntityDataAccessor<ItemStack> DATA_ID_FIREWORKS_ITEM = SynchedEntityData.defineId(
-+    private static final EntityDataAccessor<ItemStack> DATA_ID_FIREWORKS_ITEM = SynchedEntityData.defineId(
-         FireworkRocketEntity.class, EntityDataSerializers.ITEM_STACK
-     );
--    public static final EntityDataAccessor<OptionalInt> DATA_ATTACHED_TO_TARGET = SynchedEntityData.defineId(
-+    private static final EntityDataAccessor<OptionalInt> DATA_ATTACHED_TO_TARGET = SynchedEntityData.defineId(
-         FireworkRocketEntity.class, EntityDataSerializers.OPTIONAL_UNSIGNED_INT
-     );
--    public static final EntityDataAccessor<Boolean> DATA_SHOT_AT_ANGLE = SynchedEntityData.defineId(FireworkRocketEntity.class, EntityDataSerializers.BOOLEAN);
-+    private static final EntityDataAccessor<Boolean> DATA_SHOT_AT_ANGLE = SynchedEntityData.defineId(FireworkRocketEntity.class, EntityDataSerializers.BOOLEAN);
-     private static final int DEFAULT_LIFE = 0;
-     private static final int DEFAULT_LIFE_TIME = 0;
-     private static final boolean DEFAULT_SHOT_AT_ANGLE = false;
--    public int life = 0;
--    public int lifetime = 0;
--    public @Nullable LivingEntity attachedToEntity;
-+    private int life = 0;
-+    private int lifetime = 0;
-+    private @Nullable LivingEntity attachedToEntity;
+@@ -49,6 +_,7 @@
+     public int life = 0;
+     public int lifetime = 0;
+     public @Nullable LivingEntity attachedToEntity;
++    public java.util.@Nullable UUID spawningEntity; // Paper
  
      public FireworkRocketEntity(EntityType<? extends FireworkRocketEntity> type, Level level) {
          super(type, level);
@@ -35,7 +17,7 @@
              this.needsSync = true;
          }
  
-@@ -181,10 +_,22 @@
+@@ -181,11 +_,22 @@
          }
  
          if (this.life > this.lifetime && this.level() instanceof ServerLevel level) {
@@ -43,6 +25,7 @@
 -        }
 -    }
 -
+-    private void explode(ServerLevel level) {
 +            // Paper start - Call FireworkExplodeEvent
 +            if (org.bukkit.craftbukkit.event.CraftEventFactory.callFireworkExplodeEvent(this)) {
 +                this.explode(level);
@@ -58,10 +41,10 @@
 +        }
 +    }
 +
-+    @Override
-     private void explode(ServerLevel level) {
++    public void explode(ServerLevel level) {
          level.broadcastEntityEvent(this, (byte)17);
          this.gameEvent(GameEvent.EXPLODE, this.getOwner());
+         this.dealExplosionDamage(level);
 @@ -196,7 +_,11 @@
      protected void onHitEntity(EntityHitResult hitResult) {
          super.onHitEntity(hitResult);
@@ -73,14 +56,5 @@
 +            }
 +            // Paper end - Call FireworkExplodeEvent
          }
-     }
- 
-@@ -304,7 +_,7 @@
-         return false;
-     }
- 
--    public static ItemStack getDefaultItem() {
-+    private static ItemStack getDefaultItem() {
-         return new ItemStack(Items.FIREWORK_ROCKET);
      }
  

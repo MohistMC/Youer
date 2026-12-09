@@ -31,7 +31,15 @@
      public final EnderDragonPart head;
      private final EnderDragonPart neck;
      private final EnderDragonPart body;
-@@ -87,6 +_,8 @@
+@@ -82,11 +_,16 @@
+     private @Nullable EnderDragonFight dragonFight;
+     private BlockPos fightOrigin = BlockPos.ZERO;
+     private final EnderDragonPhaseManager phaseManager;
++    private final net.minecraft.world.level.Explosion explosionSource; // Paper - reusable source for CraftTNTPrimed.getSource()
++    private @Nullable BlockPos podium; // Paper - Allow changing the EnderDragon podium
++    private boolean hadRider; // Purpur - Ridables
+     private int growlTime = 100;
+     private float sittingDamageReceived;
      private final Node[] nodes = new Node[24];
      private final int[] nodeAdjacency = new int[24];
      private final BinaryHeap openSet = new BinaryHeap();
@@ -89,7 +97,7 @@
          this.fightOrigin = fightOrigin;
      }
  
-@@ -116,10 +_,48 @@
+@@ -116,10 +_,47 @@
          return this.fightOrigin;
      }
  
@@ -105,7 +113,6 @@
 +    // Purpur end - Ridables
 +
 +    // Purpur start - Configurable entity base attributes
-+    @Override
 +    public void initAttributes() {
 +        this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(this.level().purpurConfig.enderDragonMaxHealth);
 +    }
@@ -138,12 +145,8 @@
      @Override
      public boolean isFlapping() {
          float flap = Mth.cos(this.flapTime * (float) (Math.PI * 2));
-@@ -150,8 +_,61 @@
-         entityData.define(DATA_PHASE, EnderDragonPhase.HOVERING.getId());
-     }
+@@ -152,6 +_,57 @@
  
-+    private net.minecraft.world.entity.@Nullable EntityReference<Player> unlimitedLastHurtByPlayer = null;
-+
      @Override
      public void aiStep() {
 +        // Purpur start - Ridables
@@ -352,7 +355,7 @@
 +                    state.getDrops(builder).forEach((item) -> {
 +                        net.minecraft.world.level.block.Block.popResource(this.level(), pos, item);
 +                    });
-+                    state.spawnAfterBreak((ServerLevel) this.level(), pos, net.minecraft.world.item.ItemStack.EMPTY, false);
++                    state.spawnAfterBreak((ServerLevel) this.level(), pos, net.minecraft.world.item.ItemStack.EMPTY, false, this);
 +                }
 +                // Paper start - TNTPrimeEvent
 +                org.bukkit.block.Block tntBlock = org.bukkit.craftbukkit.block.CraftBlock.at(this.level(), pos);
@@ -421,7 +424,7 @@
 +                    double deltaX = this.getX() - player.getX();
 +                    double deltaZ = this.getZ() - player.getZ();
 +                    double distanceSquared = Mth.square(deltaX) + Mth.square(deltaZ);
-+                    final double soundRadiusSquared = level.getGlobalSoundRangeSquared(config -> config.dragonDeathSoundRadius); // Paper - respect global sound events gamerule
++                    final double soundRadiusSquared = level.getGlobalSoundRangeSquared(config -> config.misc.soundRadius.dragonDeath); // Paper - respect global sound events gamerule
 +                    if (!level.getGameRules().get(GameRules.GLOBAL_SOUND_EVENTS) && distanceSquared > soundRadiusSquared) continue; // Paper - respect global sound events gamerule
 +                    if (distanceSquared > Mth.square(viewDistance)) {
 +                        double deltaLength = Math.sqrt(distanceSquared);
@@ -465,27 +468,6 @@
      }
  
      @Override
-@@ -780,17 +_,17 @@
-     }
- 
-     @Override
--    public SoundEvent getAmbientSound() {
-+    protected SoundEvent getAmbientSound() {
-         return SoundEvents.ENDER_DRAGON_AMBIENT;
-     }
- 
-     @Override
--    public SoundEvent getHurtSound(DamageSource source) {
-+    protected SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.ENDER_DRAGON_HURT;
-     }
- 
-     @Override
--    public float getSoundVolume() {
-+    protected float getSoundVolume() {
-         return 5.0F;
-     }
- 
 @@ -852,8 +_,13 @@
          return this.dragonFight;
      }

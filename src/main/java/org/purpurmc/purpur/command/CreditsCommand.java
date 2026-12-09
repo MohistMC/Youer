@@ -29,7 +29,7 @@ public class CreditsCommand {
             ClientboundGameEventPacket packet = new ClientboundGameEventPacket(ClientboundGameEventPacket.WIN_GAME, 1F);
             player.connection.send(packet);
             String output = String.format(PurpurConfig.creditsCommandOutput, player.getGameProfile().name());
-            sender.sendSuccess(output, false);
+            sender.sendSuccess(() -> net.minecraft.network.chat.Component.literal(output), false);
         }
         return targets.size();
     }

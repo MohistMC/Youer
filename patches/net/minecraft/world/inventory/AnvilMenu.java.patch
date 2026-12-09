@@ -17,17 +17,6 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
-@@ -28,8 +_,8 @@
-     private static final boolean DEBUG_COST = false;
-     public static final int MAX_NAME_LENGTH = 50;
-     public int repairItemCountCost;
--    public @Nullable String itemName;
--    public final DataSlot cost = DataSlot.standalone();
-+    private @Nullable String itemName;
-+    private final DataSlot cost = DataSlot.standalone();
-     private boolean onlyRenaming = false;
-     private static final int COST_FAIL = 0;
-     private static final int COST_BASE = 1;
 @@ -42,6 +_,16 @@
      private static final int ADDITIONAL_SLOT_X_PLACEMENT = 76;
      private static final int RESULT_SLOT_X_PLACEMENT = 134;
@@ -45,12 +34,16 @@
  
      public AnvilMenu(int containerId, Inventory inventory) {
          this(containerId, inventory, ContainerLevelAccess.NULL);
-@@ -67,11 +_,35 @@
+@@ -67,12 +_,27 @@
  
      @Override
      protected boolean mayPickup(Player player, boolean hasItem) {
 -        return (player.hasInfiniteMaterials() || player.experienceLevel >= this.cost.get()) && this.cost.get() > 0;
 +        return (player.hasInfiniteMaterials() || player.experienceLevel >= this.cost.get()) && (this.bypassCost || this.cost.get() > AnvilMenu.DEFAULT_DENIED_COST) && hasItem; // CraftBukkit - allow cost 0 like a free item // Purpur - Anvil API
+     }
+ 
+     @Override
+     protected void onTake(Player player, ItemStack carried) {
 +        // Purpur start - Anvil API
 +        ItemStack itemstack = this.activeQuickItem != null ? this.activeQuickItem : carried;
 +        if (org.purpurmc.purpur.event.inventory.AnvilTakeResultEvent.getHandlerList().getRegisteredListeners().length > 0) new org.purpurmc.purpur.event.inventory.AnvilTakeResultEvent(player.getBukkitEntity(), getBukkitView(), org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(itemstack)).callEvent();
@@ -65,23 +58,11 @@
 +        ItemStack leftInputSnapshot = this.inputSlots.getItem(0).copy();
 +        ItemStack rightInputSnapshot = this.inputSlots.getItem(1).copy();
 +
-     }
- 
-     @Override
-     protected void onTake(Player player, ItemStack carried) {
-+        // Neo: Fire the AnvilCraftEvent.Pre here, before any changes are made to the anvil or the contained items.
-+        // If a user cancels the event, we presume they are handling any of the below logic themselves.
-+        var event = net.neoforged.neoforge.common.CommonHooks.fireAnvilCraftPre(this, player, carried, this.inputSlots.getItem(0), this.inputSlots.getItem(1));
-+        if (event.isCanceled()) {
-+            return;
-+        }
-+
-+        ItemStack leftInputSnapshot = this.inputSlots.getItem(0).copy();
-+        ItemStack rightInputSnapshot = this.inputSlots.getItem(1).copy();
-+
          if (!player.hasInfiniteMaterials()) {
++            if (this.bypassCost) ((ServerPlayer) player).lastSentExp = -1; else // Purpur - Anvil API
              player.giveExperienceLevels(-this.cost.get());
          }
+ 
 @@ -88,7 +_,7 @@
              this.inputSlots.setItem(1, ItemStack.EMPTY);
          }
@@ -300,7 +281,7 @@
              return true;
          } else {
              return false;
-@@ -303,5 +_,10 @@
+@@ -303,5 +_,23 @@
  
      public int getCost() {
          return this.cost.get();
@@ -309,5 +290,18 @@
 +    /// Neo: Sets the cost. Negative values are clamped to zero.
 +    public void setCost(int value) {
 +        this.cost.set(Math.max(0, value));
++    }
++
++    @Override
++    public org.bukkit.craftbukkit.inventory.view.CraftAnvilView getBukkitView() {
++        if (this.bukkitEntity != null) {
++            return this.bukkitEntity;
++        }
++
++        org.bukkit.craftbukkit.inventory.CraftInventoryAnvil inventory = new org.bukkit.craftbukkit.inventory.CraftInventoryAnvil(
++                this.access.getLocation(), this.inputSlots, this.resultSlots);
++        this.bukkitEntity = new org.bukkit.craftbukkit.inventory.view.CraftAnvilView(this.player.getBukkitEntity(), inventory, this);
++        this.bukkitEntity.updateFromLegacy(inventory);
++        return this.bukkitEntity;
      }
  }

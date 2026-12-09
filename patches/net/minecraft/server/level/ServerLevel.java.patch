@@ -28,7 +28,7 @@
  import net.minecraft.world.phys.AABB;
  import net.minecraft.world.phys.Vec3;
  import net.minecraft.world.phys.shapes.BooleanOp;
-@@ -183,7 +_,10 @@
+@@ -183,7 +_,12 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
@@ -36,27 +36,27 @@
 +import org.bukkit.craftbukkit.event.CraftEventFactory;
 +import org.bukkit.event.entity.CreatureSpawnEvent;
 +import org.bukkit.event.weather.LightningStrikeEvent;
++import net.minecraft.world.level.storage.ServerLevelData;
 +public class ServerLevel extends Level implements WorldGenLevel, ServerEntityGetter, ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel, ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevelReader, ca.spottedleaf.moonrise.patches.chunk_tick_iteration.ChunkTickServerLevel { // Paper - rewrite chunk system // Paper - chunk tick iteration
++    public final com.mohistmc.youer.util.tps.TPSCalculator tpsCalculator = new com.mohistmc.youer.util.tps.TPSCalculator();
      public static final BlockPos END_SPAWN_POINT = new BlockPos(100, 50, 0);
      public static final IntProvider RAIN_DELAY = UniformInt.of(12000, 180000);
      public static final IntProvider RAIN_DURATION = UniformInt.of(12000, 24000);
-@@ -196,11 +_,11 @@
-     private final List<ServerPlayer> players = new ArrayList<>();
+@@ -197,6 +_,9 @@
      private final ServerChunkCache chunkSource;
      private final MinecraftServer server;
--    public final ServerLevelData serverLevelData;
-+    private final ServerLevelData serverLevelData;
+     public final ServerLevelData serverLevelData;
++    public final net.minecraft.world.level.timers.TimerQueue<net.minecraft.server.MinecraftServer> scheduledEvents; // Paper - per-level scheduledEvents
++    private final ServerClockManager clockManager; // Paper - per-world time
++    private final alternate.current.wire.WireHandler wireHandler = new alternate.current.wire.WireHandler((ServerLevel)(Object)this); // Paper - optimize redstone (Alternate Current)
      private final EntityTickList entityTickList = new EntityTickList();
      private final ServerWaypointManager waypointManager;
      private EnvironmentAttributeSystem environmentAttributes;
--    public final PersistentEntitySectionManager<Entity> entityManager;
-+    private final PersistentEntitySectionManager<Entity> entityManager;
-     private final GameEventDispatcher gameEventDispatcher;
-     public boolean noSave;
-     private final SleepStatus sleepStatus;
-@@ -217,12 +_,16 @@
+@@ -216,13 +_,364 @@
+     private final List<BlockEventData> blockEventsToReschedule = new ArrayList<>(64);
      private boolean handlingTick;
      private final List<CustomSpawner> customSpawners;
++    private net.minecraft.resources.ResourceKey<LevelStem> typeKey; // Paper - level stem
      private @Nullable EnderDragonFight dragonFight;
 -    private final Int2ObjectMap<EnderDragonPart> dragonParts = new Int2ObjectOpenHashMap<>();
 +    // Neo: widen generic to support non-dragon part entities
@@ -69,10 +69,356 @@
 +    /// Neo: If present, this level uses its own seed instead of the server's global seed
 +    private final java.util.OptionalLong seedOverride;
 +    private final net.neoforged.neoforge.capabilities.CapabilityListenerHolder capListenerHolder = new net.neoforged.neoforge.capabilities.CapabilityListenerHolder();
++    private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
++    public final org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(DATA_TYPE_REGISTRY); // Paper
++    public boolean hasPhysicsEvent = true; // Paper - BlockPhysicsEvent
++    public String bukkitName; // Paper - CraftBukkit world name
++    public java.util.UUID uuid; // Paper - CraftBukkit world uuid
++    // Paper start - rewrite chunk system
++    private ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$entityLookup;
++    private final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData> moonrise$chunkData = ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.createWithCapacity(ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.defaultCapacity(), 0.25f);
++    private final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder viewDistanceHolder = new ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder();
++    private final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader chunkLoader = new ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader((ServerLevel)(Object)this);
++    private final ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.EntityDataController entityDataController;
++    private final ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.PoiDataController poiDataController;
++    private final ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.ChunkDataController chunkDataController;
++    private final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler chunkTaskScheduler;
++    private long lastMidTickFailure;
++    private long tickedBlocksOrFluids;
++    private final ca.spottedleaf.moonrise.common.misc.NearbyPlayers nearbyPlayers = new ca.spottedleaf.moonrise.common.misc.NearbyPlayers((ServerLevel)(Object)this);
++    private static final LevelChunk[] EMPTY_LEVEL_CHUNKS = new LevelChunk[0];
++    private final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> loadedChunks = new ca.spottedleaf.moonrise.common.list.ReferenceList<>(EMPTY_LEVEL_CHUNKS);
++    private final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> tickingChunks = new ca.spottedleaf.moonrise.common.list.ReferenceList<>(EMPTY_LEVEL_CHUNKS);
++    private final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> entityTickingChunks = new ca.spottedleaf.moonrise.common.list.ReferenceList<>(EMPTY_LEVEL_CHUNKS);
++    private final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> playerTickingChunks = new ca.spottedleaf.moonrise.common.list.ReferenceList<>(EMPTY_LEVEL_CHUNKS);
++    private final it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap playerTickingRequests = new it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap();
++    private final ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom simpleRandom = new ca.spottedleaf.moonrise.common.util.SimpleThreadUnsafeRandom(net.minecraft.world.level.levelgen.RandomSupport.generateUniqueSeed());
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$getEntityLookup() {
++        return this.moonrise$entityLookup;
++    }
++
++    @Override
++    public final void moonrise$setEntityLookup(final ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup entityLookup) {
++        if (this.moonrise$entityLookup != null && !(this.moonrise$entityLookup instanceof ca.spottedleaf.moonrise.patches.chunk_system.level.entity.dfl.DefaultEntityLookup)) {
++            throw new IllegalStateException("Entity lookup already initialised");
++        }
++        this.moonrise$entityLookup = entityLookup;
++    }
++
++    @Override
++    public final LevelChunk moonrise$getFullChunkIfLoaded(final int chunkX, final int chunkZ) {
++        return this.chunkSource.getChunkNow(chunkX, chunkZ);
++    }
++
++    @Override
++    public final ChunkAccess moonrise$getAnyChunkIfLoaded(final int chunkX, final int chunkZ) {
++        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder newChunkHolder = this.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ));
++        if (newChunkHolder == null) {
++            return null;
++        }
++        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder.ChunkCompletion lastCompletion = newChunkHolder.getLastChunkCompletion();
++        return lastCompletion == null ? null : lastCompletion.chunk();
++    }
++
++    @Override
++    public final ChunkAccess moonrise$getSpecificChunkIfLoaded(final int chunkX, final int chunkZ, final net.minecraft.world.level.chunk.status.ChunkStatus leastStatus) {
++        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder newChunkHolder = this.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(chunkX, chunkZ);
++        if (newChunkHolder == null) {
++            return null;
++        }
++        return newChunkHolder.getChunkIfPresentUnchecked(leastStatus);
++    }
++
++    @Override
++    public final void moonrise$midTickTasks() {
++        ((ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer)this.server).moonrise$executeMidTickTasks();
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData moonrise$getChunkData(final long chunkKey) {
++        return this.moonrise$chunkData.get(chunkKey);
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData moonrise$getChunkData(final int chunkX, final int chunkZ) {
++        return this.moonrise$getChunkData(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ));
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData moonrise$requestChunkData(final long chunkKey) {
++        return this.moonrise$chunkData.compute(chunkKey, (final long keyInMap, final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData valueInMap) -> {
++            if (valueInMap == null) {
++                final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData ret = new ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData();
++                ret.increaseRef();
++                return ret;
++            }
++            valueInMap.increaseRef();
++            return valueInMap;
++        });
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData moonrise$releaseChunkData(final long chunkKey) {
++        return this.moonrise$chunkData.compute(chunkKey, (final long keyInMap, final ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData valueInMap) -> valueInMap == null ? null : (valueInMap.decreaseRef() == 0 ? null : valueInMap));
++    }
++
++    @Override
++    public final ChunkAccess moonrise$syncLoadNonFull(final int chunkX, final int chunkZ, final net.minecraft.world.level.chunk.status.ChunkStatus status) {
++        return this.moonrise$getChunkTaskScheduler().syncLoadNonFull(chunkX, chunkZ, status);
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler moonrise$getChunkTaskScheduler() {
++        return this.chunkTaskScheduler;
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController moonrise$getChunkDataController() {
++        return this.chunkDataController;
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController moonrise$getPoiChunkDataController() {
++        return this.poiDataController;
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController moonrise$getEntityChunkDataController() {
++        return this.entityDataController;
++    }
++
++    @Override
++    public final int moonrise$getRegionChunkShift() {
++        return io.papermc.paper.threadedregions.TickRegions.getRegionChunkShift();
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader moonrise$getPlayerChunkLoader() {
++        return this.chunkLoader;
++    }
++
++    public final void loadChunksForMoveAsync(net.minecraft.world.phys.AABB box, ca.spottedleaf.concurrentutil.util.Priority priority, java.util.function.Consumer<java.util.List<net.minecraft.world.level.chunk.ChunkAccess>> onLoad) { // Paper
++        int minBlockX = Mth.floor(box.minX - 1.0E-7) - 3;
++        int minBlockZ = Mth.floor(box.minZ - 1.0E-7) - 3;
++        int maxBlockX = Mth.floor(box.maxX + 1.0E-7) + 3;
++        int maxBlockZ = Mth.floor(box.maxZ + 1.0E-7) + 3;
++        this.moonrise$loadChunksAsync(minBlockX >> 4, maxBlockX >> 4, minBlockZ >> 4, maxBlockZ >> 4, priority, onLoad);
++    }
++
++    public final void moonrise$loadChunksAsync(final BlockPos pos, final int radiusBlocks, final ca.spottedleaf.concurrentutil.util.Priority priority, final java.util.function.Consumer<java.util.List<net.minecraft.world.level.chunk.ChunkAccess>> onLoad) {
++        this.moonrise$loadChunksAsync((pos.getX() - radiusBlocks) >> 4, (pos.getX() + radiusBlocks) >> 4, (pos.getZ() - radiusBlocks) >> 4, (pos.getZ() + radiusBlocks) >> 4, priority, onLoad);
++    }
++
++    @Override
++    public final void moonrise$loadChunksAsync(final BlockPos pos, final int radiusBlocks, final net.minecraft.world.level.chunk.status.ChunkStatus chunkStatus, final ca.spottedleaf.concurrentutil.util.Priority priority, final java.util.function.Consumer<java.util.List<net.minecraft.world.level.chunk.ChunkAccess>> onLoad) {
++        this.moonrise$loadChunksAsync((pos.getX() - radiusBlocks) >> 4, (pos.getX() + radiusBlocks) >> 4, (pos.getZ() - radiusBlocks) >> 4, (pos.getZ() + radiusBlocks) >> 4, chunkStatus, priority, onLoad);
++    }
++
++    @Override
++    public final void moonrise$loadChunksAsync(final int minChunkX, final int maxChunkX, final int minChunkZ, final int maxChunkZ, final ca.spottedleaf.concurrentutil.util.Priority priority, final java.util.function.Consumer<java.util.List<net.minecraft.world.level.chunk.ChunkAccess>> onLoad) {
++        this.moonrise$loadChunksAsync(minChunkX, maxChunkX, minChunkZ, maxChunkZ, net.minecraft.world.level.chunk.status.ChunkStatus.FULL, priority, onLoad);
++    }
++
++    @Override
++    public final void moonrise$loadChunksAsync(final int minChunkX, final int maxChunkX, final int minChunkZ, final int maxChunkZ, final net.minecraft.world.level.chunk.status.ChunkStatus chunkStatus, final ca.spottedleaf.concurrentutil.util.Priority priority, final java.util.function.Consumer<java.util.List<net.minecraft.world.level.chunk.ChunkAccess>> onLoad) {
++        this.moonrise$loadChunksAsync(minChunkX, maxChunkX, minChunkZ, maxChunkZ, chunkStatus, priority, onLoad, null);
++    }
++
++    @Override
++    public final void moonrise$loadChunksAsync(final int minChunkX, final int maxChunkX, final int minChunkZ, final int maxChunkZ, final net.minecraft.world.level.chunk.status.ChunkStatus chunkStatus, final ca.spottedleaf.concurrentutil.util.Priority priority, final java.util.function.Consumer<java.util.List<net.minecraft.world.level.chunk.ChunkAccess>> onLoad, final java.util.function.Consumer<net.minecraft.world.level.chunk.ChunkAccess> onEachLoad) {
++        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler chunkTaskScheduler = this.moonrise$getChunkTaskScheduler();
++        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkHolderManager chunkHolderManager = chunkTaskScheduler.chunkHolderManager;
++        final int requiredChunks = (maxChunkX - minChunkX + 1) * (maxChunkZ - minChunkZ + 1);
++        final java.util.concurrent.atomic.AtomicInteger loadedChunks = new java.util.concurrent.atomic.AtomicInteger();
++        final Long holderIdentifier = ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler.getNextChunkLoadId();
++        final int ticketLevel = ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler.getTicketLevel(chunkStatus);
++        final List<ChunkAccess> ret = new ArrayList<>(requiredChunks);
++
++        final java.util.function.Consumer<net.minecraft.world.level.chunk.ChunkAccess> consumer = (final ChunkAccess chunk) -> {
++            if (chunk != null) {
++                synchronized (ret) {
++                    ret.add(chunk);
++                }
++                chunkHolderManager.addTicketAtLevel(ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler.CHUNK_LOAD, chunk.getPos(), ticketLevel, holderIdentifier);
++            }
++            if (onEachLoad != null) {
++                onEachLoad.accept(chunk);
++            }
++            if (loadedChunks.incrementAndGet() == requiredChunks) {
++                try {
++                    if (onLoad != null) {
++                        onLoad.accept(java.util.Collections.unmodifiableList(ret));
++                    }
++                } finally {
++                    for (int i = 0, len = ret.size(); i < len; ++i) {
++                        final ChunkPos chunkPos = ret.get(i).getPos();
++                        chunkHolderManager.removeTicketAtLevel(ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler.CHUNK_LOAD, chunkPos, ticketLevel, holderIdentifier);
++                    }
++                }
++            }
++        };
++
++        for (int cx = minChunkX; cx <= maxChunkX; ++cx) {
++            for (int cz = minChunkZ; cz <= maxChunkZ; ++cz) {
++                ca.spottedleaf.moonrise.common.PlatformHooks.get().scheduleChunkLoad(this, cx, cz, chunkStatus, true, priority, consumer);
++            }
++        }
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder moonrise$getViewDistanceHolder() {
++        return this.viewDistanceHolder;
++    }
++
++    @Override
++    public final long moonrise$getLastMidTickFailure() {
++        return this.lastMidTickFailure;
++    }
++
++    @Override
++    public final void moonrise$setLastMidTickFailure(final long time) {
++        this.lastMidTickFailure = time;
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.common.misc.NearbyPlayers moonrise$getNearbyPlayers() {
++        return this.nearbyPlayers;
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> moonrise$getLoadedChunks() {
++        return this.loadedChunks;
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> moonrise$getTickingChunks() {
++        return this.tickingChunks;
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> moonrise$getEntityTickingChunks() {
++        return this.entityTickingChunks;
++    }
++
++    @Override
++    public final boolean moonrise$areChunksLoaded(final int fromX, final int fromZ, final int toX, final int toZ) {
++        final ServerChunkCache chunkSource = this.chunkSource;
++        for (int currZ = fromZ; currZ <= toZ; ++currZ) {
++            for (int currX = fromX; currX <= toX; ++currX) {
++                if (!chunkSource.hasChunk(currX, currZ)) {
++                    return false;
++                }
++            }
++        }
++        return true;
++    }
++
++    @Override
++    public final void moonrise$issueEmergencySave() {
++        this.moonrise$getChunkTaskScheduler().chunkHolderManager.saveAllChunks(true, true, true, true);
++    }
++
++    @Override
++    public final ca.spottedleaf.moonrise.common.list.ReferenceList<LevelChunk> moonrise$getPlayerTickingChunks() {
++        return this.playerTickingChunks;
++    }
++
++    @Override
++    public final void moonrise$markChunkForPlayerTicking(final LevelChunk chunk) {
++        final ChunkPos pos = chunk.getPos();
++        if (!this.playerTickingRequests.containsKey(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(pos))) {
++            return;
++        }
++        this.playerTickingChunks.add(chunk);
++    }
++
++    @Override
++    public final void moonrise$removeChunkForPlayerTicking(final LevelChunk chunk) {
++        this.playerTickingChunks.remove(chunk);
++    }
++
++    @Override
++    public final void moonrise$addPlayerTickingRequest(final int chunkX, final int chunkZ) {
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel)(Object)this, chunkX, chunkZ, "Cannot add ticking request async");
++        final long chunkKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ);
++        if (this.playerTickingRequests.addTo(chunkKey, 1) != 0) {
++            return;
++        }
++        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder chunkHolder = this.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(chunkKey);
++        if (chunkHolder == null || !chunkHolder.isEntityTickingReady()) {
++            return;
++        }
++        this.playerTickingChunks.add((LevelChunk)chunkHolder.getCurrentChunk());
++    }
++
++    @Override
++    public final void moonrise$removePlayerTickingRequest(final int chunkX, final int chunkZ) {
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread((ServerLevel)(Object)this, chunkX, chunkZ, "Cannot remove ticking request async");
++        final long chunkKey = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ);
++        final int val = this.playerTickingRequests.addTo(chunkKey, -1);
++        if (val <= 0) {
++            throw new IllegalStateException("Negative counter");
++        }
++        if (val != 1) {
++            return;
++        }
++        this.playerTickingRequests.remove(chunkKey);
++        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder chunkHolder = this.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(chunkKey);
++        if (chunkHolder == null || !chunkHolder.isEntityTickingReady()) {
++            return;
++        }
++        this.playerTickingChunks.remove((LevelChunk)chunkHolder.getCurrentChunk());
++    }
++    // Paper end - rewrite chunk system
++
++
++    public final boolean areChunksLoadedForMove(AABB box) {
++        int minBlockX = Mth.floor(box.minX - 1.0E-7) - 3;
++        int maxBlockX = Mth.floor(box.maxX + 1.0E-7) + 3;
++        int minBlockZ = Mth.floor(box.minZ - 1.0E-7) - 3;
++        int maxBlockZ = Mth.floor(box.maxZ + 1.0E-7) + 3;
++        int minChunkX = minBlockX >> 4;
++        int maxChunkX = maxBlockX >> 4;
++        int minChunkZ = minBlockZ >> 4;
++        int maxChunkZ = maxBlockZ >> 4;
++        ServerChunkCache chunkProvider = this.getChunkSource();
++        for (int cx = minChunkX; cx <= maxChunkX; ++cx) {
++            for (int cz = minChunkZ; cz <= maxChunkZ; ++cz) {
++                if (chunkProvider.getChunkAtIfLoadedImmediately(cx, cz) == null) {
++                    return false;
++                }
++            }
++        }
++        return true;
++    }
++
++    public ServerLevel(
++        MinecraftServer server,
++        Executor executor,
++        LevelStorageSource.LevelStorageAccess levelStorage,
++        WorldGenSettings worldGenSettings,
++        ResourceKey<Level> dimension,
++        LevelStem levelStem,
++        List<CustomSpawner> customSpawners,
++        boolean tickTime,
++        net.minecraft.resources.ResourceKey<LevelStem> typeKey,
++        org.bukkit.World.Environment env,
++        org.bukkit.generator.ChunkGenerator gen,
++        org.bukkit.generator.BiomeProvider biomeProvider,
++        net.minecraft.world.level.storage.SavedDataStorage savedDataStorage,
++        io.papermc.paper.world.PaperWorldLoader.LoadedWorldData loadedWorldData
++    ) {
++        this(server, executor, levelStorage, loadedWorldData.levelOverrides(), dimension, levelStem, customSpawners, tickTime);
++        this.bukkitName = loadedWorldData.bukkitName();
++        this.uuid = loadedWorldData.uuid();
++        this.typeKey = typeKey;
++    }
  
      public ServerLevel(
          MinecraftServer server,
-@@ -234,10 +_,11 @@
+@@ -234,11 +_,14 @@
          List<CustomSpawner> customSpawners,
          boolean tickTime
      ) {
@@ -83,9 +429,23 @@
          this.server = server;
 -        this.customSpawners = customSpawners;
          this.serverLevelData = levelData;
++        this.scheduledEvents = server.getDataStorage().computeIfAbsent(net.minecraft.world.level.timers.TimerQueue.TYPE); // Paper - per-level scheduledEvents
++        this.clockManager = server.getDataStorage().computeIfAbsent(ServerClockManager.TYPE); // Paper - per-world time
          ChunkGenerator generator = levelStem.generator();
          boolean syncWrites = server.forceSynchronousWrites();
-@@ -279,7 +_,8 @@
+         DataFixer fixerUpper = server.getFixerUpper();
+@@ -264,7 +_,9 @@
+             server.getPlayerList().getViewDistance(),
+             server.getPlayerList().getSimulationDistance(),
+             syncWrites,
+-            this.entityManager::updateChunkStatus
++            null, // Paper - rewrite chunk system
++            null, // Paper - initialize SavedDataStorage earlier
++            null // Paper - initialize SavedDataStorage earlier
+         );
+         this.chunkSource.getGeneratorState().ensureStructuresGenerated();
+         this.portalForcer = new PortalForcer(this);
+@@ -279,8 +_,10 @@
  
          WorldGenSettings worldGenSettings = server.getWorldGenSettings();
          WorldOptions options = worldGenSettings.options();
@@ -93,12 +453,35 @@
 +        // Neo: use the seed override here too
 +        long seed = this.seedOverride.orElse(options.seed());
          this.structureCheck = new StructureCheck(
++            net.minecraft.core.registries.Registries.levelToLevelStem(dimension), // Paper - pass level stem
              this.chunkSource.chunkScanner(),
              this.registryAccess(),
-@@ -306,6 +_,11 @@
+             server.getStructureTemplateManager(),
+@@ -300,12 +_,31 @@
+ 
+         this.sleepStatus = new SleepStatus();
+         this.gameEventDispatcher = new GameEventDispatcher(this);
+-        this.waypointManager = new ServerWaypointManager();
++        this.waypointManager = new ServerWaypointManager(this);
+         this.environmentAttributes = EnvironmentAttributeSystem.builder().addDefaultLayers(this).build();
+         this.uncachedBiomeResolver = new BiomeManager(
              this.getChunkSource().getGenerator().getBiomeSource().createUncachedResolver(this.getChunkSource().randomState()), BiomeManager.obfuscateSeed(seed)
          );
          this.updateSkyBrightness();
++        // Paper start - rewrite chunk system
++        this.moonrise$setEntityLookup(new ca.spottedleaf.moonrise.patches.chunk_system.level.entity.server.ServerEntityLookup((ServerLevel)(Object)this, ((ServerLevel)(Object)this).new EntityCallbacks()));
++        this.chunkTaskScheduler = new ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkTaskScheduler((ServerLevel)(Object)this);
++        this.entityDataController = new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.EntityDataController(
++            new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.EntityDataController.EntityRegionFileStorage(
++                new RegionStorageInfo(levelStorage.getLevelId(), dimension, "entities"),
++                levelStorage.getDimensionPath(dimension).resolve("entities"),
++                server.forceSynchronousWrites()
++            ),
++            this.chunkTaskScheduler
++        );
++        this.poiDataController = new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.PoiDataController((ServerLevel)(Object)this, this.chunkTaskScheduler);
++        this.chunkDataController = new ca.spottedleaf.moonrise.patches.chunk_system.io.datacontroller.ChunkDataController((ServerLevel)(Object)this, this.chunkTaskScheduler);
++        // Paper end - rewrite chunk system
 +
 +        net.neoforged.neoforge.attachment.LevelAttachmentsSavedData.init(this);
 +        // Neo: Move the initialization of customSpawners to the end of costructor
@@ -199,7 +582,7 @@
          if (biome.shouldFreeze(this, belowPos)) {
              this.setBlockAndUpdate(belowPos, Blocks.ICE.defaultBlockState());
          }
-@@ -597,9 +_,37 @@
+@@ -597,9 +_,35 @@
                  if (state.is(Blocks.SNOW)) {
                      int currentLayers = state.getValue(SnowLayerBlock.LAYERS);
                      if (currentLayers < Math.min(maxHeight, 8)) {
@@ -235,20 +618,20 @@
 +                            Block.pushEntitiesUp(state, newState, this, topPos);
 +                            org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockFormEvent(this, topPos, newState, Block.UPDATE_ALL, null); // CraftBukkit
 +                        } // Purpur - Smooth snow accumulation
-+                    this.callEvent(true);
-+                    CraftEventFactory.handleBlockFormEvent(this, topPos, this.youer$defaultBlockState,  Block.UPDATE_ALL, null); // CraftBukkit
                      }
                  } else {
                      this.setBlockAndUpdate(topPos, Blocks.SNOW.defaultBlockState());
-@@ -614,7 +_,7 @@
-         }
+@@ -627,6 +_,10 @@
      }
  
--    public Optional<BlockPos> findLightningRod(BlockPos center) {
-+    private Optional<BlockPos> findLightningRod(BlockPos center) {
-         Optional<BlockPos> nearbyLightningRod = this.getPoiManager()
-             .findClosest(
-                 p -> p.is(PoiTypeIds.LIGHTNING_ROD),
+     protected BlockPos findLightningTargetAround(BlockPos pos) {
++        return this.findLightningTargetAround(pos, false);
++    }
++
++    public @org.jspecify.annotations.Nullable BlockPos findLightningTargetAround(BlockPos pos, boolean returnNullWhenNoTarget) { // Paper - Add methods to find targets for lightning strikes
+         BlockPos center = this.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, pos);
+         Optional<BlockPos> lightningRodTarget = this.findLightningRod(center);
+         if (lightningRodTarget.isPresent()) {
 @@ -634,7 +_,8 @@
          }
  
@@ -358,6 +741,18 @@
          }
      }
  
+@@ -967,6 +_,11 @@
+         return this.addEntity(entity);
+     }
+ 
++    public boolean addWithUUID(Entity entity, org.bukkit.event.entity.CreatureSpawnEvent.@Nullable SpawnReason reason) { // CraftBukkit
++        if (entity.spawnReason == null) entity.spawnReason = reason; // Paper - Entity#getEntitySpawnReason
++        return this.addEntity(entity);
++    }
++
+     public void addDuringTeleport(Entity entity) {
+         if (entity instanceof ServerPlayer player) {
+             this.addPlayer(player);
 @@ -984,6 +_,9 @@
      }
  
@@ -378,7 +773,7 @@
      }
  
      private boolean addEntity(Entity entity) {
-@@ -999,7 +_,12 @@
+@@ -999,16 +_,27 @@
              LOGGER.warn("Tried to add entity {} but it was marked as removed already", entity.typeHolder().getRegisteredName());
              return false;
          } else {
@@ -392,6 +787,43 @@
          }
      }
  
+     public boolean tryAddFreshEntityWithPassengers(Entity entity) {
++        // CraftBukkit start
++        return this.tryAddFreshEntityWithPassengers(entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT);
++    }
++
++    public boolean tryAddFreshEntityWithPassengers(Entity entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason) {
++        // CraftBukkit end
+         if (entity.getSelfAndPassengers().map(Entity::getUUID).anyMatch(this.entityManager::isLoaded)) {
+             return false;
+         }
+ 
+-        this.addFreshEntityWithPassengers(entity);
++        this.addFreshEntityWithPassengers(entity, reason); // CraftBukkit
+         return true;
+     }
+ 
+@@ -1018,6 +_,20 @@
+         this.debugSynchronizers.dropChunk(levelChunk.getPos());
+     }
+ 
++    // CraftBukkit start
++    public boolean strikeLightning(Entity entitylightning) {
++        return this.strikeLightning(entitylightning, org.bukkit.event.weather.LightningStrikeEvent.Cause.UNKNOWN);
++    }
++
++    public boolean strikeLightning(Entity entitylightning, org.bukkit.event.weather.LightningStrikeEvent.Cause cause) {
++        org.bukkit.event.weather.LightningStrikeEvent lightning = org.bukkit.craftbukkit.event.CraftEventFactory.callLightningStrikeEvent((org.bukkit.entity.LightningStrike) entitylightning.getBukkitEntity(), cause);
++        if (lightning.isCancelled()) {
++            return false;
++        }
++        return this.addFreshEntity(entitylightning);
++    }
++    // CraftBukkit end
++
+     public void removePlayerImmediately(ServerPlayer player, Entity.RemovalReason reason) {
+         player.remove(reason);
+     }
 @@ -1040,6 +_,14 @@
      public void playSeededSound(
          @Nullable Entity except, double x, double y, double z, Holder<SoundEvent> sound, SoundSource source, float volume, float pitch, long seed
@@ -479,7 +911,62 @@
          this.getChunkSource().sendToTrackingPlayersAndSelf(entity, new ClientboundEntityEventPacket(entity, event));
      }
  
-@@ -1209,7 +_,7 @@
+@@ -1190,7 +_,53 @@
+         return this.chunkSource;
+     }
+ 
+-    @Override
++    // Paper start - expand explosion API
++    public ServerExplosion explode0(
++        @Nullable Entity source,
++        @Nullable DamageSource damageSource,
++        @Nullable ExplosionDamageCalculator damageCalculator,
++        double x, double y, double z, float r, boolean fire, Level.ExplosionInteraction interactionType,
++        @Nullable ParticleOptions smallExplosionParticles, @Nullable ParticleOptions largeExplosionParticles,
++        WeightedList<ExplosionParticleInfo> blockParticles, @Nullable Holder<SoundEvent> explosionSound
++    ) {
++        return this.explode0(source, damageSource, damageCalculator, x, y, z, r, fire, interactionType,
++            smallExplosionParticles, largeExplosionParticles, blockParticles, explosionSound, null);
++    }
++
++    public ServerExplosion explode0(
++        @Nullable Entity source,
++        @Nullable DamageSource damageSource,
++        @Nullable ExplosionDamageCalculator damageCalculator,
++        double x, double y, double z, float r, boolean fire, Level.ExplosionInteraction interactionType,
++        @Nullable ParticleOptions smallExplosionParticles, @Nullable ParticleOptions largeExplosionParticles,
++        WeightedList<ExplosionParticleInfo> blockParticles, @Nullable Holder<SoundEvent> explosionSound,
++        java.util.function.@Nullable Consumer<ServerExplosion> configurator
++    ) {
++        Explosion.BlockInteraction blockInteraction = switch (interactionType) {
++            case NONE -> Explosion.BlockInteraction.KEEP;
++            case BLOCK -> this.getDestroyType(GameRules.BLOCK_EXPLOSION_DROP_DECAY);
++            case MOB -> net.neoforged.neoforge.event.EventHooks.canEntityGrief(this, source)
++                ? this.getDestroyType(GameRules.MOB_EXPLOSION_DROP_DECAY) : Explosion.BlockInteraction.KEEP;
++            case TNT -> this.getDestroyType(GameRules.TNT_EXPLOSION_DROP_DECAY);
++            case TRIGGER -> Explosion.BlockInteraction.TRIGGER_BLOCK;
++            case STANDARD -> Explosion.BlockInteraction.DESTROY;
++        };
++        Vec3 center = new Vec3(x, y, z);
++        ServerExplosion explosion = new ServerExplosion(this, source, damageSource, damageCalculator, center, r, fire, blockInteraction);
++        if (configurator != null) configurator.accept(explosion);
++        int blockCount = explosion.explode();
++        if (explosion.wasCanceled) return explosion;
++        Optional<ParticleOptions> explosionParticle = Optional.ofNullable(explosion.isSmall() ? smallExplosionParticles : largeExplosionParticles);
++        Optional<Holder<SoundEvent>> effectiveExplosionSound = source != null && source.isSilent() ? Optional.empty() : Optional.ofNullable(explosionSound);
++        for (ServerPlayer player : this.players) {
++            if (player.distanceToSqr(center) < 4096.0) {
++                player.connection.send(new ClientboundExplodePacket(center, r, blockCount, explosionParticle, effectiveExplosionSound, blockParticles));
++            }
++        }
++        return explosion;
++    }
++    // Paper end - expand explosion API
++
+     public void explode(
+         @Nullable Entity source,
+         @Nullable DamageSource damageSource,
+@@ -1209,14 +_,18 @@
          Explosion.BlockInteraction blockInteraction = switch (interactionType) {
              case NONE -> Explosion.BlockInteraction.KEEP;
              case BLOCK -> this.getDestroyType(GameRules.BLOCK_EXPLOSION_DROP_DECAY);
@@ -488,7 +975,8 @@
                  ? this.getDestroyType(GameRules.MOB_EXPLOSION_DROP_DECAY)
                  : Explosion.BlockInteraction.KEEP;
              case TNT -> this.getDestroyType(GameRules.TNT_EXPLOSION_DROP_DECAY);
-@@ -1217,6 +_,9 @@
+             case TRIGGER -> Explosion.BlockInteraction.TRIGGER_BLOCK;
++            case STANDARD -> Explosion.BlockInteraction.DESTROY;
          };
          Vec3 center = new Vec3(x, y, z);
          ServerExplosion explosion = new ServerExplosion(this, source, damageSource, damageCalculator, center, r, fire, blockInteraction);
@@ -498,119 +986,392 @@
          int blockCount = explosion.explode();
          Optional<ParticleOptions> explosionParticle = Optional.ofNullable(explosion.isSmall() ? smallExplosionParticles : largeExplosionParticles);
          Optional<Holder<SoundEvent>> effectiveExplosionSound = source != null && source.isSilent() ? Optional.empty() : Optional.ofNullable(explosionSound);
-@@ -1293,7 +_,24 @@
+@@ -1291,65 +_,177 @@
+     }
+ 
      public <T extends ParticleOptions> int sendParticles(
-         T particle, double x, double y, double z, int count, double xDist, double yDist, double zDist, double speed
-     ) {
+-        T particle, double x, double y, double z, int count, double xDist, double yDist, double zDist, double speed
+-    ) {
 -        return this.sendParticles(particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT);
+-    }
+-
+-    public <T extends ParticleOptions> int sendParticles(
+-        T particle,
+-        double x,
+-        double y,
+-        double z,
+-        int count,
+-        double xDist,
+-        double yDist,
+-        double zDist,
+-        double speed,
+-        ClientboundLevelParticlesPacket.RandomizationType randomizationType
+-    ) {
+-        return this.sendParticles(particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, randomizationType);
+-    }
+-
+-    public <T extends ParticleOptions> int sendParticles(
+-        T particle, double x, double y, double z, int count, double xDist, double yDist, double zDist, double xSpeed, double ySpeed, double zSpeed
+-    ) {
+-        return this.sendParticles(
+-            particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT
++        final T particle,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, x, y, z, count, xDist, yDist, zDist, speed);
 +    }
 +
 +    public <T extends ParticleOptions> int sendParticlesSource(
-+            final @Nullable Entity sender,
-+            final T particle,
-+            final double x,
-+            final double y,
-+            final double z,
-+            final int count,
-+            final double xDist,
-+            final double yDist,
-+            final double zDist,
-+            final double speed
++        final @Nullable Entity sender,
++        final T particle,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed
 +    ) {
 +        return this.sendParticlesSource(sender, particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT);
 +        // Paper end - visibility API
-     }
- 
-     public <T extends ParticleOptions> int sendParticles(
-@@ -1314,7 +_,27 @@
-     public <T extends ParticleOptions> int sendParticles(
-         T particle, double x, double y, double z, int count, double xDist, double yDist, double zDist, double xSpeed, double ySpeed, double zSpeed
-     ) {
--        return this.sendParticles(
++    }
++
++    public <T extends ParticleOptions> int sendParticles(
++        final T particle,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++    ) {
 +        // Paper start - visibility API
-+        return this.sendParticlesSource(null, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed);
++        return this.sendParticlesSource(null, particle, x, y, z, count, xDist, yDist, zDist, speed, randomizationType);
 +    }
 +
 +    public <T extends ParticleOptions> int sendParticlesSource(
-+            final @Nullable Entity sender,
-+            final T particle,
-+            final boolean overrideLimiter,
-+            final boolean alwaysShow,
-+            final double x,
-+            final double y,
-+            final double z,
-+            final int count,
-+            final double xDist,
-+            final double yDist,
-+            final double zDist,
-+            final double speed
++        final @Nullable Entity sender,
++        final T particle,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++    ) {
++        return this.sendParticlesSource(sender, particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, randomizationType);
++        // Paper end - visibility API
++    }
++
++    public <T extends ParticleOptions> int sendParticles(
++        final T particle,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double xSpeed,
++        final double ySpeed,
++        final double zSpeed
++    ) {
++        // Paper start - visibility API
++        return this.sendParticlesSource(null, particle, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed);
++    }
++
++    public <T extends ParticleOptions> int sendParticlesSource(
++        final @Nullable Entity sender,
++        final T particle,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double xSpeed,
++        final double ySpeed,
++        final double zSpeed
 +    ) {
 +        return this.sendParticlesSource(
-+                sender,
-+                // Paper end - visibility API
-             particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT
++            sender, particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT
          );
-     }
-@@ -1333,7 +_,27 @@
-         double zSpeed,
-         ClientboundLevelParticlesPacket.RandomizationType randomizationType
-     ) {
+-    }
+-
+-    public <T extends ParticleOptions> int sendParticles(
+-        T particle,
+-        double x,
+-        double y,
+-        double z,
+-        int count,
+-        double xDist,
+-        double yDist,
+-        double zDist,
+-        double xSpeed,
+-        double ySpeed,
+-        double zSpeed,
+-        ClientboundLevelParticlesPacket.RandomizationType randomizationType
+-    ) {
 -        return this.sendParticles(particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
+-    }
+-
+-    public <T extends ParticleOptions> int sendParticles(
+-        T particle,
+-        boolean overrideLimiter,
+-        boolean alwaysShow,
+-        double x,
+-        double y,
+-        double z,
+-        int count,
+-        double xDist,
+-        double yDist,
+-        double zDist,
+-        double speed
+-    ) {
+-        return this.sendParticles(
++        // Paper end - visibility API
++    }
++
++    public <T extends ParticleOptions> int sendParticles(
++        final T particle,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double xSpeed,
++        final double ySpeed,
++        final double zSpeed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
 +    }
 +
 +    public <T extends ParticleOptions> int sendParticlesSource(
-+            final @Nullable Entity sender,
-+            final T particle,
-+            final double x,
-+            final double y,
-+            final double z,
-+            final int count,
-+            final double xDist,
-+            final double yDist,
-+            final double zDist,
-+            final double xSpeed,
-+            final double ySpeed,
-+            final double zSpeed,
-+            final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++        final @Nullable Entity sender,
++        final T particle,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double xSpeed,
++        final double ySpeed,
++        final double zSpeed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
 +    ) {
 +        return this.sendParticlesSource(sender, particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
 +        // Paper end - visibility API
++    }
++
++    public <T extends ParticleOptions> int sendParticles(
++        final T particle,
++        final boolean overrideLimiter,
++        final boolean alwaysShow,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed
++    ) {
++        // Paper start - visibility API
++        return this.sendParticlesSource(null, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed);
++    }
++
++    public <T extends ParticleOptions> int sendParticlesSource(
++        final @Nullable Entity sender,
++        final T particle,
++        final boolean overrideLimiter,
++        final boolean alwaysShow,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed
++    ) {
++        return this.sendParticlesSource(
++            sender,
++            // Paper end - visibility API
+             particle,
+             overrideLimiter,
+             alwaysShow,
+@@ -1368,38 +_,120 @@
      }
  
      public <T extends ParticleOptions> int sendParticles(
-@@ -1381,7 +_,27 @@
-         double speed,
-         ClientboundLevelParticlesPacket.RandomizationType randomizationType
-     ) {
+-        T particle,
+-        boolean overrideLimiter,
+-        boolean alwaysShow,
+-        double x,
+-        double y,
+-        double z,
+-        int count,
+-        double xDist,
+-        double yDist,
+-        double zDist,
+-        double speed,
+-        ClientboundLevelParticlesPacket.RandomizationType randomizationType
+-    ) {
 -        return this.sendParticles(particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed, speed, speed, randomizationType);
++        final T particle,
++        final boolean overrideLimiter,
++        final boolean alwaysShow,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed, randomizationType);
 +    }
 +
 +    public <T extends ParticleOptions> int sendParticlesSource(
-+            final @Nullable Entity sender,
-+            final T particle,
-+            final boolean overrideLimiter,
-+            final boolean alwaysShow,
-+            final double x,
-+            final double y,
-+            final double z,
-+            final int count,
-+            final double xDist,
-+            final double yDist,
-+            final double zDist,
-+            final double speed,
-+            final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++        final @Nullable Entity sender,
++        final T particle,
++        final boolean overrideLimiter,
++        final boolean alwaysShow,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
 +    ) {
 +        return this.sendParticlesSource(sender, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed, speed, speed, randomizationType);
 +        // Paper end - visibility API
      }
  
      public <T extends ParticleOptions> int sendParticles(
+-        T particle,
+-        boolean overrideLimiter,
+-        boolean alwaysShow,
+-        double x,
+-        double y,
+-        double z,
+-        int count,
+-        double xDist,
+-        double yDist,
+-        double zDist,
+-        double xSpeed,
+-        double ySpeed,
+-        double zSpeed,
+-        ClientboundLevelParticlesPacket.RandomizationType randomizationType
+-    ) {
++        final T particle,
++        final boolean overrideLimiter,
++        final boolean alwaysShow,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double xSpeed,
++        final double ySpeed,
++        final double zSpeed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++    ) {
++        // Paper start - visibility API
++        return this.sendParticlesSource(null, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
++    }
++
++    public <T extends ParticleOptions> int sendParticlesSource(
++        final @Nullable Entity sender,
++        final T particle,
++        final boolean overrideLimiter,
++        final boolean alwaysShow,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double xSpeed,
++        final double ySpeed,
++        final double zSpeed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++    ) {
++        return this.sendParticlesSource(this.players, sender, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
++    }
++
++    public <T extends ParticleOptions> int sendParticlesSource(
++        final List<ServerPlayer> receivers,
++        final @Nullable Entity sender,
++        final T particle,
++        final boolean overrideLimiter,
++        final boolean alwaysShow,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double speed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++    ) {
++        return this.sendParticlesSource(receivers, sender, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed, speed, speed, randomizationType);
++    }
++
++    public <T extends ParticleOptions> int sendParticlesSource(
++        final List<ServerPlayer> receivers,
++        final @Nullable Entity sender,
++        final T particle,
++        final boolean overrideLimiter,
++        final boolean alwaysShow,
++        final double x,
++        final double y,
++        final double z,
++        final int count,
++        final double xDist,
++        final double yDist,
++        final double zDist,
++        final double xSpeed,
++        final double ySpeed,
++        final double zSpeed,
++        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
++    ) {
++        // Paper end - visibility API
+         ClientboundLevelParticlesPacket packet = new ClientboundLevelParticlesPacket(
+             particle,
+             overrideLimiter,
 @@ -1418,8 +_,9 @@
          );
          int result = 0;
@@ -680,7 +1441,7 @@
  
      public WeatherData getWeatherData() {
 -        return this.server.getWeatherData();
-+        return this.weatherData; // CraftBukkit
++        return this.server.getWeatherData(); // CraftBukkit
      }
  
      @Override
@@ -718,18 +1479,42 @@
      }
  
      @Override
-@@ -1944,7 +_,14 @@
+@@ -1905,6 +_,22 @@
+         return this.server.getWorldData().enabledFeatures();
      }
  
-     public boolean isAllowedToEnterPortal(Level toLevel) {
--        return toLevel.dimension() == Level.NETHER ? this.getGameRules().get(GameRules.ALLOW_ENTERING_NETHER_USING_PORTALS) : true;
++    public List<net.minecraft.server.level.ServerPlayer> getPlayersForGlobalSoundGamerule() {
++        return this.getGameRules().get(GameRules.GLOBAL_SOUND_EVENTS) ? this.getServer().getPlayerList().getPlayers() : this.players();
++    }
++
++    public double getGlobalSoundRangeSquared(java.util.function.Function<io.papermc.paper.configuration.WorldConfiguration, Integer> rangeFunction) {
++        final double range = rangeFunction.apply(this.paperConfig());
++        return range <= 0 ? 64.0 * 64.0 : range * range;
++    }
++
++    @Deprecated
++    public void checkCapturedTreeStateForObserverNotify(final BlockPos pos, final org.bukkit.craftbukkit.block.CraftBlockState craftBlockState) {
++        if (craftBlockState.getPosition().getY() == pos.getY() && this.getBlockState(craftBlockState.getPosition()) == craftBlockState.getHandle()) {
++            this.notifyAndUpdatePhysics(craftBlockState.getPosition(), null, craftBlockState.getHandle(), craftBlockState.getHandle(), craftBlockState.getHandle(), craftBlockState.getFlags(), 512);
++        }
++    }
++
+     public GameRules getGameRules() {
+         return this.server.getGameRules();
+     }
+@@ -1943,8 +_,15 @@
+         return this.debugSynchronizers;
+     }
+ 
 +    // Paper start - optimize redstone (Alternate Current)
 +    @Override
 +    public alternate.current.wire.WireHandler getWireHandler() {
-+        return wireHandler;
++        return this.wireHandler;
 +    }
 +    // Paper end - optimize redstone (Alternate Current)
 +
+     public boolean isAllowedToEnterPortal(Level toLevel) {
+-        return toLevel.dimension() == Level.NETHER ? this.getGameRules().get(GameRules.ALLOW_ENTERING_NETHER_USING_PORTALS) : true;
 +        return toLevel.dimension() != Level.NETHER || this.getGameRules().get(GameRules.ALLOW_ENTERING_NETHER_USING_PORTALS);
      }
  
@@ -771,7 +1556,7 @@
                      ServerLevel.this.dragonParts.put(subEntity.getId(), subEntity);
                  }
              }
-@@ -2036,18 +_,56 @@
+@@ -2036,18 +_,72 @@
                  ServerLevel.this.navigatingMobs.remove(mob);
              }
  
@@ -794,7 +1579,7 @@
          public void onSectionChange(Entity entity) {
              entity.updateDynamicGameEventListener(DynamicGameEventListener::move);
          }
-+    }
+     }
 +
 +    @Override
 +    public final void syncData(net.neoforged.neoforge.attachment.AttachmentType<?> type) {
@@ -828,5 +1613,21 @@
 +    /// Neo: {@return the override for the seed, specified in the [LevelStem] this level was constructed from}, if any
 +    public java.util.OptionalLong getSeedOverride() {
 +        return this.seedOverride;
-     }
++    }
++
++    // Paper start - lag compensation
++    private long lagCompensationTick = currentLagCompensationTick();
++
++    public long getLagCompensationTick() {
++        return this.lagCompensationTick;
++    }
++
++    public void updateLagCompensationTick() {
++        this.lagCompensationTick = currentLagCompensationTick();
++    }
++
++    private static long currentLagCompensationTick() {
++        return (System.nanoTime() - MinecraftServer.SERVER_INIT) / java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(50L);
++    }
++    // Paper end - lag compensation
  }

@@ -227,11 +227,11 @@ public class RegistryManager {
         vanillaSnapshot = takeSnapshot(SnapshotType.FULL);
     }
 
-    private static void takeFrozenSnapshot() {
+    public static void takeFrozenSnapshot() {
         frozenSnapshot = takeSnapshot(SnapshotType.SYNC_TO_CLIENT);
     }
 
-    private static void revertToVanilla() {
+    public static void revertToVanilla() {
         applySnapshot(vanillaSnapshot, true);
     }
 

@@ -8,7 +8,7 @@
  import net.minecraft.network.PacketSendListener;
  import net.minecraft.network.RateKickingConnection;
  import net.minecraft.network.chat.Component;
-@@ -42,10 +_,14 @@
+@@ -42,7 +_,9 @@
  import org.slf4j.Logger;
  
  public class ServerConnectionListener {
@@ -18,11 +18,6 @@
      private final MinecraftServer server;
      public volatile boolean running;
      private volatile @Nullable UUID sessionId;
-+    public volatile boolean running;
-+    private volatile @Nullable UUID sessionId;
-     private final List<ChannelFuture> channels = Collections.synchronizedList(new ArrayList<>());
-     private final List<Connection> connections = Collections.synchronizedList(new ArrayList<>());
-     private final Queue<Connection> pendingConnections = new ConcurrentLinkedQueue<>();
 @@ -56,6 +_,10 @@
      }
  
@@ -34,21 +29,16 @@
          synchronized (this.channels) {
              EventLoopGroupHolder eventLoopGroupHolder = EventLoopGroupHolder.remote(this.server.useNativeTransport());
              this.channels
-@@ -71,9 +_,11 @@
+@@ -71,7 +_,8 @@
                                      } catch (ChannelException var5) {
                                      }
  
 -                                    ChannelPipeline pipeline = channel.pipeline().addLast("timeout", new ReadTimeoutHandler(30));
--                                    int rateLimitPacketsPerSecond = ServerConnectionListener.this.server.getRateLimitPacketsPerSecond();
--                                    Connection connection = rateLimitPacketsPerSecond > 0
 +                                    if (!disableFlushConsolidation) channel.pipeline().addFirst(new io.netty.handler.flush.FlushConsolidationHandler()); // Paper - Optimize network
 +                                    ChannelPipeline pipeline = channel.pipeline().addLast("timeout", new ReadTimeoutHandler(READ_TIMEOUT));
-+                                    if (ServerConnectionListener.this.server.repliesToStatus()) {
-+                                        pipeline.addLast("legacy_query", new LegacyQueryHandler(ServerConnectionListener.this.getServer()));
-+                                    }
+                                     int rateLimitPacketsPerSecond = ServerConnectionListener.this.server.getRateLimitPacketsPerSecond();
+                                     Connection connection = rateLimitPacketsPerSecond > 0
                                          ? new RateKickingConnection(rateLimitPacketsPerSecond)
-                                         : new Connection(PacketFlow.SERVERBOUND);
-                                     if (ServerConnectionListener.this.server.repliesToStatus() && ServerConnectionListener.this.server.enableLegacyStatus()) {
 @@ -89,7 +_,8 @@
                                  }
                              }
@@ -69,11 +59,10 @@
                  .localAddress(LocalAddress.ANY)
                  .bind()
                  .syncUninterruptibly();
-@@ -139,7 +_,24 @@
+@@ -137,9 +_,26 @@
+     public void stop() {
+         this.running = false;
  
-         for (ChannelFuture channel : this.channels) {
-             try {
--                channel.channel().close().sync();
 +        // Paper start - Add maximum time to wait for channels to close
 +        for (final ChannelFuture channel : this.channels) {
 +            channel.channel().close();
@@ -81,6 +70,9 @@
 +
 +        final long startTime = System.nanoTime();
 +        // Paper end - Add maximum time to wait for channels to close
+         for (ChannelFuture channel : this.channels) {
+             try {
+-                channel.channel().close().sync();
 +                // Paper start - Add maximum time to wait for channels to close
 +                final ChannelFuture closeFuture = channel.channel().closeFuture();
 +                if (!closeFuture.await(TimeUnit.SECONDS.toNanos(30) - (System.nanoTime() - startTime), TimeUnit.NANOSECONDS)) {

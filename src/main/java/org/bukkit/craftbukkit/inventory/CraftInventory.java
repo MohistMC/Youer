@@ -1,5 +1,6 @@
 package org.bukkit.craftbukkit.inventory;
 
+import com.google.common.collect.Lists;
 import com.google.common.base.Preconditions;
 import io.papermc.paper.util.BoundChecker;
 import java.util.HashMap;

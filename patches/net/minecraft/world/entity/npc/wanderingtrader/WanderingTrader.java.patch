@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/npc/wanderingtrader/WanderingTrader.java
 +++ b/net/minecraft/world/entity/npc/wanderingtrader/WanderingTrader.java
-@@ -46,6 +_,7 @@
+@@ -46,17 +_,24 @@
  import net.minecraft.world.level.storage.ValueInput;
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.Vec3;
@@ -8,43 +8,65 @@
  import org.jspecify.annotations.Nullable;
  
  public class WanderingTrader extends AbstractVillager {
-@@ -113,7 +_,10 @@
+     private static final int DEFAULT_DESPAWN_DELAY = 0;
+     private @Nullable BlockPos wanderTarget;
+     private int despawnDelay = 0;
++    public boolean canDrinkPotion = true; // Paper - more WanderingTrader API
++    public boolean canDrinkMilk = true; // Paper - more WanderingTrader API
+ 
+     public WanderingTrader(EntityType<? extends WanderingTrader> type, Level level) {
+         super(type, level);
+     }
+ 
++    public static net.minecraft.world.entity.ai.attributes.AttributeSupplier.Builder createAttributes() {
++        return net.minecraft.world.entity.Mob.createMobAttributes().add(net.minecraft.world.entity.ai.attributes.Attributes.TEMPT_RANGE, 10.0D);
++    }
++
+     @Override
+     protected void registerGoals() {
+         this.goalSelector.addGoal(0, new FloatGoal(this));
+@@ -67,14 +_,14 @@
+                     this,
+                     PotionContents.createItemStack(Items.POTION, Potions.INVISIBILITY),
+                     SoundEvents.WANDERING_TRADER_DISAPPEARED,
+-                    e -> this.level().isDarkOutside() && !e.isInvisible()
++                    e -> this.canDrinkPotion && this.level().isDarkOutside() && !e.isInvisible()
+                 )
+             );
+         this.goalSelector
+             .addGoal(
+                 0,
+                 new UseItemGoal<>(
+-                    this, new ItemStack(Items.MILK_BUCKET), SoundEvents.WANDERING_TRADER_REAPPEARED, e -> this.level().isBrightOutside() && e.isInvisible()
++                    this, new ItemStack(Items.MILK_BUCKET), SoundEvents.WANDERING_TRADER_REAPPEARED, e -> level().purpurConfig.milkClearsBeneficialEffects && this.canDrinkMilk && this.level().isBrightOutside() && e.isInvisible()
+                 )
+             );
+         this.goalSelector.addGoal(1, new TradeWithPlayerGoal(this));
+@@ -113,11 +_,14 @@
  
              if (!this.level().isClientSide()) {
                  if (this.getOffers().isEmpty()) {
 -                    return InteractionResult.CONSUME;
 +                    return tryRide(player, hand, InteractionResult.CONSUME); // Purpur - Ridables
-+                if (level().purpurConfig.wanderingTraderRidable && itemStack.isEmpty()) return tryRide(player, hand); // Purpur - Ridables
-+                if (this.level().purpurConfig.wanderingTraderAllowTrading) { // Purpur - Add config for villager trading
-+                } // Purpur - Add config for villager trading
                  }
++                if (level().purpurConfig.wanderingTraderRidable && player.getItemInHand(hand).isEmpty()) return tryRide(player, hand); // Purpur - Ridables
  
-                 this.setTradingPlayer(player);
-@@ -158,22 +_,22 @@
+-                this.setTradingPlayer(player);
+-                this.openTradingScreen(player, this.getDisplayName(), 1);
++                if (this.level().purpurConfig.wanderingTraderAllowTrading) { // Purpur - Add config for villager trading
++                    this.setTradingPlayer(player);
++                    this.openTradingScreen(player, this.getDisplayName(), 1);
++                }
+             }
+ 
+             return InteractionResult.SUCCESS_SERVER;
+@@ -158,7 +_,7 @@
      protected void rewardTradeXp(MerchantOffer offer) {
          if (offer.shouldRewardExp()) {
              int popXp = 3 + this.random.nextInt(4);
 -            this.level().addFreshEntity(new ExperienceOrb(this.level(), this.getX(), this.getY() + 0.5, this.getZ(), popXp));
 +            this.level().addFreshEntity(new ExperienceOrb(this.level(), this.getX(), this.getY() + 0.5, this.getZ(), popXp, org.bukkit.entity.ExperienceOrb.SpawnReason.VILLAGER_TRADE, this.getTradingPlayer(), this)); // Paper
          }
-     }
- 
-     @Override
--    public SoundEvent getAmbientSound() {
-+    protected SoundEvent getAmbientSound() {
-         return this.isTrading() ? SoundEvents.WANDERING_TRADER_TRADE : SoundEvents.WANDERING_TRADER_AMBIENT;
-     }
- 
-     @Override
--    public SoundEvent getHurtSound(DamageSource source) {
-+    protected SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.WANDERING_TRADER_HURT;
-     }
- 
-     @Override
--    public SoundEvent getDeathSound() {
-+    protected SoundEvent getDeathSound() {
-         return SoundEvents.WANDERING_TRADER_DEATH;
      }
  
 @@ -210,7 +_,7 @@
@@ -54,14 +76,5 @@
 -            this.discard();
 +            this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
          }
-     }
- 
-@@ -218,7 +_,7 @@
-         this.wanderTarget = pos;
-     }
- 
--    public @Nullable BlockPos getWanderTarget() {
-+    private @Nullable BlockPos getWanderTarget() {
-         return this.wanderTarget;
      }
  

@@ -109,55 +109,32 @@
      }
  
      @Override
-@@ -136,37 +_,49 @@
+@@ -136,21 +_,20 @@
          input.read("sound_variant", ResourceKey.codec(Registries.PIG_SOUND_VARIANT))
              .flatMap(soundVariant -> this.registryAccess().lookupOrThrow(Registries.PIG_SOUND_VARIANT).get((ResourceKey<PigSoundVariant>)soundVariant))
              .ifPresent(this::setSoundVariant);
 -        this.steering.load(input);
--    }
--
--    @Override
+     }
+ 
+     @Override
 -    public @Nullable SoundEvent getAmbientSound() {
--        return this.getSoundSet().ambientSound().map(Holder::value).orElse(null);
--    }
--
--    @Override
--    public @Nullable SoundEvent getHurtSound(DamageSource source) {
--        return this.getSoundSet().hurtSound().map(Holder::value).orElse(null);
--    }
--
--    @Override
--    public @Nullable SoundEvent getDeathSound() {
--        return this.getSoundSet().deathSound().map(Holder::value).orElse(null);
-+    }
-+
-+    @Override
 +    public SoundEvent getAmbientSound() {
-+        return this.getSoundSet().ambientSound().value();
-+    }
-+
-+    @Override
+         return this.getSoundSet().ambientSound().map(Holder::value).orElse(null);
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getHurtSound(DamageSource source) {
 +    public SoundEvent getHurtSound(DamageSource source) {
-+        return this.getSoundSet().hurtSound().value();
-+    }
-+
-+    @Override
+         return this.getSoundSet().hurtSound().map(Holder::value).orElse(null);
+     }
+ 
+     @Override
+-    public @Nullable SoundEvent getDeathSound() {
 +    public SoundEvent getDeathSound() {
-+        return this.getSoundSet().deathSound().value();
+         return this.getSoundSet().deathSound().map(Holder::value).orElse(null);
      }
  
-     @Override
-     protected void playEatingSound() {
--        this.getSoundSet().eatSound().ifPresent(this::makeSound);
-+        this.makeSound(this.getSoundSet().eatSound().value());
-     }
- 
-     @Override
-     protected void playStepSound(BlockPos pos, BlockState blockState) {
--        this.getSoundSet().stepSound().ifPresent(s -> this.playSound((Holder<SoundEvent>)s, 0.15F, 1.0F));
-+        this.playSound(this.getSoundSet().stepSound().value(), 0.15F, 1.0F);
-     }
- 
+@@ -167,6 +_,19 @@
      @Override
      public InteractionResult mobInteract(Player player, InteractionHand hand) {
          boolean hasFood = this.isFood(player.getItemInHand(hand));
@@ -177,15 +154,7 @@
          if (!hasFood && this.isSaddled() && !this.isVehicle() && !player.isSecondaryUseActive()) {
              if (!this.level().isClientSide()) {
                  player.startRiding(this);
-@@ -195,17 +_,25 @@
-     }
- 
-     @Override
--    public Holder<SoundEvent> getSaddleEquipSound() {
--        return SoundEvents.PIG_SADDLE;
-+    protected Holder<SoundEvent> getEquipSound(EquipmentSlot slot, ItemStack stack, Equippable equippable) {
-+        return slot == EquipmentSlot.SADDLE ? SoundEvents.PIG_SADDLE : super.getEquipSound(slot, stack, equippable);
-     }
+@@ -201,11 +_,19 @@
  
      @Override
      public void thunderHit(ServerLevel level, LightningBolt lightningBolt) {

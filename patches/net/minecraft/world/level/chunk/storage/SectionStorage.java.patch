@@ -1,5 +1,14 @@
 --- a/net/minecraft/world/level/chunk/storage/SectionStorage.java
 +++ b/net/minecraft/world/level/chunk/storage/SectionStorage.java
+@@ -41,7 +_,7 @@
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+-public class SectionStorage<R, P> implements AutoCloseable {
++public class SectionStorage<R, P> implements AutoCloseable, ca.spottedleaf.moonrise.patches.chunk_system.level.storage.ChunkSystemSectionStorage { // Paper - rewrite chunk system
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final String SECTIONS_TAG = "Sections";
+     private final SimpleRegionStorage simpleRegionStorage;
 @@ -53,7 +_,19 @@
      private final Function<Runnable, R> factory;
      private final HolderGetter.Provider registryAccess;
@@ -21,15 +30,23 @@
      private final LongSet loadedChunks = new LongOpenHashSet();
      private final Long2ObjectMap<CompletableFuture<Optional<SectionStorage.PackedChunk<P>>>> pendingLoads = new Long2ObjectOpenHashMap<>();
      private final Object loadLock = new Object();
-@@ -68,7 +_,7 @@
-         ChunkIOErrorReporter errorReporter,
+@@ -69,6 +_,7 @@
          LevelHeightAccessor levelHeightAccessor
      ) {
--        this.simpleRegionStorage = simpleRegionStorage;
-+        // Paper - rewrite chunk system
+         this.simpleRegionStorage = simpleRegionStorage;
++        this.regionStorage = simpleRegionStorage.moonrise$getRegionStorage();
          this.codec = codec;
          this.packer = packer;
          this.unpacker = unpacker;
+@@ -278,7 +_,7 @@
+     protected void onSectionLoad(R r, long sectionPos) {
+     }
+ 
+-    protected void setDirty(long sectionPos) {
++    public void setDirty(long sectionPos) {
+         Optional<R> r = this.storage.get(sectionPos);
+         if (r != null && !r.isEmpty()) {
+             this.dirtyChunks.add(ChunkPos.pack(SectionPos.x(sectionPos), SectionPos.z(sectionPos)));
 @@ -295,9 +_,22 @@
  
      @Override

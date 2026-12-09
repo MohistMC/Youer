@@ -1,14 +1,26 @@
 --- a/net/minecraft/core/dispenser/FillBucketDispenseBehavior.java
 +++ b/net/minecraft/core/dispenser/FillBucketDispenseBehavior.java
-@@ -28,9 +_,11 @@
+@@ -23,14 +_,22 @@
+         BlockPos target = source.pos().relative(source.state().getValue(DispenserBlock.FACING));
+         BlockState blockState = level.getBlockState(target);
+         if (blockState.getBlock() instanceof BucketPickup pickupSource) {
+-            ItemStack pickup = pickupSource.pickupBlock(null, level, target, blockState);
++            ItemStack pickup = pickupSource.pickupBlock(null, org.bukkit.craftbukkit.util.DummyLevelAccessor.INSTANCE, target, blockState); // CraftBukkit
+             if (pickup.isEmpty()) {
                  return DispenseBehavior.DispenseResult.failure();
              }
  
 -            pickupSource.getPickupSound().ifPresent(soundEvent -> level.playSound(null, target, soundEvent, SoundSource.BLOCKS));
++            // Paper start - Call BlockDispenseEvent
++            final DispenseBehavior.DispenseResult result = org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockDispenseEvent(source, target, dispensed, this);
++            if (result != null) return result;
++            // Paper end - Call BlockDispenseEvent
++
 +            // Neo: add blockstate context
 +            pickupSource.getPickupSound(blockState).ifPresent(soundEvent -> level.playSound(null, target, soundEvent, SoundSource.BLOCKS));
              level.gameEvent(null, GameEvent.FLUID_PICKUP, target);
 -            return DispenseBehavior.consumeWithRemainder(source, dispensed, new ItemStack(pickup.getItem()));
++            pickup = pickupSource.pickupBlock(null, level, target, blockState); // CraftBukkit - from above
 +            // Neo: Copy stack to preserve components from 'pickupBlock'
 +            return DispenseBehavior.consumeWithRemainder(source, dispensed, pickup.copy());
          } else {

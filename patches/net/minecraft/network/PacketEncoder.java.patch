@@ -1,6 +1,6 @@
 --- a/net/minecraft/network/PacketEncoder.java
 +++ b/net/minecraft/network/PacketEncoder.java
-@@ -1,11 +_,13 @@
+@@ -1,17 +_,20 @@
  package net.minecraft.network;
  
 +import com.mohistmc.youer.feature.PacketStatistics;
@@ -14,8 +14,19 @@
  import net.minecraft.util.profiling.jfr.JvmProfiler;
  import org.slf4j.Logger;
  
-@@ -25,12 +_,29 @@
+ public class PacketEncoder<T extends PacketListener> extends MessageToByteEncoder<Packet<T>> {
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private final ProtocolInfo<T> protocolInfo;
++    static final ThreadLocal<java.util.Locale> ADVENTURE_LOCALE = ThreadLocal.withInitial(() -> null); // Paper - adventure; set player's locale
+ 
+     public PacketEncoder(ProtocolInfo<T> protocolInfo) {
+         this.protocolInfo = protocolInfo;
+@@ -23,17 +_,32 @@
+         try {
+             this.protocolInfo.codec().encode(output, packet);
              int writtenBytes = output.readableBytes();
++            String protocolId = this.protocolInfo.id().id();
++            ADVENTURE_LOCALE.set(ctx.channel().attr(io.papermc.paper.adventure.PaperAdventure.LOCALE_ATTRIBUTE).get()); // Paper - adventure; set player's locale
              if (LOGGER.isDebugEnabled()) {
                  LOGGER.debug(
 -                    Connection.PACKET_SENT_MARKER,
@@ -24,11 +35,15 @@
 -                    packetId,
 -                    packet.getClass().getName(),
 -                    writtenBytes
-+        PacketStatistics.startStatisticsUpdater(); // Youer
-+    static final ThreadLocal<java.util.Locale> ADVENTURE_LOCALE = ThreadLocal.withInitial(() -> null); // Paper - adventure; set player's locale
-+        String protocolId = this.protocolInfo.id().id();
-+            ADVENTURE_LOCALE.set(ctx.channel().attr(io.papermc.paper.adventure.PaperAdventure.LOCALE_ATTRIBUTE).get()); // Paper - adventure; set player's locale
-+
++                        Connection.PACKET_SENT_MARKER,
++                        "OUT: [{}:{}] {} -> {} bytes | Total: {} bytes, {} packets",
++                        protocolId, packetId, packet.getClass().getName(), writtenBytes,
++                        PacketStatistics.getTotalBytesSent(),
++                        PacketStatistics.getTotalPacketsSent()
+                 );
+             }
+ 
++            PacketStatistics.startStatisticsUpdater(); // Youer
 +            if (PacketStatistics.isCollecting()) {
 +                String packetClassName = packet.getClass().getName();
 +                int lastDot = packetClassName.lastIndexOf('.');
@@ -42,22 +57,32 @@
 +                PacketStatistics.updatePacketStats(packetClassName, writtenBytes);
 +            }
 +
-+                        Connection.PACKET_SENT_MARKER,
-+                        "OUT: [{}:{}] {} -> {} bytes | Total: {} bytes, {} packets",
-+                        protocolId, packetId, packet.getClass().getName(), writtenBytes,
-+                        PacketStatistics.getTotalBytesSent(),
-+                        PacketStatistics.getTotalPacketsSent()
-                 );
-             }
- 
-@@ -45,5 +_,10 @@
-         } finally {
+             JvmProfiler.INSTANCE.onPacketSent(this.protocolInfo.id(), packetId, ctx.channel().remoteAddress(), writtenBytes);
+         } catch (Throwable t) {
+             LOGGER.error("Error sending packet {}", packetId, t);
+@@ -46,4 +_,25 @@
              ProtocolSwapHandler.handleOutboundTerminalPacket(ctx, packet);
          }
-+    }
+     }
 +
 +    /// Neo: {@return the protocol info used by this encoder}
 +    public ProtocolInfo<T> getProtocolInfo() {
 +        return this.protocolInfo;
-     }
++    }
++    private static final int MAX_FINAL_PACKET_SIZE = (1 << 21) - 1;
++    private static final int MAX_PACKET_SIZE = 8388608;
++
++    public static class PacketTooLargeException extends RuntimeException {
++        private final Packet<?> packet;
++
++        public PacketTooLargeException(Packet<?> packet, int packetLength) {
++            super("PacketTooLarge - " + packet.getClass().getSimpleName() + " is " + packetLength + ". Max is " + MAX_PACKET_SIZE);
++            this.packet = packet;
++        }
++
++        public Packet<?> getPacket() {
++            return this.packet;
++        }
++    }
++
  }

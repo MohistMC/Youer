@@ -19,16 +19,21 @@
              }
          }
      }
-@@ -69,6 +_,9 @@
- 
-     @Override
-     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-+        var soilDecision = below.canSustainPlant(level, belowPos, net.minecraft.core.Direction.UP, state);
-+        return below.is(BlockTags.OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT) ? true : soilDecision.isDefault() ? (level.getRawBrightness(pos, 0) < 13 && this.mayPlaceOn(below, level, belowPos)) : soilDecision.isTrue();
-+        SaplingBlock.treeType = (this == Blocks.BROWN_MUSHROOM) ? org.bukkit.TreeType.BROWN_MUSHROOM : org.bukkit.TreeType.RED_MUSHROOM; // CraftBukkit
-         return canSupportCenter(level, pos);
+@@ -68,8 +_,12 @@
      }
  
+     @Override
+-    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+-        return canSupportCenter(level, pos);
++    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++        BlockPos belowPos = pos.below();
++        BlockState belowState = level.getBlockState(belowPos);
++        Block below = belowState.getBlock();
++        var soilDecision = belowState.canSustainPlant(level, belowPos, net.minecraft.core.Direction.UP, state);
++        return belowState.is(BlockTags.OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT) ? true : soilDecision.isDefault() ? (level.getRawBrightness(pos, 0) < 13 && this.mayPlaceOn(belowState, level, belowPos)) : soilDecision.isTrue();
+     }
+ 
+     @VisibleForTesting
 @@ -79,6 +_,11 @@
          } else {
              BlockPos belowPos = pos.below();
@@ -41,7 +46,7 @@
              if (below.is(BlockTags.OVERRIDES_MUSHROOM_LIGHT_REQUIREMENT)) {
                  return true;
              } else {
-@@ -89,6 +_,14 @@
+@@ -89,11 +_,20 @@
  
      public boolean growMushroom(ServerLevel level, BlockPos pos, BlockState state, RandomSource random) {
          Optional<? extends Holder<Feature>> feature = level.registryAccess().lookupOrThrow(Registries.FEATURE).get(this.feature);
@@ -55,4 +60,10 @@
 +
          if (feature.isEmpty()) {
              return false;
+         }
+ 
+         level.removeBlock(pos, false);
++        SaplingBlock.treeType = (this == Blocks.BROWN_MUSHROOM) ? org.bukkit.TreeType.BROWN_MUSHROOM : org.bukkit.TreeType.RED_MUSHROOM; // CraftBukkit
+         if (feature.get().value().place(level, level.getChunkSource().getGenerator(), random, pos)) {
+             return true;
          }

@@ -1,14 +1,5 @@
 --- a/net/minecraft/world/level/chunk/ChunkGenerator.java
 +++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
-@@ -93,7 +_,7 @@
-         .dispatchStable(ChunkGenerator::codec, Function.identity());
-     protected final BiomeSource biomeSource;
-     private final Supplier<List<FeatureSorter.StepFeatureData>> featuresPerStep;
--    public final Function<Holder<Biome>, BiomeGenerationSettings> generationSettingsGetter;
-+    private final Function<Holder<Biome>, BiomeGenerationSettings> generationSettingsGetter;
- 
-     public ChunkGenerator(BiomeSource biomeSource) {
-         this(biomeSource, biome -> biome.value().getGenerationSettings());
 @@ -102,11 +_,18 @@
      public ChunkGenerator(BiomeSource biomeSource, Function<Holder<Biome>, BiomeGenerationSettings> generationSettingsGetter) {
          this.biomeSource = biomeSource;
@@ -60,7 +51,7 @@
          }
  
 -        if (!level.getServer().getWorldGenSettings().options().generateStructures()) {
-+        if (!level.worldGenSettings.options().generateStructures()) { // CraftBukkit
++        if (!level.getServer().getWorldGenSettings().options().generateStructures()) { // CraftBukkit
 +        // Paper start - StructuresLocateEvent
 +        final org.bukkit.World bukkitWorld = level.getWorld();
 +        final org.bukkit.Location origin = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(pos, level);
@@ -124,7 +115,7 @@
          ChunkPos centerPos = chunk.getPos();
          if (!SharedConstants.debugVoidTerrain(centerPos)) {
              SectionPos sectionPos = SectionPos.of(centerPos, level.getMinSectionY());
-@@ -373,12 +_,22 @@
+@@ -373,12 +_,24 @@
              Set<Holder<Biome>> possibleBiomes = new ObjectArraySet<>();
              ChunkPos.rangeClosed(sectionPos.chunk(), 1).forEach(chunkPos -> {
                  ChunkAccess chunkInRange = level.getChunk(chunkPos.x(), chunkPos.z());
@@ -145,8 +136,8 @@
 +                }
              });
              possibleBiomes.retainAll(this.biomeSource.possibleBiomes());
--            int featureStepCount = featureList.size();
--            FeaturePlacer placer = new FeaturePlacer(level, this);
+             int featureStepCount = featureList.size();
+             FeaturePlacer placer = new FeaturePlacer(level, this);
 -
              try {
                  Registry<PlacedFeature> featureRegistry = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE);
@@ -167,13 +158,10 @@
  
                              try {
                                  level.setCurrentlyGenerating(currentlyGenerating);
-@@ -440,7 +_,126 @@
-                                 CrashReport report = CrashReport.forThrowable(e, "Feature placement");
-                                 report.addCategory("Feature").setDetail("Description", currentlyGenerating::get);
-                                 throw new ReportedException(report);
--                            }
-+        this.fixSnow(level, chunk); // Paper - fix MC-119599
-+    }
+@@ -459,6 +_,124 @@
+             }
+         }
+     }
 +
 +    // Paper start - fix MC-119599
 +    private static final int FEATURES_RADIUS = 1;
@@ -203,7 +191,7 @@
 +            if (Math.max(Math.abs(chunkX - cx), Math.abs(chunkZ - cz)) > (FEATURES_RADIUS + 1)) {
 +                throw new IllegalStateException("Biome lookup at chunk (" + chunkX + "," + chunkZ + ") is outside radius " + (FEATURES_RADIUS + 1) + " of (" + cx + "," + cz + ")");
 +            }
-+            return level.getChunk(chunkX, chunkZ).getNoiseBiome(quartX, quartY, quartZ);
++            return level.getChunk(chunkX, chunkZ).getBiome(quartX, quartY, quartZ);
 +        }, BiomeManager.obfuscateSeed(level.getSeed()));
 +        for (int dz = -FEATURES_RADIUS; dz <= FEATURES_RADIUS; ++dz) {
 +            for (int dx = -FEATURES_RADIUS; dx <= FEATURES_RADIUS; ++dx) {
@@ -292,6 +280,6 @@
 +        }
 +    }
 +    // CraftBukkit end
-                         }
-                     }
-                 }
+ 
+     private static BoundingBox getWritableArea(ChunkAccess chunk) {
+         ChunkPos chunkPos = chunk.getPos();

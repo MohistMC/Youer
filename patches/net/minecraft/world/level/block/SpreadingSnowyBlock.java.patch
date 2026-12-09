@@ -10,11 +10,11 @@
 +    }
 +    private static boolean canStayAlive(final net.minecraft.world.level.chunk.ChunkAccess chunk, final BlockState state, final BlockPos pos) {
 +        // Paper end - Perf: optimize dirt and snow spreading
-+        BlockState aboveState = chunk.getBlockState(above); // Paper - Perf: optimize dirt and snow spreading
++        BlockState aboveState = chunk.getBlockState(pos.above()); // Paper - Perf: optimize dirt and snow spreading
          if (aboveState.is(Blocks.SNOW) && aboveState.getValue(SnowLayerBlock.LAYERS) == 1) {
              return true;
          }
-@@ -48,8 +_,16 @@
+@@ -48,15 +_,23 @@
          Optional<Block> baseBlock = blocks.getOptional(this.baseBlock);
          if (!baseBlock.isEmpty()) {
              if (!canStayAlive(state, level, pos)) {
@@ -31,3 +31,11 @@
                  if (level.getMaxLocalRawBrightness(pos.above()) >= 9) {
                      BlockState defaultBlockState = this.defaultBlockState();
  
+                     for (int i = 0; i < 4; i++) {
+                         BlockPos testPos = pos.offset(random.nextInt(3) - 1, random.nextInt(5) - 3, random.nextInt(3) - 1);
+                         if (level.getBlockState(testPos).is(baseBlock.get()) && canPropagate(defaultBlockState, level, testPos)) {
+-                            level.setBlockAndUpdate(testPos, defaultBlockState.setValue(SNOWY, isSnowySetting(level.getBlockState(testPos.above()))));
++                            org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockSpreadEvent(level, pos, testPos, defaultBlockState.setValue(SNOWY, isSnowySetting(level.getBlockState(testPos.above()))), Block.UPDATE_ALL); // CraftBukkit
+                         }
+                     }
+                 }

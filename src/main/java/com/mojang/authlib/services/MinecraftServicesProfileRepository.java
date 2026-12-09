@@ -32,7 +32,11 @@ public class MinecraftServicesProfileRepository implements GameProfileRepository
     private final MinecraftServicesDiscoveryService discoveryService;
 
     public MinecraftServicesProfileRepository(final Proxy proxy, final MinecraftServicesDiscoveryService discoveryService) {
-        this.client = MinecraftClient.unauthenticated(proxy);
+        this(proxy, discoveryService, discoveryService.getClientVersion());
+    }
+
+    public MinecraftServicesProfileRepository(final Proxy proxy, final MinecraftServicesDiscoveryService discoveryService, final String clientVersion) {
+        this.client = MinecraftClient.unauthenticated(proxy, clientVersion);
         this.discoveryService = discoveryService;
     }
 

@@ -9,7 +9,7 @@
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final TickingBlockEntity NULL_TICKER = new TickingBlockEntity() {
          @Override
-@@ -87,14 +_,16 @@
+@@ -87,14 +_,18 @@
          }
      };
      private final Map<BlockPos, LevelChunk.RebindableTickingBlockEntityWrapper> tickersInLevel = new HashMap<>();
@@ -23,6 +23,8 @@
      private final LevelChunkTicks<Block> blockTicks;
      private final LevelChunkTicks<Fluid> fluidTicks;
      private LevelChunk.UnsavedListener unsavedListener = chunkPos -> {};
++    public boolean mustNotSave; // CraftBukkit - ChunkUnloadEvent
++    boolean loadedTicketLevel; // Paper - rewrite chunk system
 +    /// Neo: Threadsafe lighting system for [BlockEntity]s that change lighting based on dynamic data changing.
 +    private final net.neoforged.neoforge.common.world.LevelChunkAuxiliaryLightManager auxLightManager = new net.neoforged.neoforge.common.world.LevelChunkAuxiliaryLightManager(this);
  
@@ -66,6 +68,61 @@
          this.setLightCorrect(protoChunk.isLightCorrect());
          this.markUnsaved();
      }
+@@ -207,10 +_,50 @@
+ 
+     @Override
+     public BlockState getBlockState(BlockPos pos) {
+-        int x = pos.getX();
+-        int y = pos.getY();
+-        int z = pos.getZ();
+-
++        return this.getBlockState(pos.getX(), pos.getY(), pos.getZ());
++    }
++
++    public boolean needsDecoration; // CraftBukkit
++    private ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder moonrise$chunkHolder;
++    private boolean moonrise$postProcessingDone;
++
++    @Override
++    public boolean moonrise$isPostProcessingDone() {
++        return this.moonrise$postProcessingDone;
++    }
++
++    @Override
++    public ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder moonrise$getChunkHolder() {
++        return this.moonrise$chunkHolder;
++    }
++
++    @Override
++    public void moonrise$setChunkHolder(final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder holder) {
++        this.moonrise$chunkHolder = holder;
++    }
++
++    @Override
++    public final BlockState getBlockStateIfLoaded(BlockPos pos) {
++        return this.getBlockState(pos);
++    }
++
++    @Override
++    public final FluidState getFluidIfLoaded(BlockPos pos) {
++        return this.getFluidState(pos);
++    }
++
++    @Override
++    public BlockState moonrise$getBlock(final int x, final int y, final int z) {
++        return this.getBlockState(x, y, z);
++    }
++
++    @Override
++    public FluidState moonrise$getFluid(final int x, final int y, final int z) {
++        return this.getFluidState(x, y, z);
++    }
++
++    @Override
++    public BlockState getBlockState(final int x, final int y, final int z) {
+         try {
+             int sectionIndex = this.getSectionIndex(y);
+             if (sectionIndex >= 0 && sectionIndex < this.sections.length) {
 @@ -281,7 +_,8 @@
              this.level.getChunkSource().onSectionEmptinessChanged(this.chunkPos.x(), SectionPos.blockToSectionCoord(y), this.chunkPos.z(), isEmpty);
          }
@@ -187,6 +244,65 @@
                  }
              });
          }
+@@ -537,6 +_,50 @@
+         this.loaded = loaded;
+     }
+ 
++    // CraftBukkit start
++    public void loadCallback() {
++        if (this.loadedTicketLevel) { LOGGER.error("Double calling chunk load!", new Throwable()); } // Paper
++        this.loadedTicketLevel = true; // Paper
++        org.bukkit.Server server = this.level.getCraftServer();
++        if (server != null) {
++            org.bukkit.Chunk bukkitChunk = new org.bukkit.craftbukkit.CraftChunk(this);
++            server.getPluginManager().callEvent(new org.bukkit.event.world.ChunkLoadEvent(bukkitChunk, this.needsDecoration));
++            org.bukkit.craftbukkit.event.CraftEventFactory.callEntitiesLoadEvent(this.level, this.chunkPos, ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(this.chunkPos.x(), this.chunkPos.z()).getEntityChunk().getAllEntities()); // Paper - rewrite chunk system
++            if (this.needsDecoration) {
++                this.needsDecoration = false;
++                java.util.Random random = new java.util.Random();
++                random.setSeed(((ServerLevel) this.level).getSeed()); // Paper - 26.4 level seed moved to ServerLevel
++                long xRand = random.nextLong() / 2L * 2L + 1L;
++                long zRand = random.nextLong() / 2L * 2L + 1L;
++                random.setSeed((long)this.chunkPos.x() * xRand + (long)this.chunkPos.z() * zRand ^ ((ServerLevel) this.level).getSeed());
++                org.bukkit.World world = this.level.getWorld();
++                if (world != null) {
++                    this.level.populating = true;
++                    try {
++                        for (org.bukkit.generator.BlockPopulator populator : world.getPopulators()) {
++                            populator.populate(world, random, bukkitChunk);
++                        }
++                    } finally {
++                        this.level.populating = false;
++                    }
++                }
++                server.getPluginManager().callEvent(new org.bukkit.event.world.ChunkPopulateEvent(bukkitChunk));
++            }
++        }
++    }
++
++    public void unloadCallback() {
++        if (!this.loadedTicketLevel) { LOGGER.error("Double calling chunk unload!", new Throwable()); } // Paper
++        org.bukkit.Server server = this.level.getCraftServer();
++        org.bukkit.craftbukkit.event.CraftEventFactory.callEntitiesUnloadEvent(this.level, this.chunkPos, ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(this.chunkPos.x(), this.chunkPos.z()).getEntityChunk().getAllEntities()); // Paper - rewrite chunk system
++        org.bukkit.Chunk bukkitChunk = new org.bukkit.craftbukkit.CraftChunk(this);
++        org.bukkit.event.world.ChunkUnloadEvent unloadEvent = new org.bukkit.event.world.ChunkUnloadEvent(bukkitChunk, true); // Paper - force save true
++        server.getPluginManager().callEvent(unloadEvent);
++        this.mustNotSave = !unloadEvent.isSaveChunk();
++        this.loadedTicketLevel = false; // Paper
++    }
++    // CraftBukkit end
++
+     public Level getLevel() {
+         return this.level;
+     }
+@@ -579,6 +_,7 @@
+ 
+         this.pendingBlockEntities.clear();
+         this.upgradeData.upgrade(this);
++        this.moonrise$postProcessingDone = true;
+     }
+ 
+     private @Nullable BlockEntity promotePendingBlockEntity(BlockPos pos, CompoundTag tag) {
 @@ -660,6 +_,8 @@
      }
  

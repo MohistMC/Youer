@@ -9,24 +9,12 @@
                          .then(
                              Commands.literal("*")
                                  .executes(c -> resetAllSequences(c.getSource()))
-@@ -82,13 +_,13 @@
-                             Commands.argument("sequence", IdentifierArgument.id())
-                                 .suggests(SUGGEST_RANDOM_SEQUENCE)
-                                 .executes(c -> resetSequence(c.getSource(), IdentifierArgument.getId(c, "sequence")))
--                                .then(
--                                    Commands.argument("seed", IntegerArgument.integer())
--                                        .executes(
--                                            c -> resetSequence(
--                                                c.getSource(), IdentifierArgument.getId(c, "sequence"), IntegerArgument.getInteger(c, "seed"), true, true
--                                            )
--                                        )
-+                    .then(
-+                        Commands.argument("sequence", IdentifierArgument.id())
-+                            .suggests(RandomCommand::suggestRandomSequence)
-+                            .requires(stack -> stack.getBukkitSender().hasPermission("minecraft.command.random.sequence." + (announce ? "roll" : "value")))
-+                            .executes(
-+                                c -> randomSample(c.getSource(), RangeArgument.Ints.getRange(c, "range"), IdentifierArgument.getId(c, "sequence"), announce)
-+                            )
-                                         .then(
-                                             Commands.argument("includeWorldSeed", BooleanArgument.bool())
-                                                 .executes(
+@@ -127,7 +_,7 @@
+                     .then(
+                         Commands.argument("sequence", IdentifierArgument.id())
+                             .suggests(SUGGEST_RANDOM_SEQUENCE)
+-                            .requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS))
++                            .requires(new io.papermc.paper.command.brigadier.BukkitPermissionPredicate<>("minecraft.command.random.sequence." + (announce ? "roll" : "value"))) // Paper - specific permissions for sub command
+                             .executes(
+                                 c -> randomSample(c.getSource(), RangeArgument.Ints.getRange(c, "range"), IdentifierArgument.getId(c, "sequence"), announce)
+                             )

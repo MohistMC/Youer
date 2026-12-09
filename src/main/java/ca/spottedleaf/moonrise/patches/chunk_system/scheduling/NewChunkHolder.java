@@ -639,6 +639,10 @@ public final class NewChunkHolder {
 
     // ticket level state
     private int oldTicketLevel = ChunkHolderManager.MAX_TICKET_LEVEL + 1;
+
+    public int moonrise$getOldTicketLevel() {
+        return this.oldTicketLevel;
+    }
     private int currentTicketLevel = ChunkHolderManager.MAX_TICKET_LEVEL + 1;
 
     public int getTicketLevel() {

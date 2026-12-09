@@ -7,6 +7,14 @@
  import net.minecraft.core.BlockPos;
  import net.minecraft.core.Direction;
  import net.minecraft.core.particles.ParticleTypes;
+@@ -22,6 +_,7 @@
+ import net.minecraft.world.level.block.LiquidBlock;
+ import net.minecraft.world.level.block.state.BlockState;
+ import net.minecraft.world.level.gamerules.GameRules;
++import java.util.Properties;
+ 
+ public class LavaFluid extends FlowingFluid {
+     public static final int LIGHT_EMISSION = 15;
 @@ -78,7 +_,14 @@
                      BlockState blockState = level.getBlockState(testPos);
                      if (blockState.isAir()) {
@@ -80,11 +88,10 @@
      private boolean isFlammable(LevelReader level, BlockPos pos) {
          return level.isInsideBuildHeight(pos.getY()) && !level.hasChunkAt(pos) ? false : level.getBlockState(pos).ignitedByLava();
      }
-@@ -153,7 +_,19 @@
+@@ -151,9 +_,21 @@
+         return state.getHeight(level, pos) >= 0.44444445F && other.is(FluidTags.WATER);
+     }
  
-     @Override
-     public int getTickDelay(LevelReader level) {
--        return isFastLava(level) ? 10 : 30;
 +    // DivineMC start - Lag compensation
 +    private int lagCompensation(int original, ServerLevel level) {
 +        return TPSUtil.tt20(original, true, level);
@@ -92,6 +99,9 @@
 +    // DivineMC end - Lag compensation
 +
 +        // DivineMC start - Lag compensation
+     @Override
+     public int getTickDelay(LevelReader level) {
+-        return isFastLava(level) ? 10 : 30;
 +        int original = level.getWorldBorder().world != null ? (isFastLava(level) ? level.getWorldBorder().world.purpurConfig.lavaSpeedNether : level.getWorldBorder().world.purpurConfig.lavaSpeedNotNether) : (isFastLava(level) ? 10 : 30); // Purpur - Make lava flow speed configurable
 +        if (level instanceof ServerLevel serverLevel) {
 +            return lagCompensation(original, serverLevel);
@@ -101,12 +111,11 @@
      }
  
      @Override
-@@ -175,6 +_,13 @@
+@@ -175,6 +_,12 @@
          level.levelEvent(1501, pos, 0);
      }
  
 +    // Purpur start - Implement infinite liquids
-+    @Override
 +    protected int getRequiredSources(Level level) {
 +        return level.purpurConfig.lavaInfiniteRequiredSources;
 +    }
@@ -115,12 +124,9 @@
      @Override
      protected boolean canConvertToSource(ServerLevel level) {
          return level.getGameRules().get(GameRules.LAVA_SOURCE_CONVERSION);
-@@ -184,9 +_,13 @@
-     protected void spreadTo(LevelAccessor level, BlockPos pos, BlockState state, Direction direction, FluidState target) {
-         if (direction == Direction.DOWN) {
+@@ -186,7 +_,11 @@
              FluidState fluidState = level.getFluidState(pos);
--            if (fluidState.is(FluidTags.WATER)) {
-+            if (this.is(FluidTags.LAVA) && fluidState.is(FluidTags.WATER)) {
+             if (fluidState.is(FluidTags.WATER)) {
                  if (state.getBlock() instanceof LiquidBlock) {
 -                    level.setBlockAndUpdate(pos, Blocks.STONE.defaultBlockState());
 +                    // CraftBukkit start

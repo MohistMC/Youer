@@ -355,7 +355,35 @@ public class CraftMetaItem implements ItemMeta, Damageable, Repairable, BlockDat
     private static final CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new CraftPersistentDataTypeRegistry();
 
     private CompoundTag customTag;
-    protected DataComponentPatch.Builder unhandledTags = DataComponentPatch.builder();
+    protected DataComponentPatch unhandledTags = DataComponentPatch.EMPTY;
+
+    private void unhandledSet(final DataComponentType<?> type, final Object value) {
+        DataComponentPatch.Builder builder = this.unhandledBuilder();
+        builder.set((DataComponentType) type, value);
+        this.unhandledTags = builder.build();
+    }
+
+    private void unhandledClear(final DataComponentType<?> type) {
+        DataComponentPatch.Builder builder = DataComponentPatch.builder();
+        this.unhandledTags.map.forEach((key, value) -> {
+            if (key != type) {
+                if (Removed.isRemoved(value)) builder.remove((DataComponentType) key); else builder.set((DataComponentType) key, value);
+            }
+        });
+        this.unhandledTags = builder.build();
+    }
+
+    void unhandledClearType(final DataComponentType<?> type) { // Paper - helper for subclasses
+        this.unhandledClear(type);
+    }
+
+    private DataComponentPatch.Builder unhandledBuilder() {
+        DataComponentPatch.Builder builder = DataComponentPatch.builder();
+        this.unhandledTags.map.forEach((key, value) -> {
+            if (Removed.isRemoved(value)) builder.remove((DataComponentType) key); else builder.set((DataComponentType) key, value);
+        });
+        return builder;
+    }
     private Set<DataComponentType<?>> removedTags = Sets.newHashSet();
     private CraftPersistentDataContainer persistentDataContainer = new CraftPersistentDataContainer(CraftMetaItem.DATA_TYPE_REGISTRY);
 
@@ -419,7 +447,7 @@ public class CraftMetaItem implements ItemMeta, Damageable, Repairable, BlockDat
         }
         this.damage = meta.damage;
         this.maxDamage = meta.maxDamage;
-        this.unhandledTags.copy(meta.unhandledTags.build());
+        this.unhandledTags = meta.unhandledTags;
         this.removedTags.addAll(meta.removedTags);
         this.persistentDataContainer.putAll(meta.persistentDataContainer.getTagsCloned()); // Paper - deep clone NBT tags
         this.canPlaceOnPredicates = meta.canPlaceOnPredicates;
@@ -553,7 +581,7 @@ public class CraftMetaItem implements ItemMeta, Damageable, Repairable, BlockDat
             final Object value = key.getValue();
             if (!handledComponents.contains(key.getKey())) {
                 if (Removed.isNotRemoved(value)) {
-                    this.unhandledTags.set((DataComponentType) key.getKey(), value);
+                    this.unhandledSet((DataComponentType) key.getKey(), value);
                 }
             }
 
@@ -775,14 +803,14 @@ public class CraftMetaItem implements ItemMeta, Damageable, Repairable, BlockDat
                 getOrEmpty(unhandledPatch, CraftMetaItem.CAN_BREAK).ifPresent(data -> {
                     this.canBreakPredicates = List.copyOf(data.predicates);
                 });
-                this.unhandledTags.copy(unhandledPatch.forget(type -> type == CraftMetaItem.CAN_PLACE_ON.TYPE || type == CraftMetaItem.CAN_BREAK.TYPE));
+                this.unhandledTags = unhandledPatch.forget(type -> type == CraftMetaItem.CAN_PLACE_ON.TYPE || type == CraftMetaItem.CAN_BREAK.TYPE);
 
                 for (Entry<DataComponentType<?>, Object> entry : unhandledPatch.map.entrySet()) {
                     // Move removed unhandled tags to dedicated removedTags
                     if (Removed.isRemoved(entry.getValue())) {
                         DataComponentType<?> key = entry.getKey();
 
-                        this.unhandledTags.clear(key);
+                        this.unhandledClear(key);
                         this.removedTags.add(key);
                     }
                 }
@@ -1054,15 +1082,16 @@ public class CraftMetaItem implements ItemMeta, Damageable, Repairable, BlockDat
             tag.put(CraftMetaItem.CAN_BREAK, new net.minecraft.world.item.AdventureModePredicate(this.canBreakPredicates));
         }
 
-        for (Map.Entry<DataComponentType<?>, Object> e : this.unhandledTags.build().map.entrySet()) {
+        for (Map.Entry<DataComponentType<?>, Object> e : this.unhandledTags.map.entrySet()) {
             final Object value = e.getValue();
             if (Removed.isNotRemoved(value)) {
                 tag.builder.set((DataComponentType) e.getKey(), value);
             }
         }
 
+        DataComponentPatch currentPatch = tag.builder.build();
         for (DataComponentType<?> removed : this.removedTags) {
-            if (!tag.builder.isSet(removed)) {
+            if (!currentPatch.map.containsKey(removed)) {
                 tag.builder.remove(removed);
             }
         }
@@ -1138,7 +1167,7 @@ public class CraftMetaItem implements ItemMeta, Damageable, Repairable, BlockDat
 
     @Overridden
     boolean isEmpty() {
-        return !(this.hasDisplayName() || this.hasItemName() || this.hasLocalizedName() || this.hasEnchants() || (this.lore != null) || this.hasCustomModelDataComponent() || this.hasEnchantable() || this.hasBlockData() || this.hasRepairCost() || !this.unhandledTags.build().isEmpty() || !this.removedTags.isEmpty() || !this.persistentDataContainer.isEmpty() || this.hasAnyItemFlag() || this.isHideTooltip() || this.hasTooltipStyle() || this.hasItemModel() || this.isUnbreakable() || this.hasEnchantmentGlintOverride() || this.isGlider() || this.hasDamageResistant() || this.hasMaxStackSize() || this.hasRarity() || this.hasUseRemainder() || this.hasUseCooldown() || this.hasFood() || this.hasTool() || this.hasJukeboxPlayable() || this.hasEquippable() || this.hasDamageValue() || this.hasMaxDamage() || this.hasAttributeModifiers() || this.customTag != null || this.canPlaceOnPredicates != null || this.canBreakPredicates != null);
+        return !(this.hasDisplayName() || this.hasItemName() || this.hasLocalizedName() || this.hasEnchants() || (this.lore != null) || this.hasCustomModelDataComponent() || this.hasEnchantable() || this.hasBlockData() || this.hasRepairCost() || !this.unhandledTags.isEmpty() || !this.removedTags.isEmpty() || !this.persistentDataContainer.isEmpty() || this.hasAnyItemFlag() || this.isHideTooltip() || this.hasTooltipStyle() || this.hasItemModel() || this.isUnbreakable() || this.hasEnchantmentGlintOverride() || this.isGlider() || this.hasDamageResistant() || this.hasMaxStackSize() || this.hasRarity() || this.hasUseRemainder() || this.hasUseCooldown() || this.hasFood() || this.hasTool() || this.hasJukeboxPlayable() || this.hasEquippable() || this.hasDamageValue() || this.hasMaxDamage() || this.hasAttributeModifiers() || this.customTag != null || this.canPlaceOnPredicates != null || this.canBreakPredicates != null);
     }
 
     @Override
@@ -2289,15 +2318,15 @@ public class CraftMetaItem implements ItemMeta, Damageable, Repairable, BlockDat
 
         final boolean canBreakAddToUnhandled = this.canBreakPredicates != null && !this.canBreakPredicates.isEmpty();
         if (canBreakAddToUnhandled) {
-            this.unhandledTags.set(DataComponents.CAN_BREAK, new net.minecraft.world.item.AdventureModePredicate(this.canBreakPredicates));
+            this.unhandledSet(DataComponents.CAN_BREAK, new net.minecraft.world.item.AdventureModePredicate(this.canBreakPredicates));
         }
         final boolean canPlaceOnAddToUnhandled = this.canPlaceOnPredicates != null && !this.canPlaceOnPredicates.isEmpty();
         if (canPlaceOnAddToUnhandled) {
-            this.unhandledTags.set(DataComponents.CAN_PLACE_ON, new net.minecraft.world.item.AdventureModePredicate(this.canPlaceOnPredicates));
+            this.unhandledSet(DataComponents.CAN_PLACE_ON, new net.minecraft.world.item.AdventureModePredicate(this.canPlaceOnPredicates));
         }
 
         if (!this.unhandledTags.isEmpty()) {
-            net.minecraft.nbt.Tag unhandled = DataComponentPatch.CODEC.encodeStart(CraftRegistry.getMinecraftRegistry().createSerializationContext(NbtOps.INSTANCE), this.unhandledTags.build()).getOrThrow(IllegalStateException::new);
+            net.minecraft.nbt.Tag unhandled = DataComponentPatch.CODEC.encodeStart(CraftRegistry.getMinecraftRegistry().createSerializationContext(NbtOps.INSTANCE), this.unhandledTags).getOrThrow(IllegalStateException::new);
             try {
                 ByteArrayOutputStream buf = new ByteArrayOutputStream();
                 NbtIo.writeCompressed((CompoundTag) unhandled, buf);
@@ -2308,10 +2337,10 @@ public class CraftMetaItem implements ItemMeta, Damageable, Repairable, BlockDat
         }
 
         if (canBreakAddToUnhandled) {
-            this.unhandledTags.clear(DataComponents.CAN_BREAK);
+            this.unhandledClear(DataComponents.CAN_BREAK);
         }
         if (canPlaceOnAddToUnhandled) {
-            this.unhandledTags.clear(DataComponents.CAN_PLACE_ON);
+            this.unhandledClear(DataComponents.CAN_PLACE_ON);
         }
 
         if (!this.removedTags.isEmpty()) {

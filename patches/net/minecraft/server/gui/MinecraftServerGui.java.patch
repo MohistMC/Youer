@@ -1,11 +1,14 @@
 --- a/net/minecraft/server/gui/MinecraftServerGui.java
 +++ b/net/minecraft/server/gui/MinecraftServerGui.java
-@@ -39,6 +_,8 @@
+@@ -39,6 +_,11 @@
      private Thread logAppenderThread;
      private final Collection<Runnable> finalizers = new ArrayList<>();
      private final AtomicBoolean isClosing = new AtomicBoolean();
 +    /// Neo: countdown latch used to block logging until the GUI is fully configured
 +    private final java.util.concurrent.CountDownLatch startupLatch = new java.util.concurrent.CountDownLatch(1);
++    private final java.util.List<String> history = new java.util.ArrayList<>(); // Purpur - GUI Improvements
++    private int historyIndex = -1; // Purpur - GUI Improvements
++    private String currentCommand = ""; // Purpur - GUI Improvements
  
      public static MinecraftServerGui showFrameFor(DedicatedServer server) {
          try {
@@ -45,12 +48,10 @@
          JScrollPane scrollPane = new JScrollPane(chatArea, 22, 30);
          chatArea.setEditable(false);
          chatArea.setFont(MONOSPACED);
-@@ -112,11 +_,44 @@
-         chatField.addActionListener(event -> {
+@@ -113,10 +_,43 @@
              String text = chatField.getText().trim();
              if (!text.isEmpty()) {
--                this.server.handleConsoleInput(text);
-+                this.server.handleConsoleInput(text, this.server.createCommandSourceStack());
+                 this.server.handleConsoleInput(text);
 +                // Purpur start - GUI Improvements
 +                history.add(text);
 +                historyIndex = -1;
@@ -99,10 +100,12 @@
      }
  
      public void close() {
-@@ -151,6 +_,11 @@
+@@ -150,21 +_,22 @@
+         this.finalizers.forEach(Runnable::run);
      }
  
-     public void print(JTextArea console, JScrollPane scrollPane, String line) {
+-    public void print(JTextArea console, JScrollPane scrollPane, String line) {
++    public void print(org.purpurmc.purpur.gui.JColorTextPane console, JScrollPane scrollPane, String line) {
 +        try {
 +            // Neo: prevent logging until the GUI is fully configured
 +            this.startupLatch.await();
@@ -111,3 +114,18 @@
          if (!SwingUtilities.isEventDispatchThread()) {
              SwingUtilities.invokeLater(() -> this.print(console, scrollPane, line));
          } else {
+-            Document document = console.getDocument();
+             JScrollBar scrollBar = scrollPane.getVerticalScrollBar();
+             boolean shouldScroll = false;
+             if (scrollPane.getViewport().getView() == console) {
+                 shouldScroll = scrollBar.getValue() + scrollBar.getSize().getHeight() + MONOSPACED.getSize() * 4 > scrollBar.getMaximum();
+             }
+ 
+-            try {
+-                document.insertString(document.getLength(), line, null);
+-            } catch (BadLocationException var8) {
+-            }
++            console.append(line);
+ 
+             if (shouldScroll) {
+                 scrollBar.setValue(Integer.MAX_VALUE);

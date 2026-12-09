@@ -90,7 +90,7 @@ public class GameData {
             try {
                 ResourceKey<? extends Registry<?>> registryKey = ResourceKey.createRegistryKey(rootRegistryName);
                 Registry<?> registry = Objects.requireNonNull(BuiltInRegistries.REGISTRY.getValue(rootRegistryName));
-                RegisterEvent registerEvent = new RegisterEvent(registryKey, registry);
+                RegisterEvent registerEvent = new RegisterEvent(registry);
 
                 StartupNotificationManager.modLoaderMessage("REGISTERING " + registryKey.identifier());
 

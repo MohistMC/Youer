@@ -1,25 +1,73 @@
 --- a/net/minecraft/world/entity/decoration/ArmorStand.java
 +++ b/net/minecraft/world/entity/decoration/ArmorStand.java
-@@ -89,7 +_,7 @@
-     private static final boolean DEFAULT_MARKER = false;
+@@ -90,9 +_,16 @@
      private boolean invisible = false;
      public long lastHit;
--    public int disabledSlots = 0;
-+    private int disabledSlots = 0;
+     public int disabledSlots = 0;
++    public boolean canMove = true; // Paper
++    // Paper start - Allow ArmorStands not to tick
++    public boolean canTick = true;
++    public boolean canTickSetByAPI = false;
++    private boolean noTickEquipmentDirty = false;
++    // Paper end - Allow ArmorStands not to tick
  
      public ArmorStand(EntityType<? extends ArmorStand> type, Level level) {
          super(type, level);
-@@ -168,7 +_,13 @@
++        if (level != null) this.canTick = level.paperConfig().entities.armorStands.tick; // Paper - Allow ArmorStands not to tick
+     }
+ 
+     public ArmorStand(Level level, double x, double y, double z) {
+@@ -104,6 +_,13 @@
+         return createLivingAttributes().add(Attributes.STEP_HEIGHT, 0.0);
+     }
+ 
++    // CraftBukkit start - SPIGOT-3607, SPIGOT-3637
++    @Override
++    public float getBukkitYaw() {
++        return this.getYRot();
++    }
++    // CraftBukkit end
++
+     @Override
+     public void refreshDimensions() {
+         double oldX = this.getX();
+@@ -139,6 +_,14 @@
+         return slot != EquipmentSlot.BODY && slot != EquipmentSlot.SADDLE && !this.isDisabled(slot);
+     }
+ 
++    // Paper start - Allow ArmorStands not to tick; Still update equipment
++    @Override
++    public void setItemSlot(EquipmentSlot slot, ItemStack stack, boolean silent) {
++        super.setItemSlot(slot, stack, silent);
++        this.noTickEquipmentDirty = true;
++    }
++    // Paper end - Allow ArmorStands not to tick; Still update equipment
++
+     @Override
+     protected void addAdditionalSaveData(ValueOutput output) {
+         super.addAdditionalSaveData(output);
+@@ -152,6 +_,7 @@
+         }
+ 
+         output.store("Pose", ArmorStand.ArmorStandPose.CODEC, this.getArmorStandPose());
++        if (this.canTickSetByAPI) output.putBoolean("Paper.CanTickOverride", this.canTick); // Paper - Allow ArmorStands not to tick
      }
  
      @Override
--    public boolean isPushable() {
+@@ -165,10 +_,14 @@
+         this.setMarker(input.getBooleanOr("Marker", false));
+         this.noPhysics = !this.hasPhysics();
+         input.read("Pose", ArmorStand.ArmorStandPose.CODEC).ifPresent(this::setArmorStandPose);
 +        // Paper start - Allow ArmorStands not to tick
 +        if (input.getInt("Paper.CanTickOverride").isPresent()) { // Check if is set
 +            this.canTick = input.getBooleanOr("Paper.CanTickOverride", true);
 +            this.canTickSetByAPI = true;
 +        }
 +        // Paper end - Allow ArmorStands not to tick
+     }
+-
+-    @Override
+-    public boolean isPushable() {
 +    public boolean isCollidable(boolean ignoreClimbing) { // Paper - Climbing should not bypass cramming gamerule
          return false;
      }
@@ -34,45 +82,96 @@
              if (this.distanceToSqr(entity) <= 0.2) {
                  entity.push(this);
              }
-@@ -244,7 +_,7 @@
-         return slotClicked;
-     }
+@@ -258,6 +_,20 @@
+             return false;
+         }
  
--    public boolean isDisabled(EquipmentSlot slot) {
-+    private boolean isDisabled(EquipmentSlot slot) {
-         return (this.disabledSlots & 1 << slot.getFilterBit(0)) != 0 || slot.getType() == EquipmentSlot.Type.HAND && !this.showArms();
-     }
++        // CraftBukkit start
++        org.bukkit.inventory.ItemStack armorStandItem = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(itemStack);
++        org.bukkit.inventory.ItemStack playerHeldItem = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(playerItemStack);
++        org.bukkit.entity.Player player1 = (org.bukkit.entity.Player) player.getBukkitEntity();
++        org.bukkit.entity.ArmorStand self = (org.bukkit.entity.ArmorStand) this.getBukkitEntity();
++        org.bukkit.inventory.EquipmentSlot slot1 = org.bukkit.craftbukkit.CraftEquipmentSlot.getSlot(slot);
++        org.bukkit.inventory.EquipmentSlot hand1 = org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(hand);
++        org.bukkit.event.player.PlayerArmorStandManipulateEvent armorStandManipulateEvent = new org.bukkit.event.player.PlayerArmorStandManipulateEvent(player1, self, playerHeldItem, armorStandItem, slot1, hand1);
++        this.level().getCraftServer().getPluginManager().callEvent(armorStandManipulateEvent);
++        if (armorStandManipulateEvent.isCancelled()) {
++            return true;
++        }
++        // CraftBukkit end
++
+         if (player.hasInfiniteMaterials() && itemStack.isEmpty() && !playerItemStack.isEmpty()) {
+             this.setItemSlot(slot, playerItemStack.copyWithCount(1));
+             return true;
+@@ -288,21 +_,36 @@
+         }
  
-@@ -495,7 +_,7 @@
-         return this.isMarker();
-     }
+         if (source.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
++            // CraftBukkit start
++            if (org.bukkit.craftbukkit.event.CraftEventFactory.handleNonLivingEntityDamageEvent(this, source, damage)) {
++                return false;
++            }
++            // CraftBukkit end
+             this.kill(level, source);
+             return false;
+         }
  
--    public void setSmall(boolean value) {
-+    private void setSmall(boolean value) {
-         this.entityData.set(DATA_CLIENT_FLAGS, this.setBit(this.entityData.get(DATA_CLIENT_FLAGS), 1, value));
-     }
+-        if (this.isInvulnerableTo(level, source) || this.invisible || this.isMarker()) {
++        if (this.isInvulnerableTo(level, source) /*|| this.invisible*/ || this.isMarker()) { // CraftBukkit
+             return false;
+         }
  
-@@ -519,7 +_,7 @@
-         return (this.entityData.get(DATA_CLIENT_FLAGS) & 8) == 0;
-     }
+         if (source.is(DamageTypeTags.IS_EXPLOSION)) {
++            // CraftBukkit start
++            if (org.bukkit.craftbukkit.event.CraftEventFactory.handleNonLivingEntityDamageEvent(this, source, damage, true, this.invisible)) {
++                return false;
++            }
++            // CraftBukkit end
+             this.brokenByAnything(level, source);
+             this.kill(level, source);
+             return false;
+         }
  
--    public void setMarker(boolean value) {
-+    private void setMarker(boolean value) {
-         this.entityData.set(DATA_CLIENT_FLAGS, this.setBit(this.entityData.get(DATA_CLIENT_FLAGS), 16, value));
-     }
+         if (source.is(DamageTypeTags.IGNITES_ARMOR_STANDS)) {
++            // CraftBukkit start
++            if (org.bukkit.craftbukkit.event.CraftEventFactory.handleNonLivingEntityDamageEvent(this, source, damage, true, this.invisible)) {
++                return false;
++            }
++            // CraftBukkit end
+             if (this.isOnFire()) {
+                 this.causeDamage(level, source, 0.15F);
+             } else {
+@@ -311,9 +_,19 @@
  
-@@ -606,12 +_,12 @@
+             return false;
+         } else if (source.is(DamageTypeTags.BURNS_ARMOR_STANDS) && this.getHealth() > 0.5F) {
++            // CraftBukkit start
++            if (org.bukkit.craftbukkit.event.CraftEventFactory.handleNonLivingEntityDamageEvent(this, source, damage, true, this.invisible)) {
++                return false;
++            }
++            // CraftBukkit end
+             this.causeDamage(level, source, 4.0F);
+             return false;
+         } else {
++            // CraftBukkit start
++            if (org.bukkit.craftbukkit.event.CraftEventFactory.handleNonLivingEntityDamageEvent(this, source, damage, true, this.invisible)) {
++                return false;
++            }
++            // CraftBukkit end
+             boolean allowIncrementalBreaking = source.is(DamageTypeTags.CAN_BREAK_ARMOR_STAND);
+             boolean shouldKill = source.is(DamageTypeTags.ALWAYS_KILLS_ARMOR_STANDS);
+             if (!allowIncrementalBreaking && !shouldKill) {
+@@ -723,4 +_,13 @@
+                 .apply(i, ArmorStand.ArmorStandPose::new)
+         );
      }
- 
-     @Override
--    public @Nullable SoundEvent getHurtSound(DamageSource source) {
-+    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.ARMOR_STAND_HIT;
-     }
- 
-     @Override
--    public @Nullable SoundEvent getDeathSound() {
-+    protected @Nullable SoundEvent getDeathSound() {
-         return SoundEvents.ARMOR_STAND_BREAK;
-     }
- 
++
++    // Paper start
++    @Override
++    public void move(net.minecraft.world.entity.MoverType type, Vec3 movement) {
++        if (this.canMove) {
++            super.move(type, movement);
++        }
++    }
++    // Paper end
+ }

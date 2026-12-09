@@ -1,26 +1,45 @@
 --- a/net/minecraft/server/dedicated/DedicatedServer.java
 +++ b/net/minecraft/server/dedicated/DedicatedServer.java
-@@ -83,14 +_,17 @@
+@@ -74,6 +_,7 @@
+ import net.minecraft.world.level.storage.LevelStorageSource;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
++import java.util.LinkedHashMap;
+ 
+ public class DedicatedServer extends MinecraftServer implements ServerInterface {
+     private static final Logger LOGGER = LogUtils.getLogger();
+@@ -81,18 +_,20 @@
+     private static final int CONVERSION_RETRIES = 2;
+     private final Queue<String> consoleInput = new ConcurrentLinkedQueue<>();
      private @Nullable QueryThreadGs4 queryThreadGs4;
-     private final RconConsoleSource rconConsoleSource;
+-    private final RconConsoleSource rconConsoleSource;
++    // private final RconConsoleSource rconConsoleSource; // CraftBukkit - remove field
      private @Nullable RconThread rconThread;
 -    public DedicatedServerSettings settings;
-+    private final DedicatedServerSettings settings;
++    public final DedicatedServerSettings settings;
      private @Nullable MinecraftServerGui gui;
      private final @Nullable ServerTextFilter serverTextFilter;
      private @Nullable RemoteSampleLogger tickTimeLogger;
      private boolean isTickTimeLoggingEnabled;
--    public ServerLinks serverLinks;
-+    private final ServerLinks serverLinks;
+     public ServerLinks serverLinks;
      private final Map<String, String> codeOfConductTexts;
 -    private final @Nullable ManagementServer jsonRpcServer;
 +    private @Nullable ManagementServer jsonRpcServer;
 +    private net.neoforged.neoforge.server.dedicated.@Nullable DedicatedLanServerPinger dediLanPinger;
-+        joptsimple.OptionSet options, WorldLoader.DataLoadContext worldLoader,
-+    private net.neoforged.neoforge.server.dedicated.@Nullable DedicatedLanServerPinger dediLanPinger;
  
      public DedicatedServer(
++        joptsimple.OptionSet options, net.minecraft.server.WorldLoader.DataLoadContext worldLoader, // CraftBukkit - Signature changed
          Thread serverThread,
+         LevelStorageSource.LevelStorageAccess levelStorageSource,
+         PackRepository packRepository,
+@@ -105,6 +_,7 @@
+         NotificationManager notificationManager
+     ) {
+         super(
++            options, worldLoader, // CraftBukkit - Signature changed
+             serverThread,
+             levelStorageSource,
+             packRepository,
 @@ -119,7 +_,8 @@
              settings.getProperties().keyRotationPeriodSeconds * TimeUtil.MILLISECONDS_PER_SECOND
          );
@@ -56,7 +75,8 @@
          this.services.nameToIdCache().resolveOfflineUsers(!this.usesAuthentication());
 +        net.neoforged.neoforge.server.ServerLifecycleHooks.handleServerAboutToStart(this);
          LOGGER.info("Preparing level \"{}\"", this.getLevelIdName());
-         this.loadLevel();
+-        this.loadLevel();
++        this.loadLevel(this.storageSource.getLevelId()); // CraftBukkit
          long elapsed = Util.getNanos() - levelNanoTime;
          String time = String.format(Locale.ROOT, "%.3fs", elapsed / 1.0E9);
          LOGGER.info("Done ({})! For help, type \"help\"", time);
@@ -74,7 +94,7 @@
              Thread watchdog = new Thread(new ServerWatchdog(this), "Server Watchdog");
              watchdog.setUncaughtExceptionHandler(new DefaultUncaughtExceptionHandlerWithName(LOGGER));
              watchdog.setDaemon(true);
-@@ -277,6 +_,12 @@
+@@ -277,8 +_,20 @@
  
          this.saveEverything(false, true, true);
          this.notificationManager().serverStarted();
@@ -86,6 +106,22 @@
 +        net.neoforged.neoforge.server.ServerLifecycleHooks.handleServerStarting(this);
          return true;
      }
++
++    // Paper start
++    public java.io.File getPluginsFolder() {
++        return (java.io.File) this.options.valueOf("plugins");
++    }
++    // Paper end
+ 
+     @Override
+     public boolean isEnforceWhitelist() {
+@@ -297,6 +_,7 @@
+ 
+     @Override
+     public void setUsingWhitelist(boolean usingWhitelist) {
++        new com.destroystokyo.paper.event.server.WhitelistToggleEvent(usingWhitelist).callEvent(); // Paper - WhitelistToggleEvent
+         this.settings.update(p -> p.whiteList.update(this.registryAccess(), usingWhitelist));
+     }
  
 @@ -348,7 +_,7 @@
  
@@ -96,19 +132,38 @@
      }
  
      public int viewDistance() {
-@@ -413,6 +_,12 @@
-             this.queryThreadGs4.stop();
+@@ -406,11 +_,17 @@
          }
  
+         if (this.rconThread != null) {
+-            this.rconThread.stop();
++            this.rconThread.stopNonBlocking(); // Paper - don't wait for remote connections
+         }
+ 
+         if (this.queryThreadGs4 != null) {
+-            this.queryThreadGs4.stop();
++            // this.queryThreadGs4.stop(); // Paper - don't wait for remote connections
++        }
++
 +        // Neo: shut down lan pinger
 +        if (this.dediLanPinger != null) {
 +            this.dediLanPinger.interrupt();
 +            this.dediLanPinger = null;
-+        }
-+
+         }
+ 
          if (this.jsonRpcServer != null) {
-             try {
-                 this.jsonRpcServer.stop(true);
+@@ -439,6 +_,11 @@
+             if (source == null) {
+                 LOGGER.warn("Rejecting command '{}', server has not started", input);
+             } else {
++                // CraftBukkit start - ServerCommand for preprocessing
++                org.bukkit.event.server.ServerCommandEvent event = new org.bukkit.event.server.ServerCommandEvent(this.console, input);
++                if (!event.callEvent()) continue;
++                input = event.getCommand();
++                // CraftBukkit end
+                 this.getCommands().performPrefixedCommand(source, input);
+             }
+         }
 @@ -635,7 +_,11 @@
      @Override
      public boolean enforceSecureProfile() {
@@ -122,7 +177,59 @@
      }
  
      @Override
-@@ -738,7 +_,13 @@
+@@ -725,20 +_,61 @@
+ 
+     @Override
+     public String getPluginNames() {
+-        return "";
++        // CraftBukkit start - Whole method
++        StringBuilder result = new StringBuilder();
++        org.bukkit.plugin.Plugin[] plugins = this.server.getPluginManager().getPlugins();
++
++        result.append(this.server.getName());
++        result.append(" on Bukkit ");
++        result.append(this.server.getBukkitVersion());
++
++        if (plugins.length > 0 && this.server.getQueryPlugins()) {
++            result.append(": ");
++            for (int i = 0; i < plugins.length; i++) {
++                if (i > 0) {
++                    result.append("; ");
++                }
++                result.append(plugins[i].getDescription().getName());
++                result.append(" ");
++                result.append(plugins[i].getDescription().getVersion().replaceAll(";", ","));
++            }
++        }
++        return result.toString();
++        // CraftBukkit end
+     }
+ 
+     @Override
+     public String runCommand(String command) {
+-        this.rconConsoleSource.prepareForCommand();
+-        this.executeBlocking(() -> this.getCommands().performPrefixedCommand(this.rconConsoleSource.createCommandSourceStack(), command));
+-        return this.rconConsoleSource.getCommandResponse();
++        throw new UnsupportedOperationException("Not supported - remote source required.");
++    }
++
++    // CraftBukkit start - fire RemoteServerCommandEvent
++    public String runCommand(final RconConsoleSource rconConsoleSource, final String command) {
++        if (command.isBlank()) return ""; // Paper - Do not process empty rcon commands
++        rconConsoleSource.prepareForCommand();
++        this.executeBlocking(() -> {
++            CommandSourceStack wrapper = rconConsoleSource.createCommandSourceStack();
++            org.bukkit.event.server.RemoteServerCommandEvent event = new org.bukkit.event.server.RemoteServerCommandEvent(rconConsoleSource.getBukkitSender(wrapper), command);
++            this.server.getPluginManager().callEvent(event);
++            if (event.isCancelled()) {
++                return;
++            }
++            this.getCommands().performPrefixedCommand(wrapper, event.getCommand());
++        });
++        return rconConsoleSource.getCommandResponse();
++        // CraftBukkit end
+     }
+ 
      @Override
      protected void stopServer() {
          this.notificationManager().serverShuttingDown();
@@ -136,3 +243,14 @@
          Util.shutdownExecutors();
      }
  
+@@ -875,4 +_,10 @@
+     public Map<String, String> getCodeOfConducts() {
+         return this.codeOfConductTexts;
+     }
++
++    // CraftBukkit start
++    public boolean isDebugging() {
++        return this.getProperties().debug;
++    }
++    // CraftBukkit end
+ }

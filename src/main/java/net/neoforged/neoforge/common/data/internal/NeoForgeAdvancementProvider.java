@@ -239,7 +239,6 @@ public class NeoForgeAdvancementProvider extends AdvancementProvider {
             }
 
             // Paper start add method to get the value for pre-filling builders in the reg mod API
-            @Override
             public HolderLookup.Provider lookupForValueCopyViaBuilders() {
                 throw new UnsupportedOperationException("Youer does not support this method"); // TODO
             }

@@ -1,10 +1,12 @@
 --- a/net/minecraft/world/level/block/VegetationBlock.java
 +++ b/net/minecraft/world/level/block/VegetationBlock.java
-@@ -31,7 +_,22 @@
+@@ -31,15 +_,27 @@
          BlockState neighbourState,
          RandomSource random
      ) {
 -        return !state.canSurvive(level, pos)
+-            ? Blocks.AIR.defaultBlockState()
+-            : super.updateShape(state, level, ticks, pos, directionToNeighbour, neighbourPos, neighbourState, random);
 +        // CraftBukkit start
 +        if (!state.canSurvive(level, pos)) {
 +            // Suppress during worldgen
@@ -14,19 +16,11 @@
 +        }
 +        return super.updateShape(state, level, ticks, pos, directionToNeighbour, neighbourPos, neighbourState, random);
 +        // CraftBukkit end
-+        BlockState belowBlockState = level.getBlockState(below);
-+        // Neo: let the block decide whether it can sustain this plant
-+        var soilDecision = belowBlockState.canSustainPlant(level, below, Direction.UP, state);
-+        if (!soilDecision.isDefault()) {
-+            return soilDecision.isTrue();
-+        }
-+        return this.mayPlaceOn(belowBlockState, level, below);
-             ? Blocks.AIR.defaultBlockState()
-             : super.updateShape(state, level, ticks, pos, directionToNeighbour, neighbourPos, neighbourState, random);
      }
-@@ -39,7 +_,13 @@
+ 
      @Override
-     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+-    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
          BlockPos below = pos.below();
 -        return this.mayPlaceOn(level.getBlockState(below), level, below);
 +        BlockState belowBlockState = level.getBlockState(below);
@@ -39,3 +33,25 @@
      }
  
      @Override
+@@ -50,5 +_,21 @@
+     @Override
+     protected boolean isPathfindable(BlockState state, PathComputationType type) {
+         return type == PathComputationType.AIR && !this.hasCollision ? true : super.isPathfindable(state, type);
++    }
++
++    public void playerDestroyAndReplant(net.minecraft.server.level.ServerLevel level, net.minecraft.server.level.ServerPlayer player, BlockPos pos, BlockState state, net.minecraft.world.level.block.entity.BlockEntity blockEntity, net.minecraft.world.item.ItemStack destroyedWith, net.minecraft.world.level.ItemLike itemToReplant) {
++        player.awardStat(net.minecraft.stats.Stats.BLOCK_MINED.get(this));
++        player.causeFoodExhaustion(0.005F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.BLOCK_MINED);
++        java.util.List<net.minecraft.world.item.ItemStack> dropList = Block.getDrops(state, level, pos, blockEntity, player, destroyedWith);
++        boolean planted = false;
++        for (net.minecraft.world.item.ItemStack itemToDrop : dropList) {
++            if (!planted && itemToDrop.getItem() == itemToReplant.asItem()) {
++                level.setBlock(pos, this.defaultBlockState(), 3);
++                itemToDrop.shrink(1);
++                planted = true;
++            }
++            Block.popResource(level, pos, itemToDrop);
++        }
++        state.spawnAfterBreak(level, pos, destroyedWith, true, player);
+     }
+ }

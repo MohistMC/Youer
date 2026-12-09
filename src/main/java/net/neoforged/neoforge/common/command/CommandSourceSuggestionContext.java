@@ -48,6 +48,11 @@ public class CommandSourceSuggestionContext implements SuggestionContext {
     }
 
     @Override
+    public CommandSourceStack legacyCommandSourceStack() { // Paper - brigadier API
+        return this.commandSourceStack;
+    }
+
+    @Override
     public Vec3 position() {
         return this.commandSourceStack.getPosition();
     }

@@ -1,18 +1,12 @@
 --- a/net/minecraft/world/entity/animal/fox/Fox.java
 +++ b/net/minecraft/world/entity/animal/fox/Fox.java
-@@ -115,10 +_,10 @@
-     private static final int FLAG_SLEEPING = 32;
-     private static final int FLAG_FACEPLANTED = 64;
-     private static final int FLAG_DEFENDING = 128;
--    public static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_TRUSTED_ID_0 = SynchedEntityData.defineId(
-+    private static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_TRUSTED_ID_0 = SynchedEntityData.defineId(
-         Fox.class, EntityDataSerializers.OPTIONAL_LIVING_ENTITY_REFERENCE
-     );
--    public static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_TRUSTED_ID_1 = SynchedEntityData.defineId(
-+    private static final EntityDataAccessor<Optional<EntityReference<LivingEntity>>> DATA_TRUSTED_ID_1 = SynchedEntityData.defineId(
-         Fox.class, EntityDataSerializers.OPTIONAL_LIVING_ENTITY_REFERENCE
-     );
-     private static final Predicate<ItemEntity> ALLOWED_ITEMS = e -> !e.hasPickUpDelay() && e.isAlive();
+@@ -1,5 +_,6 @@
+ package net.minecraft.world.entity.animal.fox;
+ 
++import org.bukkit.event.entity.EntityRemoveEvent;
+ import com.mojang.serialization.Codec;
+ import java.util.EnumSet;
+ import java.util.List;
 @@ -329,7 +_,8 @@
          return baby;
      }
@@ -21,15 +15,6 @@
 +    // Neo: widen generic to support subclasses
 +    public static boolean checkFoxSpawnRules(EntityType<? extends Fox> type, LevelAccessor level, EntitySpawnReason spawnReason, BlockPos pos, RandomSource random) {
          return level.getBlockState(pos.below()).is(BlockTags.FOXES_SPAWNABLE_ON) && isBrightEnoughToSpawn(level, pos);
-     }
- 
-@@ -388,7 +_,7 @@
-         return Fox.Variant.byId(this.entityData.get(DATA_TYPE_ID));
-     }
- 
--    public void setVariant(Fox.Variant variant) {
-+    private void setVariant(Fox.Variant variant) {
-         this.entityData.set(DATA_TYPE_ID, variant.getId());
      }
  
 @@ -446,7 +_,7 @@
@@ -41,32 +26,16 @@
          this.setIsCrouching(input.getBooleanOr("Crouching", false));
          if (this.level() instanceof ServerLevel) {
              this.setTargetGoals();
-@@ -470,15 +_,15 @@
-         return this.getFlag(64);
+@@ -463,6 +_,11 @@
      }
  
--    public void setFaceplanted(boolean faceplanted) {
-+    private void setFaceplanted(boolean faceplanted) {
-         this.setFlag(64, faceplanted);
-     }
- 
--    public boolean isDefending() {
-+    private boolean isDefending() {
-         return this.getFlag(128);
-     }
- 
--    public void setDefending(boolean defending) {
-+    private void setDefending(boolean defending) {
-         this.setFlag(128, defending);
-     }
- 
-@@ -487,7 +_,7 @@
-         return this.getFlag(32);
-     }
- 
--    public void setSleeping(boolean sleeping) {
-+    private void setSleeping(boolean sleeping) {
-         this.setFlag(32, sleeping);
+     public void setSitting(boolean value) {
++        this.setSitting(value, true); // Paper - Add EntityToggleSitEvent
++    }
++
++    public void setSitting(boolean value, boolean fireEvent) { // Paper - Add EntityToggleSitEvent
++        if (fireEvent && !new io.papermc.paper.event.entity.EntityToggleSitEvent(this.getBukkitEntity(), value).callEvent()) return;
+         this.setFlag(1, value);
      }
  
 @@ -545,7 +_,7 @@
@@ -78,34 +47,10 @@
              this.ticksSinceEaten = 0;
          }
      }
-@@ -673,7 +_,7 @@
+@@ -703,15 +_,52 @@
+         return this.getTrustedEntities().anyMatch(trusted -> trusted.matches(entity));
      }
  
-     @Override
--    public @Nullable SoundEvent getAmbientSound() {
-+    protected @Nullable SoundEvent getAmbientSound() {
-         if (this.isSleeping()) {
-             return SoundEvents.FOX_SLEEP;
-         }
-@@ -690,12 +_,12 @@
-     }
- 
-     @Override
--    public @Nullable SoundEvent getHurtSound(DamageSource source) {
-+    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.FOX_HURT;
-     }
- 
-     @Override
--    public @Nullable SoundEvent getDeathSound() {
-+    protected @Nullable SoundEvent getDeathSound() {
-         return SoundEvents.FOX_DEATH;
-     }
- 
-@@ -705,13 +_,62 @@
- 
-     @Override
-     protected void dropAllDeathLoot(ServerLevel level, DamageSource source) {
 +    // Purpur start - Tulips change fox type
 +    @Override
 +    public net.minecraft.world.InteractionResult mobInteract(Player player, net.minecraft.world.InteractionHand hand) {
@@ -136,21 +81,11 @@
 +    }
 +    // Purpur end - Check mobGriefing Overrides
 +
-+    // Paper start - Fix MC-153010 (dropCustomDeathLoot is only called when shouldDropLoot = true)
-+    @Override
-+    protected boolean guaranteedToDropUndamaged(net.minecraft.world.entity.EquipmentSlot slot) {
-+        return slot == EquipmentSlot.MAINHAND;
-+    }
-+
-+        // Paper end
+     @Override
+     protected void dropAllDeathLoot(ServerLevel level, DamageSource source) {
 +        super.dropAllDeathLoot(level, source);
 +    }
 +
-+    /// Neo: move extra drops to dropEquipment to allow them to be captured by LivingDropsEvent
-+    @Override
-+    protected void dropEquipment(ServerLevel level) {
-+        super.dropEquipment(level);
-+    }
 +
 +    /// Neo: move extra drops to dropEquipment to allow them to be captured by LivingDropsEvent
 +    @Override
@@ -192,3 +127,14 @@
                  BlockState state = Fox.this.level().getBlockState(this.blockPos);
                  if (state.is(Blocks.SWEET_BERRY_BUSH)) {
                      this.pickSweetBerries(state);
+@@ -1526,5 +_,10 @@
+         public static Fox.Variant byBiome(Holder<Biome> biome) {
+             return biome.is(BiomeTags.SPAWNS_SNOW_FOXES) ? SNOW : RED;
+         }
++    }
++
++    @Override
++    public int getPurpurBreedTime() { // Purpur - Make entity breeding times configurable
++        return this.level().purpurConfig.foxBreedingTicks;
+     }
+ }

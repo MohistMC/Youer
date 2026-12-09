@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/item/enchantment/EnchantmentHelper.java
 +++ b/net/minecraft/world/item/enchantment/EnchantmentHelper.java
-@@ -45,14 +_,40 @@
+@@ -45,14 +_,29 @@
  import org.jspecify.annotations.Nullable;
  
  public class EnchantmentHelper {
@@ -17,27 +17,16 @@
          return enchantments.getLevel(enchantment);
      }
  
-     public static ItemEnchantments updateEnchantments(ItemStack itemStack, Consumer<ItemEnchantments.Mutable> consumer) {
-         DataComponentType<ItemEnchantments> componentType = getComponentType(itemStack);
--        ItemEnchantments oldEnchantments = itemStack.get(componentType);
-+    /**
-+     * @deprecated Neo: Use {@link #getTagEnchantmentLevel(Holder, ItemInstance)} for NBT enchantments, or {@link ItemStack#getEnchantmentLevel(Holder)} for gameplay.
-+     */
-+    @Deprecated
-+        // Neo: To reduce patch size, update this method to always check gameplay enchantments, and add getTagEnchantmentLevel as a helper for mods.
-+        return piece.getEnchantmentLevel(enchantment);
-+    }
 +
-+    /**
-+     * Gets the level of an enchantment from NBT. Use {@link ItemStack#getEnchantmentLevel(Holder)} for gameplay logic.
-+     */
-+    public static int getTagEnchantmentLevel(Holder<Enchantment> enchantment, ItemInstance piece) {
+     public static ItemEnchantments updateEnchantments(ItemStack itemStack, Consumer<ItemEnchantments.Mutable> consumer) {
 +        // Paper start - allowing updating enchantments on items without component
 +        return updateEnchantments(itemStack, consumer, false);
 +    }
 +
 +    public static ItemEnchantments updateEnchantments(final ItemStack itemStack, final Consumer<ItemEnchantments.Mutable> consumer, final boolean createComponentIfMissing) {
 +        // Paper end - allowing updating enchantments on items without component
+         DataComponentType<ItemEnchantments> componentType = getComponentType(itemStack);
+-        ItemEnchantments oldEnchantments = itemStack.get(componentType);
 +        ItemEnchantments oldEnchantments = createComponentIfMissing ? itemStack.getOrDefault(componentType, ItemEnchantments.EMPTY) : itemStack.get(componentType); // Paper - allowing updating enchantments on items without component
          if (oldEnchantments == null) {
              return ItemEnchantments.EMPTY;
@@ -108,7 +97,7 @@
  
          for (EnchantmentInstance enchant : enchants) {
 -            itemStack.enchant(enchant.enchantment(), enchant.level());
-+            if (!BanEnchantment.check(itemStack)) {
++            if (!com.mohistmc.youer.feature.ban.bans.BanEnchantment.check(itemStack)) {
 +                itemStack.enchant(enchant.enchantment(), enchant.level());
 +            }
          }

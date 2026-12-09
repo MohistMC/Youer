@@ -1,16 +1,18 @@
 --- a/net/minecraft/world/item/component/BundleContents.java
 +++ b/net/minecraft/world/item/component/BundleContents.java
-@@ -29,7 +_,9 @@
+@@ -29,9 +_,10 @@
  
  public final class BundleContents implements ContainerComponent<BundleContents>, TooltipComponent {
      public static final BundleContents EMPTY = new BundleContents(List.of());
 -    public static final Codec<BundleContents> CODEC = ItemStackTemplate.CODEC.listOf().xmap(BundleContents::new, contents -> contents.items);
 +    public static final Codec<BundleContents> CODEC = ItemStackTemplate.CODEC.sizeLimitedListOf(256).xmap(BundleContents::new, contents -> contents.items); // Paper - limit size
+     public static final StreamCodec<RegistryFriendlyByteBuf, BundleContents> STREAM_CODEC = ItemStackTemplate.STREAM_CODEC
+-        .apply(ByteBufCodecs.list())
 +        .apply(ByteBufCodecs.list(256)) // Paper - limit size
 +        .apply(ByteBufCodecs::increaseDepth) // Paper - Track codec depth
-     public static final StreamCodec<RegistryFriendlyByteBuf, BundleContents> STREAM_CODEC = ItemStackTemplate.STREAM_CODEC
-         .apply(ByteBufCodecs.list())
          .map(BundleContents::new, contents -> contents.items);
+     private static final Fraction BUNDLE_IN_BUNDLE_WEIGHT = Fraction.getFraction(1, 16);
+     private static final int NO_STACK_INDEX = -1;
 @@ -81,7 +_,8 @@
      }
  
@@ -21,3 +23,36 @@
      }
  
      public int getNumberOfItemsToShow() {
+@@ -110,6 +_,11 @@
+         return this.weight.get();
+     }
+ 
++    public int getMaxAmountToAdd(final ItemStack stack) {
++        DataResult<Fraction> weight = this.weight();
++        return weight.isError() ? 0 : Mutable.getMaxAmountToAdd(stack, weight.getOrThrow());
++    }
++
+     public boolean isEmpty() {
+         return this.items.isEmpty();
+     }
+@@ -210,6 +_,11 @@
+             return Math.max(remainingWeight.divideBy(itemWeight).intValue(), 0);
+         }
+ 
++        static int getMaxAmountToAdd(final ItemStack stack, final Fraction weight) {
++            Fraction remainingWeight = Fraction.ONE.subtract(weight);
++            return Math.max(remainingWeight.divideBy(BundleContents.getWeight(stack).getOrThrow()).intValue(), 0);
++        }
++
+         public int tryInsert(ItemStack itemsToAdd) {
+             if (!BundleContents.canItemBeInBundle(itemsToAdd)) {
+                 return 0;
+@@ -296,7 +_,7 @@
+         }
+ 
+         @Override
+-        protected boolean setItem(int slot, ItemStack itemStack) {
++        public boolean setItem(int slot, ItemStack itemStack) {
+             ItemStack currentItem = this.items.get(slot);
+             Fraction adjustedWeight = currentItem.isEmpty() ? this.weight : this.weight.subtract(getStackedWeight(currentItem));
+             Fraction newWeight = itemStack.isEmpty() ? adjustedWeight : getWeightWithAddedItems(adjustedWeight, itemStack);

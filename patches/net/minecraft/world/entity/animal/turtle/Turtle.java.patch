@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/animal/turtle/Turtle.java
 +++ b/net/minecraft/world/entity/animal/turtle/Turtle.java
-@@ -74,9 +_,16 @@
+@@ -74,7 +_,14 @@
      private static final boolean DEFAULT_HAS_EGG = false;
      private int layEggCounter;
      public static final TargetingConditions.Selector BABY_ON_LAND_SELECTOR = (target, level) -> target.isBaby() && !target.isInWater();
@@ -14,11 +14,8 @@
 +    // Purpur end - Make entity breeding times configurable
 +
      private @Nullable BlockPos travelPos;
--    public boolean goingHome;
-+    private boolean goingHome;
+     public boolean goingHome;
  
-     public Turtle(EntityType<? extends Turtle> type, Level level) {
-         super(type, level);
 @@ -87,6 +_,45 @@
          this.moveControl = new Turtle.TurtleMoveControl<>(this);
      }
@@ -65,15 +62,6 @@
      public void setHomePos(BlockPos pos) {
          this.homePos = pos;
      }
-@@ -99,7 +_,7 @@
-         return this.entityData.get(HAS_EGG);
-     }
- 
--    public void setHasEgg(boolean onOff) {
-+    private void setHasEgg(boolean onOff) {
-         this.entityData.set(HAS_EGG, onOff);
-     }
- 
 @@ -141,15 +_,18 @@
          return super.finalizeSpawn(level, difficulty, spawnReason, groupData);
      }
@@ -94,36 +82,6 @@
          this.goalSelector.addGoal(2, new TemptGoal(this, 1.1, i -> i.is(ItemTags.TURTLE_FOOD), false));
          this.goalSelector.addGoal(3, new Turtle.TurtleGoToWaterGoal(this, 1.0));
          this.goalSelector.addGoal(4, new Turtle.TurtleGoHomeGoal(this, 1.0));
-@@ -173,7 +_,7 @@
-     }
- 
-     @Override
--    public @Nullable SoundEvent getAmbientSound() {
-+    protected @Nullable SoundEvent getAmbientSound() {
-         return !this.isInWater() && this.onGround() && !this.isBaby() ? SoundEvents.TURTLE_AMBIENT_LAND : super.getAmbientSound();
-     }
- 
-@@ -183,17 +_,17 @@
-     }
- 
-     @Override
--    public SoundEvent getSwimSound() {
-+    protected SoundEvent getSwimSound() {
-         return SoundEvents.TURTLE_SWIM;
-     }
- 
-     @Override
--    public @Nullable SoundEvent getHurtSound(DamageSource source) {
-+    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
-         return this.isBaby() ? SoundEvents.TURTLE_HURT_BABY : SoundEvents.TURTLE_HURT;
-     }
- 
-     @Override
--    public @Nullable SoundEvent getDeathSound() {
-+    protected @Nullable SoundEvent getDeathSound() {
-         return this.isBaby() ? SoundEvents.TURTLE_DEATH_BABY : SoundEvents.TURTLE_DEATH;
-     }
- 
 @@ -279,7 +_,7 @@
  
      @Override
@@ -212,17 +170,20 @@
                      this.turtle.setHasEgg(false);
                      this.turtle.setLayingEgg(false);
                      this.turtle.setInLoveTime(600);
-@@ -484,7 +_,9 @@
+@@ -484,9 +_,12 @@
          }
      }
  
 -    private static class TurtleMoveControl<T extends Turtle> extends MoveControl<T> {
 +    private static class TurtleMoveControl<T extends Turtle> extends org.purpurmc.purpur.controller.MoveControllerWASD<T> { // Purpur - Ridables
 +        private final org.purpurmc.purpur.controller.WaterMoveControllerWASD waterController; // Purpur - Ridables
-+            waterController = new org.purpurmc.purpur.controller.WaterMoveControllerWASD<>(turtle, 0.25D); // Purpur - Ridables
++
          public TurtleMoveControl(T turtle) {
              super(turtle);
++            this.waterController = new org.purpurmc.purpur.controller.WaterMoveControllerWASD<>(turtle, 0.25D); // Purpur - Ridables
          }
+ 
+         private void updateSpeed() {
 @@ -505,7 +_,7 @@
          }
  

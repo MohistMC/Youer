@@ -24,25 +24,16 @@
  import org.jspecify.annotations.Nullable;
  
  public abstract class AbstractArrow extends Projectile {
-@@ -69,13 +_,14 @@
-     protected int inGroundTime;
-     public AbstractArrow.Pickup pickup = AbstractArrow.Pickup.DISALLOWED;
-     public int shakeTime = 0;
--    public int life = 0;
--    public double baseDamage = 2.0;
-+    private int life = 0;
-+    private double baseDamage = 2.0;
+@@ -74,7 +_,8 @@
      private SoundEvent soundEvent = this.getDefaultHitGroundSoundEvent();
      private @Nullable IntOpenHashSet piercingIgnoreEntityIds;
      private @Nullable List<Entity> piercedAndKilledEntities;
 -    private ItemStack pickupItemStack = this.getDefaultPickupItem();
--    public @Nullable ItemStack firedFromWeapon = null;
 +    public ItemStack pickupItemStack = this.getDefaultPickupItem();
 +    public net.minecraft.world.item.enchantment.ItemEnchantments actualEnchantments = net.minecraft.world.item.enchantment.ItemEnchantments.EMPTY; // Purpur - Add an option to fix MC-3304 projectile looting
-+    private @Nullable ItemStack firedFromWeapon = null;
+     public @Nullable ItemStack firedFromWeapon = null;
  
      protected AbstractArrow(EntityType<? extends AbstractArrow> type, Level level) {
-         super(type, level);
 @@ -84,7 +_,16 @@
      protected AbstractArrow(
          EntityType<? extends AbstractArrow> type, double x, double y, double z, Level level, ItemStack pickupItemStack, @Nullable ItemStack firedFromWeapon
@@ -89,7 +80,7 @@
          }
  
 -        if (this.isInWaterOrRain()) {
-+        if (this.isInWaterOrRain() || this.getFluidInteraction().isInFluidMatching(this, (entity, type, _) -> entity.canFluidExtinguish(type))) {
++        if (this.isInWaterOrRain() || this.getFluidInteraction().isInFluidMatching(this, (entity, type, _) -> entity.canFluidExtinguish(type.value()))) {
 +            this.clearFire();
 +        } else if (this.isInFluidMatching(this, (entity, fluid, _) -> entity.canFluidExtinguish(fluid.value()))) {
 +            // Neo: allow non-water fluids to extinguish burning arrows
@@ -168,7 +159,7 @@
          return 0.05;
      }
  
-@@ -325,10 +_,14 @@
+@@ -325,7 +_,11 @@
          this.setInGround(false);
          Vec3 deltaMovement = this.getDeltaMovement();
          this.setDeltaMovement(deltaMovement.multiply(this.random.nextFloat() * 0.2F, this.random.nextFloat() * 0.2F, this.random.nextFloat() * 0.2F));
@@ -180,11 +171,7 @@
 +        // Paper end - Fix loophole for arrow immunity
      }
  
--    public boolean isInGround() {
-+    protected boolean isInGround() {
-         return this.entityData.get(IN_GROUND);
-     }
- 
+     public boolean isInGround() {
 @@ -351,8 +_,8 @@
  
      protected void tickDespawn() {
@@ -268,7 +255,7 @@
              }
          }
      }
-@@ -537,11 +_,17 @@
+@@ -537,6 +_,12 @@
          return this.firedFromWeapon;
      }
  
@@ -281,12 +268,6 @@
      protected SoundEvent getDefaultHitGroundSoundEvent() {
          return SoundEvents.ARROW_HIT;
      }
- 
--    public final SoundEvent getHitGroundSoundEvent() {
-+    protected final SoundEvent getHitGroundSoundEvent() {
-         return this.soundEvent;
-     }
- 
 @@ -590,7 +_,7 @@
          this.lastState = input.read("inBlockState", BlockState.CODEC).orElse(null);
          this.shakeTime = input.getByteOr("shake", (byte)0) & 255;
@@ -311,7 +292,7 @@
  
          this.pickup = switch (owner) {
              case Player ignored when this.pickup == AbstractArrow.Pickup.DISALLOWED -> AbstractArrow.Pickup.ALLOWED;
-@@ -613,22 +_,37 @@
+@@ -613,17 +_,32 @@
      @Override
      public void playerTouch(Player player) {
          if (!this.level().isClientSide() && (this.isInGround() || this.isNoPhysics()) && this.shakeTime <= 0) {
@@ -348,30 +329,6 @@
              case CREATIVE_ONLY -> player.hasInfiniteMaterials();
          };
      }
- 
--    public ItemStack getPickupItem() {
-+    protected ItemStack getPickupItem() {
-         return this.pickupItemStack.copy();
-     }
- 
-@@ -656,7 +_,7 @@
-         this.setFlag(1, critArrow);
-     }
- 
--    public void setPierceLevel(byte pieceLevel) {
-+    private void setPierceLevel(byte pieceLevel) {
-         this.entityData.set(PIERCE_LEVEL, pieceLevel);
-     }
- 
-@@ -669,7 +_,7 @@
-         }
-     }
- 
--    public void setPickupItemStack(ItemStack itemStack) {
-+    protected void setPickupItemStack(ItemStack itemStack) {
-         if (!itemStack.isEmpty()) {
-             this.pickupItemStack = itemStack;
-         } else {
 @@ -718,7 +_,7 @@
          return true;
      }

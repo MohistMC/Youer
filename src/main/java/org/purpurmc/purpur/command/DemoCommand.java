@@ -29,7 +29,7 @@ public class DemoCommand {
             ClientboundGameEventPacket packet = new ClientboundGameEventPacket(ClientboundGameEventPacket.DEMO_EVENT, 0);
             player.connection.send(packet);
             String output = String.format(PurpurConfig.demoCommandOutput, player.getGameProfile().name());
-            sender.sendSuccess(output, false);
+            sender.sendSuccess(() -> net.minecraft.network.chat.Component.literal(output), false);
         }
         return targets.size();
     }

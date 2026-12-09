@@ -17,18 +17,28 @@
  import net.minecraft.world.level.block.GameMasterBlock;
  import net.minecraft.world.level.block.Portal;
  import net.minecraft.world.level.block.entity.BlockEntity;
-@@ -38,7 +_,9 @@
+@@ -34,11 +_,19 @@
+ import net.minecraft.world.phys.shapes.VoxelShape;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
++import org.bukkit.event.Event;
++import org.bukkit.event.player.PlayerInteractEvent;
+ 
  public class ServerPlayerGameMode {
      private static final double FLIGHT_DISABLE_RANGE = 1.0;
      private static final Logger LOGGER = LogUtils.getLogger();
 -    protected ServerLevel level;
-+import org.bukkit.event.Event;
-+import org.bukkit.event.player.PlayerInteractEvent;
++    public boolean interactResult = false; // Paper - Call interact event
++    public boolean firedInteract = false; // Paper - Call interact event
++    public BlockPos interactPosition; // Paper - Call interact event
++    public InteractionHand interactHand; // Paper - Call interact event
++    public ItemStack interactItemStack; // Paper - Call interact event
++
 +    public ServerLevel level;
      protected final ServerPlayer player;
      private GameType gameModeForPlayer = GameType.DEFAULT_MODE;
      private @Nullable GameType previousGameModeForPlayer;
-@@ -47,7 +_,7 @@
+@@ -47,11 +_,13 @@
      private BlockPos destroyPos = BlockPos.ZERO;
      private Direction destroyDirection = Direction.DOWN;
      private int gameTicks;
@@ -37,23 +47,26 @@
      private BlockPos delayedDestroyPos = BlockPos.ZERO;
      private int delayedTickStart;
      private int lastSentState = -1;
-@@ -59,8 +_,30 @@
  
-     public boolean changeGameModeForPlayer(GameType gameModeForPlayer) {
-         if (gameModeForPlayer == this.gameModeForPlayer) {
--            return false;
--        }
 +    public boolean captureSentBlockEntities = false; // Paper - Send block entities after destroy prediction
 +    public boolean capturedBlockEntity = false; // Paper - Send block entities after destroy prediction
+     public ServerPlayerGameMode(ServerPlayer player) {
+         this.player = player;
+         this.level = player.level();
+@@ -61,6 +_,29 @@
+         if (gameModeForPlayer == this.gameModeForPlayer) {
+             return false;
+         }
 +        this.gameTicks = (int) this.level.getLagCompensationTick(); // Paper - lag compensate eating; start in the same clock as tick()
-+    @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper
 +        // Paper start - Expand PlayerGameModeChangeEvent
 +        org.bukkit.event.player.PlayerGameModeChangeEvent event = this.changeGameModeForPlayer(gameModeForPlayer, org.bukkit.event.player.PlayerGameModeChangeEvent.Cause.UNKNOWN, null);
 +        return event != null && !event.isCancelled();
++        // Paper end - Expand PlayerGameModeChangeEvent
 +    }
 +
++    @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper
 +    public org.bukkit.event.player.@Nullable PlayerGameModeChangeEvent changeGameModeForPlayer(final GameType gameModeForPlayer, final org.bukkit.event.player.PlayerGameModeChangeEvent.Cause playerGameModeChangeCause, final net.kyori.adventure.text.@Nullable Component cancelMessage) {
-+        // Paper end - Expand PlayerGameModeChangeEvent
++        if (gameModeForPlayer == this.gameModeForPlayer) {
 +            return null; // Paper - Expand PlayerGameModeChangeEvent
 +        }
 +        // CraftBukkit start
@@ -70,7 +83,15 @@
  
          Abilities abilities = this.player.getAbilities();
          this.setGameModeForPlayer(gameModeForPlayer, this.gameModeForPlayer);
-@@ -85,7 +_,10 @@
+@@ -78,14 +_,17 @@
+             this.player.resetCurrentImpulseContext();
+         }
+ 
+-        return true;
++        return event; // Paper - Expand PlayerGameModeChangeEvent
+     }
+ 
+     protected void setGameModeForPlayer(GameType gameModeForPlayer, @Nullable GameType previousGameModeForPlayer) {
          this.previousGameModeForPlayer = previousGameModeForPlayer;
          this.gameModeForPlayer = gameModeForPlayer;
          Abilities abilities = this.player.getAbilities();
@@ -120,7 +141,7 @@
                      EnchantmentHelper.onHitBlock(
                          this.level,
                          this.player.getMainHandItem(),
-@@ -211,13 +_,32 @@
+@@ -211,10 +_,28 @@
                          blockState,
                          item -> this.player.onEquippedItemBroken(item, EquipmentSlot.MAINHAND)
                      );
@@ -149,10 +170,6 @@
                  if (!blockState.isAir() && progress >= 1.0F) {
                      this.destroyAndAck(pos, sequence, "insta mine");
                  } else {
-+                } else {
-                     if (this.isDestroyingBlock) {
-                         this.player.connection.send(new ClientboundBlockUpdatePacket(this.destroyPos, this.level.getBlockState(this.destroyPos)));
-                         this.debugLogging(pos, false, sequence, "abort destroying since another started (client insta mine, server disagreed)");
 @@ -272,6 +_,8 @@
  
          this.level.destroyBlockProgress(this.player.getId(), pos, -1);
@@ -162,7 +179,7 @@
      }
  
      public void destroyAndAck(BlockPos pos, int sequence, String exitId) {
-@@ -284,11 +_,41 @@
+@@ -284,10 +_,38 @@
      }
  
      public boolean destroyBlock(BlockPos pos) {
@@ -171,7 +188,6 @@
 -        if (!this.player.getMainHandItem().canDestroyBlock(state, this.level, pos, this.player)) {
 -            return false;
 -        }
--
 +        if (BanBlock.check(state)) return false; // Youer
 +        if (BanItem.check(this.player)) return false; // Youer
 +        var event = net.neoforged.neoforge.common.CommonHooks.fireBlockBreak(level, gameModeForPlayer, player, pos, state);
@@ -202,12 +218,9 @@
 +        }
 +        if (this.player.level().purpurConfig.slabHalfBreak && this.player.isShiftKeyDown() && state.getBlock() instanceof net.minecraft.world.level.block.SlabBlock && ((net.minecraft.world.level.block.SlabBlock) state.getBlock()).halfBreak(state, pos, this.player)) return true; // Purpur - Break individual slabs when sneaking
 +        // CraftBukkit end
-+
-+        BlockEntity blockEntity = this.level.getBlockEntity(pos);
-+        Block block = state.getBlock();
+ 
          BlockEntity blockEntity = this.level.getBlockEntity(pos);
          Block block = state.getBlock();
-         if (block instanceof GameMasterBlock && !this.player.canUseGameMasterBlocks()) {
 @@ -301,28 +_,43 @@
          }
  
@@ -261,14 +274,10 @@
      }
  
      public InteractionResult useItem(ServerPlayer player, Level level, ItemStack itemStack, InteractionHand hand) {
-@@ -334,8 +_,17 @@
+@@ -334,8 +_,13 @@
              return InteractionResult.PASS;
          }
  
-+        InteractionResult cancelResult = net.neoforged.neoforge.common.CommonHooks.onItemRightClick(player, hand);
-+        if (cancelResult != null) {
-+            return InteractionResult.PASS;
-+        }
 +
 +        InteractionResult cancelResult = net.neoforged.neoforge.common.CommonHooks.onItemRightClick(player, hand);
 +        if (cancelResult != null) return cancelResult;
@@ -279,7 +288,12 @@
          InteractionResult result = itemStack.use(level, player, hand);
          ItemStack resultStack;
          if (result instanceof InteractionResult.Success success) {
-@@ -377,6 +_,10 @@
+@@ -373,10 +_,15 @@
+     public InteractionResult useItemOn(ServerPlayer player, Level level, ItemStack itemStack, InteractionHand hand, BlockHitResult hitResult) {
+         BlockPos pos = hitResult.getBlockPos();
+         BlockState state = level.getBlockState(pos);
++        boolean cancelledItem = player.getCooldowns().isOnCooldown(itemStack); // Paper - correctly handle items on cooldown
+         if (!state.getBlock().isEnabled(level.enabledFeatures())) {
              return InteractionResult.FAIL;
          }
  
@@ -310,7 +324,7 @@
                  InteractionResult itemUse = state.useItemOn(player.getItemInHand(hand), level, player, hand, hitResult);
                  if (itemUse.consumesAction()) {
                      CriteriaTriggers.ITEM_USED_ON_BLOCK.trigger(player, pos, usedItemStack);
-@@ -421,35 +_,36 @@
+@@ -421,35 +_,44 @@
                  }
              }
  
@@ -357,9 +371,15 @@
                  return InteractionResult.PASS;
              }
          }
--    }
--
+     }
+ 
 -    public void setLevel(ServerLevel newLevel) {
++    public void setLevel(ServerLevel newLevel) { // NeoForge
          this.level = newLevel;
      }
++
++    public boolean shiftClickMended(ItemStack itemStack) {
++        return false; // Purpur - Shift right click to use exp for mending
++    }
++
  }

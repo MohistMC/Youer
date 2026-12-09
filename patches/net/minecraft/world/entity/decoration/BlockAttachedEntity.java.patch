@@ -24,10 +24,9 @@
          if (this.level() instanceof ServerLevel level) {
              this.checkBelowWorld();
 -            if (this.ticksSinceLastCheck++ >= 100) {
--                this.ticksSinceLastCheck = 0;
++            if (this.ticksSinceLastCheck++ == this.level().spigotConfig.hangingTickFrequency) { // Spigot
+                 this.ticksSinceLastCheck = 0;
 -                this.tickAtCheckInterval();
-+            if (this.checkInterval++ == this.level().spigotConfig.hangingTickFrequency) { // Spigot
-+                this.checkInterval = 0;
                  if (!this.isRemoved() && !this.survives()) {
 -                    this.discard();
 +                    // CraftBukkit start - fire break events
@@ -57,11 +56,10 @@
                      this.dropItem(level, null);
                  }
              }
-@@ -93,7 +_,34 @@
+@@ -93,6 +_,33 @@
          }
  
          if (!this.isRemoved()) {
--            this.kill(level, source);
 +            // CraftBukkit start - fire break events
 +            boolean cancelled = false;
 +            Entity damager = source.getDirectEntity();
@@ -89,17 +87,13 @@
 +                return true;
 +            }
 +            // CraftBukkit end
-+            this.kill(level, source.getEntity());
+             this.kill(level, source);
              this.markHurt();
              this.dropItem(level, source.getEntity());
-         }
-@@ -123,9 +_,29 @@
-         }
-     }
- 
--    @Override
--    public void push(double xa, double ya, double za) {
--        if (this.level() instanceof ServerLevel level && !this.isRemoved() && xa * xa + ya * ya + za * za > 0.0) {
+@@ -118,14 +_,34 @@
+     @Override
+     public void move(MoverType moverType, Vec3 delta) {
+         if (this.level() instanceof ServerLevel level && !this.isRemoved() && delta.lengthSqr() > 0.0) {
 +            // CraftBukkit start - fire break events
 +            // TODO - Does this need its own cause? Seems to only be triggered by pistons
 +            if (this.getBukkitEntity() instanceof org.bukkit.entity.Hanging hanging) {
@@ -111,6 +105,14 @@
 +                }
 +            }
 +            // CraftBukkit end
+             this.kill(level);
+             this.dropItem(level, null);
+         }
+     }
+ 
+-    @Override
+-    public void push(double xa, double ya, double za) {
+-        if (this.level() instanceof ServerLevel level && !this.isRemoved() && xa * xa + ya * ya + za * za > 0.0) {
 +    // CraftBukkit start - selectively save tile position
 +    @Override
 +    protected void addAdditionalSaveData(final net.minecraft.world.level.storage.ValueOutput output, final boolean includeAll) {

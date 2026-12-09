@@ -5,10 +5,19 @@
          }
      };
 -    public static DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>> MENU_PROVIDER_COMBINER = new DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>>() {
-+    private static final DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>> MENU_PROVIDER_COMBINER = new DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>>() {
++    public static final DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>> MENU_PROVIDER_COMBINER = new DoubleBlockCombiner.Combiner<ChestBlockEntity, Optional<MenuProvider>>() {
          public Optional<MenuProvider> acceptDouble(ChestBlockEntity first, ChestBlockEntity second) {
              final Container container = new CompoundContainer(first, second);
              return Optional.of(new MenuProvider() {
+@@ -197,7 +_,7 @@
+     public BlockState getStateForPlacement(BlockPlaceContext context) {
+         ChestType type = ChestType.SINGLE;
+         Direction facingDirection = context.getHorizontalDirection().getOpposite();
+-        FluidState replacedFluidState = context.getClickedFluidState();
++        FluidState replacedFluidState = context.getLevel().getFluidState(context.getClickedPos());
+         boolean secondaryUse = context.isSecondaryUseActive();
+         Direction clickedFace = context.getClickedFace();
+         if (clickedFace.getAxis().isHorizontal() && secondaryUse) {
 @@ -245,8 +_,7 @@
      protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
          if (level instanceof ServerLevel serverLevel) {
@@ -19,13 +28,11 @@
                  player.awardStat(this.getOpenChestStat());
                  PiglinAi.angerNearbyPiglins(serverLevel, player, true);
              }
-@@ -284,8 +_,14 @@
-     }
+@@ -285,7 +_,13 @@
  
      @Override
--    public @Nullable MenuProvider getMenuProvider(BlockState state, Level level, BlockPos pos) {
+     public @Nullable MenuProvider getMenuProvider(BlockState state, Level level, BlockPos pos) {
 -        return this.combine(state, level, pos, false).apply(MENU_PROVIDER_COMBINER).orElse(null);
-+    protected @Nullable MenuProvider getMenuProvider(BlockState state, Level level, BlockPos pos) {
 +        // CraftBukkit start
 +        return this.getMenuProvider(state, level, pos, false);
 +    }
@@ -36,22 +43,25 @@
      }
  
      public static DoubleBlockCombiner.Combiner<ChestBlockEntity, Float2FloatFunction> opennessCombiner(LidBlockEntity entity) {
-@@ -318,7 +_,13 @@
+@@ -318,12 +_,16 @@
          return isBlockedChestByBlock(level, pos) || isCatSittingOnChest(level, pos);
      }
  
 -    private static boolean isBlockedChestByBlock(BlockGetter level, BlockPos pos) {
 +    public static boolean isBlockedChestByBlock(BlockGetter level, BlockPos pos) {
 +        if (level instanceof Level level1 && level1.purpurConfig.chestOpenWithBlockOnTop) return false; // Purpur - Option for chests to open even with a solid block on top
-+        // Paper start - Option to disable chest cat detection
-+        if (level.getMinecraftWorld().paperConfig().entities.behavior.disableChestCatDetection) {
-+            return false;
-+        }
-+        // Paper end - Option to disable chest cat detection
          BlockPos above = pos.above();
          return level.getBlockState(above).isRedstoneConductor(level, above);
      }
-@@ -353,8 +_,11 @@
+ 
+     private static boolean isCatSittingOnChest(LevelAccessor level, BlockPos pos) {
++        if (level.getMinecraftWorld().paperConfig().entities.behavior.disableChestCatDetection) {
++            return false;
++        }
+         List<Cat> cats = level.getEntitiesOfClass(Cat.class, new AABB(pos.getX(), pos.getY() + 1, pos.getZ(), pos.getX() + 1, pos.getY() + 2, pos.getZ() + 1));
+         if (!cats.isEmpty()) {
+             for (Cat cat : cats) {
+@@ -353,7 +_,8 @@
  
      @Override
      protected BlockState mirror(BlockState state, Mirror mirror) {
@@ -59,8 +69,5 @@
 +        BlockState rotated = state.rotate(mirror.getRotation(state.getValue(FACING)));
 +        return mirror == Mirror.NONE ? rotated : rotated.setValue(TYPE, rotated.getValue(TYPE).getOpposite());  // Forge: Fixed MC-134110 Structure mirroring breaking apart double chests
      }
-+
-+    @Override
  
      @Override
-     protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {

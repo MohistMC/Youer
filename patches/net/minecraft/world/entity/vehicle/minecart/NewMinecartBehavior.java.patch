@@ -49,7 +49,7 @@
              return deltaMovement.length() < 0.03 ? Vec3.ZERO : deltaMovement.scale(0.5);
          } else {
              return deltaMovement;
-@@ -389,11 +_,12 @@
+@@ -389,9 +_,9 @@
      }
  
      private Vec3 calculateBoostTrackSpeed(Vec3 deltaMovement, BlockPos pos, BlockState state) {
@@ -60,10 +60,7 @@
 +                return deltaMovement.normalize().scale(deltaMovement.length() + this.level().purpurConfig.poweredRailBoostModifier); // Purpur - Configurable powered rail boost modifier
              }
  
-+            Vec3 powerDirection = this.minecart.getRedstoneDirection(pos);
              Vec3 powerDirection = this.minecart.getRedstoneDirection(pos);
-             return powerDirection.lengthSqr() <= 0.0 ? deltaMovement : powerDirection.scale(deltaMovement.length() + 0.2);
-         } else {
 @@ -440,10 +_,12 @@
          }
  
@@ -102,34 +99,43 @@
      }
  
      @Override
-@@ -547,9 +_,27 @@
-                 }
-             }
-         } else {
--            for (Entity entity : this.level().getEntities(this.minecart, hitbox)) {
--                if (!this.minecart.hasPassenger(entity) && entity.isPushable() && entity instanceof AbstractMinecart) {
--                    entity.push(this.minecart);
+@@ -541,6 +_,15 @@
+                         || entity instanceof AbstractMinecart
+                         || this.minecart.isVehicle()
+                         || entity.isPassenger()) {
 +                        // CraftBukkit start
 +                        if (!this.minecart.isPassengerOfSameVehicle(entity)) {
 +                            VehicleEntityCollisionEvent collisionEvent = new VehicleEntityCollisionEvent((Vehicle) this.minecart.getBukkitEntity(), entity.getBukkitEntity());
 +                            this.level().getCraftServer().getPluginManager().callEvent(collisionEvent);
-+
 +                            if (collisionEvent.isCancelled()) {
 +                                continue;
 +                            }
 +                        }
 +                        // CraftBukkit end
-+            for (Entity entityx : this.level().getEntities(this.minecart, hitbox)) {
-+                if (!this.minecart.hasPassenger(entityx) && entityx.isPushable() && entityx instanceof AbstractMinecart) {
+                         entity.push(this.minecart);
+                         pushed = true;
+                     }
+@@ -549,6 +_,15 @@
+         } else {
+             for (Entity entity : this.level().getEntities(this.minecart, hitbox)) {
+                 if (!this.minecart.hasPassenger(entity) && entity.isPushable() && entity instanceof AbstractMinecart) {
 +                    // CraftBukkit start
-+                    VehicleEntityCollisionEvent collisionEvent = new VehicleEntityCollisionEvent((Vehicle) this.minecart.getBukkitEntity(), entityx.getBukkitEntity());
-+                    this.level().getCraftServer().getPluginManager().callEvent(collisionEvent);
-+
-+                    if (collisionEvent.isCancelled()) {
-+                        continue;
++                    if (!this.minecart.isPassengerOfSameVehicle(entity)) {
++                        VehicleEntityCollisionEvent collisionEvent = new VehicleEntityCollisionEvent((Vehicle) this.minecart.getBukkitEntity(), entity.getBukkitEntity());
++                        this.level().getCraftServer().getPluginManager().callEvent(collisionEvent);
++                        if (collisionEvent.isCancelled()) {
++                            continue;
++                        }
 +                    }
 +                    // CraftBukkit end
-+                    entityx.push(this.minecart);
+                     entity.push(this.minecart);
                      pushed = true;
                  }
-             }
+@@ -557,6 +_,7 @@
+ 
+         return pushed;
+     }
++
+ 
+     public record MinecartStep(Vec3 position, Vec3 movement, float yRot, float xRot, float weight) {
+         public static final StreamCodec<ByteBuf, NewMinecartBehavior.MinecartStep> STREAM_CODEC = StreamCodec.composite(

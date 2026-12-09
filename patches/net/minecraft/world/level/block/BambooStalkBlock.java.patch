@@ -1,9 +1,10 @@
 --- a/net/minecraft/world/level/block/BambooStalkBlock.java
 +++ b/net/minecraft/world/level/block/BambooStalkBlock.java
-@@ -47,15 +_,16 @@
+@@ -46,41 +_,19 @@
+         builder.add(AGE, LEAVES, STAGE);
      }
  
-     @Override
+-    @Override
 -    protected boolean propagatesSkylightDown(BlockState state) {
 -        return true;
 -    }
@@ -13,36 +14,30 @@
 -        VoxelShape shape = state.getValue(LEAVES) == BambooLeaves.LARGE ? SHAPE_LARGE : SHAPE_SMALL;
 -        return shape.move(state.getOffset(pos));
 -    }
-+    protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-+        if (state.getValue(STAGE) == 0) {
-+            if (level.isEmptyBlock(pos.above()) && level.getRawBrightness(pos.above(), 0) >= 9) {
-+                int height = this.getHeightBelowUpToMax(level, pos) + 1;
-+                if (height < level.paperConfig().maxGrowthHeight.bamboo.max && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextFloat() < (level.spigotConfig.bambooModifier / (100.0F * 3)) )) {
-+                    this.growBamboo(state, level, pos, random, height);
-+                    net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, pos, state);
-+                }
-+            }
-+        }
- 
-     @Override
-     protected boolean isPathfindable(BlockState state, PathComputationType type) {
-@@ -72,15 +_,19 @@
-         return false;
-     }
- 
+-
+-    @Override
+-    protected boolean isPathfindable(BlockState state, PathComputationType type) {
+-        return false;
+-    }
+-
+-    @Override
+-    protected VoxelShape getCollisionShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
+-        return SHAPE_COLLISION.move(state.getOffset(pos));
+-    }
+-
+-    @Override
+-    protected boolean isCollisionShapeFullBlock(BlockState state, BlockGetter level, BlockPos pos) {
+-        return false;
+-    }
 +
+ 
      @Override
--    public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
+     public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
 -        FluidState fluidState = context.getClickedFluidState();
--        if (!fluidState.isEmpty()) {
--            return null;
--        }
-+    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
-+        var soilDecision = level.getBlockState(pos.below()).canSustainPlant(level, pos.below(), Direction.UP, state);
-+        if (!soilDecision.isDefault()) return soilDecision.isTrue();
-+        return level.getBlockState(pos.below()).is(BlockTags.SUPPORTS_BAMBOO);
-+    }
-+
++        FluidState fluidState = context.getLevel().getFluidState(context.getClickedPos());
+         if (!fluidState.isEmpty()) {
+             return null;
+         }
  
          BlockState belowState = context.getLevel().getBlockState(context.getClickedPos().below());
 -        if (belowState.is(BlockTags.SUPPORTS_BAMBOO)) {
@@ -52,7 +47,7 @@
              if (belowState.is(Blocks.BAMBOO_SAPLING)) {
                  return this.defaultBlockState().setValue(AGE, 0);
              } else if (belowState.is(Blocks.BAMBOO)) {
-@@ -112,10 +_,11 @@
+@@ -112,17 +_,23 @@
      @Override
      protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
          if (state.getValue(STAGE) == 0) {
@@ -66,10 +61,11 @@
                  }
              }
          }
-@@ -123,6 +_,11 @@
+     }
  
      @Override
-     protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+-    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
 +        // Neo: let the block decide whether it can sustain this plant
 +        var soilDecision = level.getBlockState(pos.below()).canSustainPlant(level, pos.below(), Direction.UP, state);
 +        if (!soilDecision.isDefault()) {

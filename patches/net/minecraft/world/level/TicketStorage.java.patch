@@ -1,6 +1,23 @@
 --- a/net/minecraft/world/level/TicketStorage.java
 +++ b/net/minecraft/world/level/TicketStorage.java
-@@ -35,21 +_,31 @@
+@@ -30,26 +_,47 @@
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
+ 
+-public class TicketStorage extends SavedData {
++public class TicketStorage extends SavedData implements ca.spottedleaf.moonrise.patches.chunk_system.ticket.ChunkSystemTicketStorage {
++    private ChunkMap chunkMap;
++
++    @Override
++    public ChunkMap moonrise$getChunkMap() {
++        return this.chunkMap;
++    }
++
++    @Override
++    public void moonrise$setChunkMap(final ChunkMap chunkMap) {
++        this.chunkMap = chunkMap;
++    }
+     private static final int INITIAL_TICKET_LIST_CAPACITY = 4;
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final Codec<Pair<ChunkPos, Ticket>> TICKET_ENTRY = Codec.mapPair(ChunkPos.CODEC.fieldOf("chunk_pos"), Ticket.CODEC).codec();
      public static final Codec<TicketStorage> CODEC = RecordCodecBuilder.create(
@@ -34,11 +51,10 @@
      }
  
      public TicketStorage() {
-@@ -79,7 +_,31 @@
+@@ -78,8 +_,32 @@
+         return tickets;
      }
  
-     private void forEachTicket(BiConsumer<ChunkPos, Ticket> output) {
--        forEachTicket(output, this.tickets);
 +    // Paper start - rewrite chunk system
 +    private void redirectRegularTickets(final BiConsumer<ChunkPos, Ticket> consumer, final Long2ObjectOpenHashMap<List<Ticket>> ticketsParam) {
 +        if (ticketsParam != null) {
@@ -63,11 +79,13 @@
 +    }
 +    // Paper end - rewrite chunk system
 +
+     private void forEachTicket(BiConsumer<ChunkPos, Ticket> output) {
+-        forEachTicket(output, this.tickets);
 +        this.redirectRegularTickets(output, null); // Paper - rewrite chunk system
          forEachTicket(output, this.deactivatedTickets);
      }
  
-@@ -173,6 +_,10 @@
+@@ -173,16 +_,20 @@
          if (ticket.getType().equals(TicketType.FORCED)) {
              this.chunksWithForcedTickets.add(key);
          }
@@ -78,6 +96,19 @@
  
          this.setDirty();
          return true;
+     }
+ 
+-    private static boolean isTicketSameTypeAndLevel(Ticket ticket, Ticket t) {
+-        return t.getType() == ticket.getType() && t.getTicketLevel() == ticket.getTicketLevel();
++    private static boolean isTicketSameTypeAndLevel(final Ticket ticket, final Ticket t) {
++        return t.getType() == ticket.getType() && t.getTicketLevel() == ticket.getTicketLevel() && java.util.Objects.equals(t.getIdentifier(), ticket.getIdentifier()); // Paper - add identifier
+     }
+ 
+-    public int getTicketLevelAt(long key, boolean simulation) {
++    public int getTicketLevelAt(final long key, final boolean simulation) {
+         return getTicketLevelAt(this.getTickets(key), simulation);
+     }
+ 
 @@ -261,6 +_,10 @@
          if (ticket.getType().equals(TicketType.FORCED)) {
              this.updateForcedChunks();
@@ -144,11 +175,10 @@
      }
  
      public void replaceTicketLevelOfType(int newLevel, TicketType ticketType) {
-@@ -411,5 +_,25 @@
- 
+@@ -412,4 +_,37 @@
      public interface TicketPredicate {
          boolean test(Ticket ticket, long chunkPos);
-+    }
+     }
 +
 +    /// Neo: {@return the tracker for chunks force-loaded by blocks}
 +    public net.neoforged.neoforge.common.world.chunk.ForcedChunkManager.TicketTracker<net.minecraft.core.BlockPos> getBlockForcedChunks() {
@@ -168,5 +198,18 @@
 +    /// Neo: {@return whether the given chunk has forced natural spawning}
 +    public boolean shouldForceNaturalSpawning(ChunkPos chunkPos) {
 +        return this.chunksWithForceNaturalSpawning.contains(chunkPos.pack());
-     }
++    }
++    // Paper start
++    public boolean addPluginRegionTicket(final ChunkPos pos, final org.bukkit.plugin.Plugin value) {
++        return addTicket(pos.pack(), new Ticket(TicketType.PLUGIN_TICKET, net.minecraft.server.level.ChunkMap.FORCED_TICKET_LEVEL, value));
++    }
++
++    public boolean removePluginRegionTicket(final ChunkPos pos, final org.bukkit.plugin.Plugin value) {
++        return removeTicket(pos.pack(), new Ticket(TicketType.PLUGIN_TICKET, net.minecraft.server.level.ChunkMap.FORCED_TICKET_LEVEL, value));
++    }
++
++    public void removeAllPluginRegionTickets(TicketType ticketType, int ticketLevel, org.bukkit.plugin.Plugin ticketIdentifier) {
++        removeTicketIf((ticket, _) -> ticket.getType() == ticketType && ticket.getTicketLevel() == ticketLevel && ticket.getIdentifier() == ticketIdentifier, null);
++    }
++    // Paper end
  }

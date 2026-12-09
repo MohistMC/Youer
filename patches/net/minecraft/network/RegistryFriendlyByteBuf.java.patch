@@ -1,74 +1,54 @@
 --- a/net/minecraft/network/RegistryFriendlyByteBuf.java
 +++ b/net/minecraft/network/RegistryFriendlyByteBuf.java
-@@ -2,32 +_,50 @@
- 
- import io.netty.buffer.ByteBuf;
- import java.util.function.Function;
--import net.minecraft.core.HolderGetter;
- import net.minecraft.core.RegistryAccess;
--import net.minecraft.core.registries.IdMapProvider;
- 
+@@ -9,15 +_,39 @@
  public class RegistryFriendlyByteBuf extends FriendlyByteBuf {
--    private final HolderGetter.Provider registries;
--    private final IdMapProvider ids;
-+    private final RegistryAccess registryAccess;
+     private final HolderGetter.Provider registries;
+     private final IdMapProvider ids;
 +    private final net.neoforged.neoforge.network.connection.ConnectionType connectionType;
  
-+    /// @deprecated Neo: use [#RegistryFriendlyByteBuf(ByteBuf, RegistryAccess, net.neoforged.neoforge.network.connection.ConnectionType)] instead
-+    @Deprecated
++    @Deprecated // Neo: use the ConnectionType overload
      public RegistryFriendlyByteBuf(ByteBuf source, RegistryAccess registryAccess) {
--        this(source, registryAccess, registryAccess);
--    }
--
--    public RegistryFriendlyByteBuf(ByteBuf source, HolderGetter.Provider registries, IdMapProvider ids) {
--        super(source);
--        this.registries = registries;
--        this.ids = ids;
--    }
--
--    public HolderGetter.Provider registries() {
--        return this.registries;
--    }
--
--    public IdMapProvider ids() {
--        return this.ids;
--    }
--
-+        super(source);
-+        this.registryAccess = registryAccess;
-+        this.connectionType = net.neoforged.neoforge.network.connection.ConnectionType.OTHER;
+         this(source, registryAccess, registryAccess);
+     }
+ 
++    public RegistryFriendlyByteBuf(ByteBuf source, RegistryAccess registryAccess, net.neoforged.neoforge.network.connection.ConnectionType connectionType) {
++        this(source, registryAccess, registryAccess, connectionType);
 +    }
 +
-+    public RegistryFriendlyByteBuf(ByteBuf source, RegistryAccess registryAccess, net.neoforged.neoforge.network.connection.ConnectionType connectionType) {
-+        super(source);
-+        this.registryAccess = registryAccess;
++    @Deprecated // Neo: use the ConnectionType overload
+     public RegistryFriendlyByteBuf(ByteBuf source, HolderGetter.Provider registries, IdMapProvider ids) {
++        this(source, registries, ids, net.neoforged.neoforge.network.connection.ConnectionType.OTHER);
++    }
++
++    public RegistryFriendlyByteBuf(ByteBuf source, HolderGetter.Provider registries, IdMapProvider ids, net.neoforged.neoforge.network.connection.ConnectionType connectionType) {
+         super(source);
+         this.registries = registries;
+         this.ids = ids;
 +        this.connectionType = connectionType;
 +    }
 +
 +    // Paper start - Track codec depth
 +    public RegistryFriendlyByteBuf(final ByteBuf source, final RegistryFriendlyByteBuf parent) {
-+        super(source);
-+        this.registryAccess = parent.registryAccess;
++        this(source, parent.registries, parent.ids, parent.connectionType);
 +        this.trackCodecDepth = parent.trackCodecDepth;
 +        this.codecDepth = parent.codecDepth;
-+        this.connectionType = net.neoforged.neoforge.network.connection.ConnectionType.OTHER;
 +    }
 +    // Paper end - Track codec depth
 +
 +    public net.neoforged.neoforge.network.connection.ConnectionType getConnectionType() {
 +        return this.connectionType;
-+    }
-+
-+    public RegistryAccess registryAccess() {
-+        return this.registryAccess;
-+    }
-+
+     }
+ 
+     public HolderGetter.Provider registries() {
+@@ -28,6 +_,11 @@
+         return this.ids;
+     }
+ 
 +    public static Function<ByteBuf, RegistryFriendlyByteBuf> decorator(RegistryAccess registryAccess, net.neoforged.neoforge.network.connection.ConnectionType connectionType) {
 +        return buf -> new RegistryFriendlyByteBuf(buf, registryAccess, connectionType);
 +    }
 +
-+    /// @deprecated Neo: use [#decorator(RegistryAccess, net.neoforged.neoforge.network.connection.ConnectionType)] instead
-+    @Deprecated
++    @Deprecated // Neo: use the ConnectionType overload
      public static Function<ByteBuf, RegistryFriendlyByteBuf> decorator(RegistryAccess registryAccess) {
          return buf -> new RegistryFriendlyByteBuf(buf, registryAccess);
      }

@@ -1,23 +1,54 @@
 --- a/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerCommonPacketListenerImpl.java
-@@ -55,6 +_,8 @@
+@@ -40,12 +_,16 @@
+     public static final int LATENCY_CHECK_INTERVAL = 15000;
+     private static final int CLOSED_LISTENER_TIMEOUT = 15000;
+     private static final Component TIMEOUT_DISCONNECTION_MESSAGE = Component.translatable("disconnect.timeout");
++    private static final long KEEPALIVE_LIMIT = Long.getLong("paper.playerconnection.keepalive", 30) * 1000; // Paper - provide property to set keepalive limit
++    protected static final net.minecraft.resources.Identifier PURPUR_CLIENT = net.minecraft.resources.Identifier.fromNamespaceAndPath("purpur", "client"); // Purpur - Purpur client support
++    public boolean purpurClient; // Purpur - Purpur client support
+     private static final DisconnectionDetails SHUTDOWN_DISCONNECTION_DETAILS = new DisconnectionDetails(
+         Component.translatable("multiplayer.disconnect.server_shutdown")
+     );
+     static final Component DISCONNECT_UNEXPECTED_QUERY = Component.translatable("multiplayer.disconnect.unexpected_query_response");
+     protected final MinecraftServer server;
+-    protected final Connection connection;
++    public final Connection connection; // Paper
++    public final org.bukkit.craftbukkit.CraftServer cserver; // Paper
+     private final boolean transferred;
+     private long keepAliveTime;
+     private boolean keepAlivePending;
+@@ -55,15 +_,30 @@
      private int latency;
      private volatile boolean suspendFlushingOnServerThread = false;
      private final ClientDebugInfo debugInfo;
++    public final java.util.Map<java.util.UUID, net.kyori.adventure.resource.ResourcePackCallback> packCallbacks = new java.util.concurrent.ConcurrentHashMap<>();
++    public final java.util.Set<String> pluginMessagerChannels;
++    public static final net.minecraft.resources.Identifier CUSTOM_REGISTER = net.minecraft.resources.Identifier.withDefaultNamespace("register");
 +    /// Neo: Holds the current connection type, based on the types of payloads that have been received so far.
 +    protected net.neoforged.neoforge.network.connection.ConnectionType connectionType;
  
      public ServerCommonPacketListenerImpl(MinecraftServer server, Connection connection, CommonListenerCookie cookie) {
          this.server = server;
-@@ -63,6 +_,8 @@
+         this.connection = connection;
++        this.cserver = server.server; // Paper
+         this.keepAliveTime = Util.getMillis();
          this.latency = cookie.latency();
          this.transferred = cookie.transferred();
          this.debugInfo = cookie.debugInfo();
++        this.pluginMessagerChannels = cookie.channels();
 +        // Neo: Set the connection type based on the cookie from the previous phase.
 +        this.connectionType = cookie.connectionType();
      }
++
++    // Paper start - configuration phase API
++    public abstract io.papermc.paper.connection.PlayerCommonConnection getApiConnection();
++
++    public abstract net.kyori.adventure.audience.Audience getAudience();
++    // Paper end - configuration phase API
  
      private void close() {
+         if (!this.closed) {
 @@ -94,7 +_,7 @@
              this.latency = (this.latency * 3 + time) / 4;
              this.keepAlivePending = false;
@@ -61,7 +92,16 @@
          PacketUtils.ensureRunningOnSameThread(packet, this, this.server.packetProcessor());
          switch (packet.payload()) {
              case BrandPayload(String brand):
-@@ -119,7 +_,8 @@
+@@ -113,13 +_,17 @@
+                 this.debugInfo.appendModInfo(entries);
+                 break;
+             default:
++                if (packet.payload().type().id().equals(PURPUR_CLIENT)) {
++                    this.purpurClient = true; // Purpur - Purpur client support
++                }
+         }
+     }
+ 
      @Override
      public void handleCustomClickAction(ServerboundCustomClickActionPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.server.packetProcessor());
@@ -71,6 +111,72 @@
      }
  
      @Override
+@@ -127,21 +_,46 @@
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.server.packetProcessor());
+         if (packet.action() == ServerboundResourcePackPacket.Action.DECLINED && this.server.isResourcePackRequired()) {
+             LOGGER.info("Disconnecting {} due to resource pack {} rejection", this.playerProfile().name(), packet.id());
+-            this.disconnect(Component.translatable("multiplayer.requiredTexturePrompt.disconnect"));
+-        }
++            this.disconnect(Component.translatable("multiplayer.requiredTexturePrompt.disconnect"), io.papermc.paper.connection.DisconnectionReason.RESOURCE_PACK_REJECTION); // Paper - kick event cause
++        }
++        // Paper start - adventure pack callbacks
++        // call the callbacks before the previously-existing event so the event has final say
++        final net.kyori.adventure.resource.ResourcePackCallback callback;
++        if (packet.action().isTerminal()) {
++            callback = this.packCallbacks.remove(packet.id());
++        } else {
++            callback = this.packCallbacks.get(packet.id());
++        }
++        if (callback != null) {
++            net.kyori.adventure.audience.Audience audience = switch (this) {
++                case ServerGamePacketListenerImpl serverGamePacketListener -> serverGamePacketListener.getCraftPlayer();
++                case ServerConfigurationPacketListenerImpl configurationPacketListener -> configurationPacketListener.paperConnection.getAudience();
++                default -> throw new IllegalStateException("Unexpected value: " + this);
++            };
++
++            callback.packEventReceived(packet.id(), net.kyori.adventure.resource.ResourcePackStatus.valueOf(packet.action().name()), audience);
++        }
++        // Paper end
+     }
+ 
+     @Override
+-    public void handleCookieResponse(ServerboundCookieResponsePacket packet) {
+-        this.disconnect(DISCONNECT_UNEXPECTED_QUERY);
++    public void handleCookieResponse(final ServerboundCookieResponsePacket packet) {
++        if (this.paperConnection().handleCookieResponse(packet)) return; // Paper
++        this.disconnect(DISCONNECT_UNEXPECTED_QUERY, io.papermc.paper.connection.DisconnectionReason.INVALID_COOKIE); // Paper - kick event cause
+     }
+ 
+     protected void keepConnectionAlive() {
+         Profiler.get().push("keepAlive");
+         long now = Util.getMillis();
+-        if (!this.isSingleplayerOwner() && now - this.keepAliveTime >= 15000L) {
++        // Paper start - give clients a longer time to respond to pings as per pre 1.12.2 timings
++        // This should effectively place the keepalive handling back to "as it was" before 1.12.2
++        final long elapsedTime = now - this.keepAliveTime;
++        if (!this.isSingleplayerOwner() && elapsedTime >= 15000L) { // use vanilla's 15000L between keep alive packets
+             if (this.keepAlivePending) {
+-                this.disconnect(TIMEOUT_DISCONNECTION_MESSAGE);
++                if (elapsedTime >= KEEPALIVE_LIMIT) { // check keepalive limit, don't fire if already disconnected
++                    this.disconnect(TIMEOUT_DISCONNECTION_MESSAGE, io.papermc.paper.connection.DisconnectionReason.TIMEOUT); // Paper - kick event cause
++                }
++                // Paper end - give clients a longer time to respond to pings as per pre 1.12.2 timings
+             } else if (this.checkIfClosed(now)) {
+                 this.keepAlivePending = true;
+                 this.keepAliveTime = now;
+@@ -153,10 +_,10 @@
+         Profiler.get().pop();
+     }
+ 
+-    private boolean checkIfClosed(long now) {
++    private boolean checkIfClosed(final long now) {
+         if (this.closed) {
+             if (now - this.closedListenerTime >= 15000L) {
+-                this.disconnect(TIMEOUT_DISCONNECTION_MESSAGE);
++                this.disconnect(TIMEOUT_DISCONNECTION_MESSAGE, io.papermc.paper.connection.DisconnectionReason.TIMEOUT); // Paper - kick event cause
+             }
+ 
+             return false;
 @@ -178,7 +_,10 @@
          this.send(packet, null);
      }
@@ -82,6 +188,134 @@
          if (packet.isTerminal()) {
              this.close();
          }
+@@ -195,21 +_,120 @@
+         }
+     }
+ 
+-    public void disconnect(Component reason) {
+-        this.disconnect(new DisconnectionDetails(reason));
+-    }
+-
+-    public void disconnect(DisconnectionDetails details) {
++    @Deprecated // Paper - kick event causes TODO check on update: ensure all call to this are from the configuration phase
++    public void disconnect(final Component reason) {
++        // Paper start - kick event causes
++        this.disconnect(reason, io.papermc.paper.connection.DisconnectionReason.UNKNOWN);
++    }
++
++    public void disconnect(Component reason, io.papermc.paper.connection.DisconnectionReason cause) {
++        this.disconnect(new DisconnectionDetails(reason, java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.of(cause)));
++        // Paper end - kick event causes
++    }
++
++    public void disconnect(final DisconnectionDetails details) {
++        // CraftBukkit start - fire PlayerKickEvent
++        if (!this.connection.isConnected()) {
++            return;
++        }
++        if (!this.cserver.isPrimaryThread()) {
++            org.bukkit.craftbukkit.util.Waitable waitable = new org.bukkit.craftbukkit.util.Waitable() {
++                @Override
++                protected @Nullable Object evaluate() {
++                    ServerCommonPacketListenerImpl.this.disconnect(details);
++                    return null;
++                }
++            };
++
++            this.server.processQueue.add(waitable);
++
++            try {
++                waitable.get();
++            } catch (InterruptedException e) {
++                Thread.currentThread().interrupt();
++            } catch (java.util.concurrent.ExecutionException e) {
++                throw new RuntimeException(e);
++            }
++            return;
++        }
++
++        Component reason;
++        Component leaveMessage;
++        if (this instanceof ServerGamePacketListenerImpl serverGamePacketListener) {
++            net.kyori.adventure.text.Component rawLeaveMessage = net.kyori.adventure.text.Component.translatable("multiplayer.player.left", net.kyori.adventure.text.format.NamedTextColor.YELLOW, io.papermc.paper.configuration.GlobalConfiguration.get().messages.useDisplayNameInQuitMessage ? serverGamePacketListener.player.getBukkitEntity().displayName() : net.kyori.adventure.text.Component.text(serverGamePacketListener.player.getScoreboardName())); // Paper - Adventure
++
++            net.minecraft.server.level.ServerPlayer player = serverGamePacketListener.player;
++            org.bukkit.event.player.PlayerKickEvent.Cause cause = details.disconnectionReason().orElseThrow().game().orElse(org.bukkit.event.player.PlayerKickEvent.Cause.UNKNOWN);
++            org.bukkit.event.player.PlayerKickEvent event = new org.bukkit.event.player.PlayerKickEvent(
++                    player.getBukkitEntity(),
++                    io.papermc.paper.adventure.PaperAdventure.asAdventure(details.reason()),
++                    rawLeaveMessage, cause
++
++            );
++
++            if (this.cserver.getServer().isRunning()) {
++                this.cserver.getPluginManager().callEvent(event);
++            }
++
++            if (event.isCancelled()) {
++                // Do not kick the player
++                return;
++            }
++
++            reason = io.papermc.paper.adventure.PaperAdventure.asVanilla(event.reason());
++            leaveMessage = io.papermc.paper.adventure.PaperAdventure.asVanilla(event.leaveMessage());
++            serverGamePacketListener.player.quitReason = org.bukkit.event.player.PlayerQuitEvent.QuitReason.KICKED; // Paper - Add API for quit reason
++            // Log kick to console *after* event was processed.
++            switch (cause) {
++                case FLYING_PLAYER -> LOGGER.warn("{} was kicked for floating too long!", player.getPlainTextName());
++                case FLYING_VEHICLE -> LOGGER.warn("{} was kicked for floating a vehicle too long!", player.getPlainTextName());
++            }
++        } else {
++            // TODO: Add event for config event
++            reason = details.reason();
++            leaveMessage = null;
++        }
++
++        // Send the possibly modified leave message
++        this.disconnect0(new DisconnectionDetails(reason, details.report(), details.bugReportLink(), java.util.Optional.ofNullable(leaveMessage), details.disconnectionReason()));
++    }
++
++    private void disconnect0(final DisconnectionDetails details) {
+         this.connection.send(new ClientboundDisconnectPacket(details.reason()), PacketSendListener.thenRun(() -> this.connection.disconnect(details)));
+         this.connection.setReadOnly();
++        this.connection.handleConnectionDisconnectOnNextTick = true; // Paper - Force kill connection ticking. Let this close the connection
+     }
+ 
+     public void disconnectForShutdown() {
+-        this.connection.send(new ClientboundDisconnectPacket(SHUTDOWN_DISCONNECTION_DETAILS.reason()));
+-        this.connection.disconnectNonBlocking(SHUTDOWN_DISCONNECTION_DETAILS);
++        // Paper start - custom shutdown disconnect message
++        disconnectForShutdown(SHUTDOWN_DISCONNECTION_DETAILS);
++    }
++    public void disconnectForShutdown(final DisconnectionDetails disconnectionDetails) {
++        this.connection.send(new ClientboundDisconnectPacket(disconnectionDetails.reason()));
++        this.connection.disconnectNonBlocking(disconnectionDetails);
++        // Paper end - custom shutdown disconnect message
+         this.connection.handleDisconnectionOnShutdown();
+     }
+ 
++    // Paper start - add proper async disconnect
++    public final void disconnectAsync(Component component, io.papermc.paper.connection.DisconnectionReason reason) {
++        this.disconnectAsync(new DisconnectionDetails(component, java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.empty(), java.util.Optional.of(reason)));
++    }
++
++    @Deprecated @io.papermc.paper.annotation.DoNotUse
++    public final void disconnectAsync(Component component) {
++        this.disconnectAsync(component, io.papermc.paper.connection.DisconnectionReason.UNKNOWN);
++    }
++
++    public abstract void disconnectAsync(DisconnectionDetails disconnectionInfo);
++
++    public boolean isTransferred() {
++        return this.transferred;
++    }
++
++    public abstract io.papermc.paper.connection.PaperCommonConnection<?> paperConnection();
++    // Paper end - add proper async disconnect
++
+     protected boolean isSingleplayerOwner() {
+         return this.server.isSingleplayerOwner(new NameAndId(this.playerProfile()));
+     }
 @@ -229,7 +_,33 @@
          return this.debugInfo;
      }

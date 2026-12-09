@@ -1,14 +1,5 @@
 --- a/net/minecraft/world/entity/vehicle/boat/AbstractBoat.java
 +++ b/net/minecraft/world/entity/vehicle/boat/AbstractBoat.java
-@@ -72,7 +_,7 @@
-     private boolean inputDown;
-     private double waterLevel;
-     private float landFriction;
--    public AbstractBoat.Status status;
-+    private AbstractBoat.Status status;
-     private AbstractBoat.Status oldStatus;
-     private double lastYd;
-     private boolean isAboveBubbleColumn;
 @@ -83,6 +_,15 @@
      private Leashable.@Nullable LeashData leashData;
      private final Supplier<Item> dropItem;
@@ -88,15 +79,6 @@
          this.tickBubbleColumn();
  
          for (int i = 0; i <= 1; i++) {
-@@ -406,7 +_,7 @@
-         return Leashable.createQuadLeashOffsets(this, 0.0, 0.64, 0.382, 0.88);
-     }
- 
--    public AbstractBoat.Status getStatus() {
-+    private AbstractBoat.Status getStatus() {
-         AbstractBoat.Status waterStatus = this.isUnderwater();
-         if (waterStatus != null) {
-             this.waterLevel = this.getBoundingBox().maxY;
 @@ -417,6 +_,7 @@
              float friction = this.getGroundFriction();
              if (friction > 0.0F) {
@@ -105,22 +87,15 @@
                  return AbstractBoat.Status.ON_LAND;
              } else {
                  return AbstractBoat.Status.IN_AIR;
-@@ -441,12 +_,13 @@
-             for (int x = minX; x < maxX; x++) {
+@@ -442,7 +_,7 @@
                  for (int z = minZ; z < maxZ; z++) {
                      pos.set(x, y, z);
-+                for (int z = minZ; z < maxZ; z++) {
-+                    pos.set(x, y, z);
                      FluidState fluidState = this.level().getFluidState(pos);
 -                    if (fluidState.is(FluidTags.WATER)) {
-+                    if (this.canBoatInFluid(fluidState)) {
++                    if (this.canBoatInFluid(fluidState.typeHolder())) {
                          blockHeight = Math.max(blockHeight, fluidState.getHeight(this.level(), pos));
                      }
  
--                    if (blockHeight >= 1.0F) {
-                         continue label39;
-                     }
-                 }
 @@ -484,7 +_,8 @@
                              BlockState blockState = this.level().getBlockState(blockPos);
                              if (!(blockState.getBlock() instanceof LilyPadBlock)
@@ -212,14 +187,7 @@
      }
  
      protected int getMaxPassengers() {
-@@ -805,13 +_,19 @@
-     }
- 
-     @Override
--    public final Item getDropItem() {
-+    protected final Item getDropItem() {
-         return this.dropItem.get();
-     }
+@@ -811,7 +_,13 @@
  
      @Override
      public final ItemStack getPickResult() {

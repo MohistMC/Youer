@@ -1,16 +1,9 @@
 --- a/net/minecraft/world/entity/decoration/Cushion.java
 +++ b/net/minecraft/world/entity/decoration/Cushion.java
-@@ -46,12 +_,17 @@
-         super(type, level);
+@@ -55,6 +_,19 @@
      }
  
--    public DyeColor getColor() {
--        return this.entityData.get(DATA_COLOR);
--    }
--
--    public void setColor(DyeColor color) {
--        this.entityData.set(DATA_COLOR, color);
-+    @Override
+     @Override
 +    // Paper start - Force entity dismount during teleportation
 +    protected boolean removePassenger(Entity passenger, boolean suppressCancellation) {
 +        if (!super.removePassenger(passenger, suppressCancellation)) {
@@ -21,9 +14,27 @@
 +            this.playSound(SoundEvents.CUSHION_GET_UP, 1.0F, 1.0F);
 +        }
 +        return true; // Paper
++    }
++
++    @Override
+     public void dropItem(ServerLevel level, @Nullable Entity causedBy) {
+         this.playSound(SoundEvents.CUSHION_BREAK);
+         this.showBreakingParticles();
+@@ -99,14 +_,6 @@
      }
  
      @Override
+-    protected void removePassenger(Entity passenger) {
+-        super.removePassenger(passenger);
+-        if (!this.level().isClientSide() && this.getRemovalReason() == null) {
+-            this.playSound(SoundEvents.CUSHION_GET_UP);
+-        }
+-    }
+-
+-    @Override
+     public ItemStack getPickResult() {
+         return new ItemStack(Items.CUSHION.pick(this.getColor()));
+     }
 @@ -117,6 +_,7 @@
              BlockPos blockPos = this.blockPosition();
              FluidState fluidState = level.getBlockState(blockPos).getFluidState();

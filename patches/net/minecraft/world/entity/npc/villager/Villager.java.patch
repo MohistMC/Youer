@@ -1,5 +1,21 @@
 --- a/net/minecraft/world/entity/npc/villager/Villager.java
 +++ b/net/minecraft/world/entity/npc/villager/Villager.java
+@@ -1,5 +_,7 @@
+ package net.minecraft.world.entity.npc.villager;
+ 
++import net.minecraft.world.entity.ai.village.poi.PoiTypes;
++
+ import com.google.common.annotations.VisibleForTesting;
+ import com.google.common.collect.ImmutableMap;
+ import com.google.common.collect.ImmutableSet;
+@@ -29,6 +_,7 @@
+ import net.minecraft.sounds.SoundEvents;
+ import net.minecraft.stats.Stats;
+ import net.minecraft.tags.ItemTags;
++import net.minecraft.world.item.Items;
+ import net.minecraft.util.Mth;
+ import net.minecraft.util.SpawnUtil;
+ import net.minecraft.util.profiling.Profiler;
 @@ -92,6 +_,9 @@
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.AABB;
@@ -10,7 +26,7 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
-@@ -116,12 +_,12 @@
+@@ -116,7 +_,7 @@
      private static final EntityDimensions BABY_DIMENSIONS = EntityDimensions.scalable(0.49F, 0.98F).withEyeHeight(0.63F);
      private @Nullable Player lastTradedPlayer;
      private int foodLevel = 0;
@@ -19,12 +35,6 @@
      private long lastGossipTime;
      private long lastGossipDecayTime = 0L;
      private int villagerXp = 0;
-     private long lastRestockGameTime = 0L;
--    public int numberOfRestocksToday = 0;
-+    private int numberOfRestocksToday = 0;
-     private long lastRestockCheckDay;
-     private static final Brain.Provider<Villager> BRAIN_PROVIDER = Brain.<Villager>provider(
-         List.of(
 @@ -144,7 +_,7 @@
                  activities.add(
                      ActivityData.create(
@@ -264,28 +274,23 @@
          }
  
          if (!this.level().isClientSide()) {
-@@ -285,7 +_,10 @@
+@@ -285,10 +_,13 @@
              }
  
              if (noOffers) {
 -                return InteractionResult.CONSUME;
 +                return tryRide(player, hand, InteractionResult.CONSUME); // Purpur - Ridables
-+            if (level().purpurConfig.villagerRidable && itemStack.isEmpty()) return tryRide(player, hand); // Purpur - Ridables
-+
-+            if (this.level().purpurConfig.villagerAllowTrading) // Purpur - Add config for villager trading
              }
++            if (level().purpurConfig.villagerRidable && player.getItemInHand(hand).isEmpty()) return tryRide(player, hand); // Purpur - Ridables
  
-             this.startTrading(player);
-@@ -294,7 +_,7 @@
+-            this.startTrading(player);
++            if (this.level().purpurConfig.villagerAllowTrading) { // Purpur - Add config for villager trading
++                this.startTrading(player);
++            }
+         }
+ 
          return InteractionResult.SUCCESS;
-     }
- 
--    public void setUnhappy() {
-+    private void setUnhappy() {
-         this.setUnhappyCounter(40);
-         if (!this.level().isClientSide()) {
-             this.makeSound(SoundEvents.VILLAGER_NO);
-@@ -338,7 +_,19 @@
+@@ -338,7 +_,13 @@
          this.updateDemand();
  
          for (MerchantOffer offer : this.getOffers()) {
@@ -294,57 +299,19 @@
 +            VillagerReplenishTradeEvent event = new VillagerReplenishTradeEvent((org.bukkit.entity.Villager) this.getBukkitEntity(), offer.asBukkit());
 +            Bukkit.getPluginManager().callEvent(event);
 +            if (!event.isCancelled()) {
-+                // CraftBukkit start
-+                VillagerReplenishTradeEvent event = new VillagerReplenishTradeEvent((org.bukkit.entity.Villager) this.getBukkitEntity(), offer.asBukkit());
-+                Bukkit.getPluginManager().callEvent(event);
-+                if (!event.isCancelled()) {
-+                    offer.resetUses();
-+                }
-+                // CraftBukkit end
++                offer.resetUses();
 +            }
 +            // CraftBukkit end
          }
  
          Player tradingPlayer = this.getTradingPlayer();
-@@ -402,13 +_,13 @@
-         }
-     }
+@@ -404,7 +_,7 @@
  
--    public void updateDemand() {
-+    private void updateDemand() {
+     public void updateDemand() {
          for (MerchantOffer offer : this.getOffers()) {
 -            offer.updateDemand();
 +            offer.updateDemand(this.level().purpurConfig.villagerMinimumDemand); // Purpur - Configurable minimum demand for trades
          }
-     }
- 
--    public void updateSpecialPrices(Player player) {
-+    private void updateSpecialPrices(Player player) {
-         this.resetSpecialPrices();
-         int reputation = this.getPlayerReputation(player);
-         MobEffectInstance heroOfTheVillage = player.getEffect(MobEffects.HERO_OF_THE_VILLAGE);
-@@ -505,7 +_,7 @@
-     }
- 
-     @Override
--    public @Nullable SoundEvent getAmbientSound() {
-+    protected @Nullable SoundEvent getAmbientSound() {
-         if (this.isSleeping()) {
-             return null;
-         } else {
-@@ -514,12 +_,12 @@
-     }
- 
-     @Override
--    public SoundEvent getHurtSound(DamageSource source) {
-+    protected SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.VILLAGER_HURT;
-     }
- 
-     @Override
--    public SoundEvent getDeathSound() {
-+    protected SoundEvent getDeathSound() {
-         return SoundEvents.VILLAGER_DEATH;
      }
  
 @@ -560,14 +_,14 @@
@@ -373,15 +340,6 @@
          Entity murderer = source.getEntity();
          if (murderer != null) {
              this.tellWitnessesThatIWasMurdered(murderer);
-@@ -595,7 +_,7 @@
-         super.die(source);
-     }
- 
--    public void releaseAllPois() {
-+    private void releaseAllPois() {
-         this.releasePoi(MemoryModuleType.HOME);
-         this.releasePoi(MemoryModuleType.JOB_SITE);
-         this.releasePoi(MemoryModuleType.POTENTIAL_JOB_SITE);
 @@ -633,7 +_,7 @@
  
      @Override

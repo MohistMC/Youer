@@ -1,19 +1,31 @@
 --- a/net/minecraft/world/entity/item/ItemEntity.java
 +++ b/net/minecraft/world/entity/item/ItemEntity.java
-@@ -47,12 +_,14 @@
-     public static final int DEFAULT_HEALTH = 5;
-     private static final short DEFAULT_AGE = 0;
-     private static final short DEFAULT_PICKUP_DELAY = 0;
--    public int age = 0;
--    public int pickupDelay = 0;
--    public int health = 5;
--    public @Nullable EntityReference<Entity> thrower;
--    public @Nullable UUID target;
-+    private int age = 0;
-+    private int pickupDelay = 0;
-+    private int health = 5;
-+    private @Nullable EntityReference<Entity> thrower;
-+    private @Nullable UUID target;
+@@ -1,5 +_,8 @@
+ package net.minecraft.world.entity.item;
+ 
++import org.bukkit.craftbukkit.event.CraftEventFactory;
++
++import org.bukkit.event.entity.EntityRemoveEvent;
+ import java.util.Objects;
+ import java.util.UUID;
+ import net.minecraft.core.BlockPos;
+@@ -38,6 +_,13 @@
+ import org.jspecify.annotations.Nullable;
+ 
+ public class ItemEntity extends Entity implements TraceableEntity {
++    public boolean canMobPickup = true; // Paper - Item#canEntityPickup
++    // Purpur start - Item entity immunities
++    public boolean immuneToCactus = false;
++    public boolean immuneToExplosion = false;
++    public boolean immuneToFire = false;
++    public boolean immuneToLightning = false;
++    // Purpur end - Item entity immunities
+     private static final EntityDataAccessor<ItemStack> DATA_ITEM = SynchedEntityData.defineId(ItemEntity.class, EntityDataSerializers.ITEM_STACK);
+     private static final float FLOAT_HEIGHT = 0.1F;
+     public static final float EYE_HEIGHT = 0.2125F;
+@@ -53,6 +_,8 @@
+     public @Nullable EntityReference<Entity> thrower;
+     public @Nullable UUID target;
      public final float bobOffs = this.random.nextFloat() * (float) Math.PI * 2.0F;
 +    /// Neo: The maximum age of this EntityItem. The item is expired once this is reached.
 +    public int lifespan = ItemEntity.LIFETIME;
@@ -38,7 +50,14 @@
      }
  
      @Override
-@@ -108,6 +_,10 @@
+@@ -102,12 +_,16 @@
+     }
+ 
+     @Override
+-    protected double getDefaultGravity() {
++    public double getDefaultGravity() {
+         return 0.04;
+     }
  
      @Override
      public void tick() {
@@ -90,15 +109,16 @@
                  this.discard();
              }
          }
-@@ -204,7 +_,18 @@
+@@ -203,8 +_,19 @@
+ 
      private void mergeWithNeighbours() {
          if (this.isMergable()) {
-             for (ItemEntity entity : this.level()
--                .getEntitiesOfClass(ItemEntity.class, this.getBoundingBox().inflate(0.5, 0.0, 0.5), other -> other != this && other.isMergable())) {
 +            // Spigot start
 +            double radius = this.level().spigotConfig.itemMerge;
++            // Spigot end
+             for (ItemEntity entity : this.level()
+-                .getEntitiesOfClass(ItemEntity.class, this.getBoundingBox().inflate(0.5, 0.0, 0.5), other -> other != this && other.isMergable())) {
 +                .getEntitiesOfClass(ItemEntity.class, this.getBoundingBox().inflate(radius, this.level().paperConfig().entities.behavior.onlyMergeItemsHorizontally ? 0 : radius - 0.5D, radius), other -> other != this && other.isMergable())) { // Spigot // Paper - configuration to only merge items horizontally
-+                // Spigot end
 +                    // Paper start - Fix items merging through walls
 +                    if (this.level().paperConfig().fixes.fixItemsMergingThroughWalls) {
 +                        if (this.level().clipDirect(this.position(), entity.position(),
@@ -124,7 +144,27 @@
          }
      }
  
-@@ -292,8 +_,20 @@
+@@ -275,8 +_,17 @@
+     }
+ 
+     @Override
+-    public final boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
+-        if (this.isInvulnerableToBase(source)) {
++    public final boolean hurtServer(final ServerLevel level, final DamageSource source, final float damage) {
++        // Purpur start - Item entity immunities
++        if (
++            (immuneToCactus && source.is(net.minecraft.world.damagesource.DamageTypes.CACTUS)) ||
++            (immuneToFire && (source.is(net.minecraft.tags.DamageTypeTags.IS_FIRE) || source.is(net.minecraft.world.damagesource.DamageTypes.ON_FIRE) || source.is(net.minecraft.world.damagesource.DamageTypes.IN_FIRE))) ||
++            (immuneToLightning && source.is(net.minecraft.world.damagesource.DamageTypes.LIGHTNING_BOLT)) ||
++            (immuneToExplosion && source.is(net.minecraft.tags.DamageTypeTags.IS_EXPLOSION))
++        ) {
++            return false;
++        } else if (this.isInvulnerableToBase(source)) {
++        // Purpur end - Item entity immunities
+             return false;
+         }
+ 
+@@ -292,8 +_,9 @@
          this.health = (int)(this.health - damage);
          this.gameEvent(GameEvent.ENTITY_DAMAGE, source.getEntity());
          if (this.health <= 0) {
@@ -132,17 +172,6 @@
 -            this.discard();
 +            // Neo: add damage source context to item destruction callback
 +            this.getItem().onDestroyed(this, source);
-+        // Neo: read item-controlled lifespan, if present
-+        this.lifespan = input.getIntOr("Lifespan", ItemEntity.LIFETIME);
-+        // Paper start - Friction API
-+        input.getString("Paper.FrictionState").ifPresent(frictionState -> {
-+            try {
-+                this.frictionState = net.kyori.adventure.util.TriState.valueOf(frictionState);
-+            } catch (Exception ignored) {
-+                com.mojang.logging.LogUtils.getLogger().error("Unknown friction state {} for {}", frictionState, this);
-+            }
-+        });
-+        // Paper end - Friction API
 +            this.discard(null); // CraftBukkit - add Bukkit remove cause
          }
  

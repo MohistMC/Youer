@@ -1,6 +1,14 @@
 --- a/net/minecraft/server/level/ChunkMap.java
 +++ b/net/minecraft/server/level/ChunkMap.java
-@@ -120,31 +_,31 @@
+@@ -105,6 +_,7 @@
+ import org.slf4j.Logger;
+ 
+ public class ChunkMap extends SimpleRegionStorage implements ChunkHolder.PlayerProvider, GeneratingChunkMap {
++    public final com.mohistmc.youer.bukkit.CallbackExecutor callbackExecutor = new com.mohistmc.youer.bukkit.CallbackExecutor();
+     private static final ChunkResult<List<ChunkAccess>> UNLOADED_CHUNK_LIST_RESULT = ChunkResult.error("Unloaded chunks found in range");
+     private static final CompletableFuture<ChunkResult<List<ChunkAccess>>> UNLOADED_CHUNK_LIST_FUTURE = CompletableFuture.completedFuture(
+         UNLOADED_CHUNK_LIST_RESULT
+@@ -120,8 +_,8 @@
      public static final int MIN_VIEW_DISTANCE = 2;
      public static final int MAX_VIEW_DISTANCE = 32;
      public static final int FORCED_TICKET_LEVEL = ChunkLevel.byStatus(FullChunkStatus.ENTITY_TICKING);
@@ -10,11 +18,8 @@
 +    private volatile Long2ObjectLinkedOpenHashMap<ChunkHolder> visibleChunkMap = this.updatingChunkMap.clone();
      private final Long2ObjectLinkedOpenHashMap<ChunkHolder> pendingUnloads = new Long2ObjectLinkedOpenHashMap<>();
      private final List<ChunkGenerationTask> pendingGenerationTasks = new ArrayList<>();
--    public final ServerLevel level;
-+    private final ServerLevel level;
-     private final ThreadedLevelLightEngine lightEngine;
-     private final BlockableEventLoop<Runnable> mainThreadExecutor;
-     private final RandomState randomState;
+     public final ServerLevel level;
+@@ -131,7 +_,7 @@
      private final ChunkGeneratorStructureState chunkGeneratorState;
      private final TicketStorage ticketStorage;
      private final PoiManager poiManager;
@@ -23,21 +28,73 @@
      private boolean modified;
      private final ChunkTaskDispatcher worldgenTaskDispatcher;
      private final ChunkTaskDispatcher lightTaskDispatcher;
-     private final ChunkStatusUpdateListener chunkStatusListener;
-     private final ChunkMap.DistanceManager distanceManager;
-     private final PlayerMap playerMap = new PlayerMap();
--    public final Int2ObjectMap<ChunkMap.TrackedEntity> entityMap = new Int2ObjectOpenHashMap<>();
-+    private final Int2ObjectMap<ChunkMap.TrackedEntity> entityMap = new Int2ObjectOpenHashMap<>();
-     private final Long2ByteMap chunkTypeCache = new Long2ByteOpenHashMap();
-     private final Long2LongMap nextChunkSaveTime = new Long2LongOpenHashMap();
-     private final LongSet chunksToEagerlySave = new LongLinkedOpenHashSet();
+@@ -145,7 +_,7 @@
      private final Queue<Runnable> unloadQueue = new ConcurrentLinkedQueue<>();
      private final AtomicInteger activeChunkWrites = new AtomicInteger();
--    public int serverViewDistance;
-+    private int serverViewDistance;
-     private final WorldGenContext worldGenContext;
+     public int serverViewDistance;
+-    private final WorldGenContext worldGenContext;
++    public final WorldGenContext worldGenContext;
  
      public ChunkMap(
+         ServerLevel level,
+@@ -173,7 +_,7 @@
+         HolderLookup.Provider registryAccess = level.registryAccess();
+         long levelSeed = level.getSeed();
+         this.randomState = RandomState.createForGenerator(registryAccess.lookupOrThrow(Registries.NOISE), levelSeed, generator, level);
+-        this.chunkGeneratorState = generator.createState(registryAccess.lookupOrThrow(Registries.STRUCTURE_SET), this.randomState, levelSeed);
++        this.chunkGeneratorState = generator.createState(registryAccess.lookupOrThrow(Registries.STRUCTURE_SET), this.randomState, levelSeed, level.spigotConfig); // Spigot
+         this.mainThreadExecutor = mainThreadExecutor;
+         ConsecutiveExecutor worldgen = new ConsecutiveExecutor(executor, "worldgen");
+         this.chunkStatusListener = chunkStatusListener;
+@@ -199,6 +_,48 @@
+         this.chunksToEagerlySave.add(chunkPos.pack());
+     }
+ 
++    // Paper start - Optional per player mob spawns
++    public void updatePlayerMobTypeMap(final net.minecraft.world.entity.Entity entity) {
++        if (!this.level.paperConfig().entities.spawning.perPlayerMobSpawns) {
++            return;
++        }
++
++        final int index = entity.getType().getCategory().ordinal();
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> inRange =
++            this.level.moonrise$getNearbyPlayers().getPlayers(entity.chunkPosition(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
++        if (inRange == null) {
++            return;
++        }
++
++        final ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
++        for (int i = 0, len = inRange.size(); i < len; i++) {
++            ++(backingSet[i].mobCounts[index]);
++        }
++    }
++
++    public void updateFailurePlayerMobTypeMap(int chunkX, int chunkZ, net.minecraft.world.entity.MobCategory mobCategory) {
++        if (!this.level.paperConfig().entities.spawning.perPlayerMobSpawns) {
++            return;
++        }
++
++        int index = mobCategory.ordinal();
++        final ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> inRange =
++            this.level.moonrise$getNearbyPlayers().getPlayersByChunk(chunkX, chunkZ, ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
++        if (inRange == null) {
++            return;
++        }
++
++        final ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
++        for (int i = 0, len = inRange.size(); i < len; i++) {
++            ++(backingSet[i].mobBackoffCounts[index]);
++        }
++    }
++
++    public int getMobCountNear(final ServerPlayer player, final net.minecraft.world.entity.MobCategory mobCategory) {
++        return player.mobCounts[mobCategory.ordinal()] + player.mobBackoffCounts[mobCategory.ordinal()]; // Paper - per player mob count backoff
++    }
++    // Paper end - Optional per player mob spawns
++
+     protected ChunkGenerator generator() {
+         return this.worldGenContext.generator();
+     }
 @@ -249,12 +_,7 @@
      }
  
@@ -99,15 +156,6 @@
              CompletableFuture<CompoundTag> encodedData = CompletableFuture.supplyAsync(data::write, Util.backgroundExecutor());
              this.write(pos, encodedData::join).handle((ignored, throwable) -> {
                  if (throwable != null) {
-@@ -794,7 +_,7 @@
-         return chunkType == ChunkType.LEVELCHUNK;
-     }
- 
--    public void setServerViewDistance(int newViewDistance) {
-+    protected void setServerViewDistance(int newViewDistance) {
-         int actualNewDistance = Math.clamp(newViewDistance, 2, 32);
-         if (actualNewDistance != this.serverViewDistance) {
-             this.serverViewDistance = actualNewDistance;
 @@ -819,9 +_,11 @@
  
      private static void markChunkPendingToSend(ServerPlayer player, LevelChunk chunk) {
@@ -144,6 +192,15 @@
              Optional<ChunkAccess> chunk = Optional.ofNullable(holder.getLatestChunk());
              Optional<LevelChunk> fullChunk = chunk.flatMap(
                  chunkAccess -> chunkAccess instanceof LevelChunk levelChunk ? Optional.of(levelChunk) : Optional.empty()
+@@ -906,7 +_,7 @@
+         return this.read(pos).thenApplyAsync(chunkTag -> chunkTag.map(this::upgradeChunkTag), Util.backgroundExecutor().forName("upgradeChunk"));
+     }
+ 
+-    private CompoundTag upgradeChunkTag(CompoundTag tag) {
++    public CompoundTag upgradeChunkTag(CompoundTag tag) {
+         return this.upgradeChunkTag(
+             tag,
+             -1,
 @@ -929,7 +_,8 @@
              ChunkHolder holder = this.visibleChunkMap.get(spawnCandidateChunks.nextLong());
              if (holder != null) {
@@ -171,6 +228,57 @@
      }
  
      public boolean anyPlayerCloseEnoughTo(BlockPos pos, int maxDistance) {
+@@ -965,6 +_,32 @@
+         return false;
+     }
+ 
++    private boolean anyPlayerCloseEnoughForSpawningInternal(ChunkPos pos, boolean reducedRange) { // Paper - chunk tick iteration optimisation
++        ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getNearbyPlayers().getPlayers(
++            pos, ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.SPAWN_RANGE
++        );
++        if (players == null) {
++            return false;
++        }
++
++        ServerPlayer[] raw = players.getRawDataUnchecked();
++        int len = players.size();
++        java.util.Objects.checkFromIndexSize(0, len, raw.length);
++        for (int i = 0; i < len; ++i) {
++            ServerPlayer player = raw[i];
++            double blockRange = 16384.0;
++            if (reducedRange) {
++                com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent event = player.playerNaturallySpawnedEvent;
++                if (event == null || event.isCancelled()) continue;
++                blockRange = (double) ((event.getSpawnRadius() << 4) * (event.getSpawnRadius() << 4));
++            }
++            if (this.playerIsCloseEnoughForSpawning(player, pos, blockRange)) {
++                return true;
++            }
++        }
++        return false;
++    }
++
+     private boolean anyPlayerCloseEnoughForSpawningInternal(ChunkPos pos) {
+         for (ServerPlayer player : this.playerMap.getAllPlayers()) {
+             if (this.playerIsCloseEnoughForSpawning(player, pos)) {
+@@ -993,12 +_,16 @@
+     }
+ 
+     private boolean playerIsCloseEnoughForSpawning(ServerPlayer player, ChunkPos pos) {
++        return this.playerIsCloseEnoughForSpawning(player, pos, 16384.0);
++    }
++
++    public boolean playerIsCloseEnoughForSpawning(ServerPlayer player, ChunkPos pos, double range) { // Spigot
+         if (player.isSpectator()) {
+             return false;
+         }
+ 
+         double distanceToChunk = euclideanDistanceSquared(pos, player.position());
+-        return distanceToChunk < 16384.0;
++        return distanceToChunk < range; // Spigot
+     }
+ 
+     private boolean playerIsCloseEnoughTo(ServerPlayer player, Vec3 pos, int maxDistance) {
 @@ -1051,13 +_,7 @@
      }
  
@@ -232,20 +340,24 @@
          protected DistanceManager(TicketStorage ticketStorage, Executor executor, Executor mainThreadExecutor) {
              super(ticketStorage, executor, mainThreadExecutor);
          }
-@@ -1308,13 +_,13 @@
+@@ -1306,6 +_,11 @@
+         protected @Nullable ChunkHolder updateChunkScheduling(long node, int level, @Nullable ChunkHolder chunk, int oldLevel) {
+             return ChunkMap.this.updateChunkScheduling(node, level, chunk, oldLevel);
          }
++
++        @Override
++        public ChunkMap moonrise$getChunkMap() {
++            return ChunkMap.this;
++        }
      }
  
--    public class TrackedEntity implements ServerEntity.Synchronizer {
--        public final ServerEntity serverEntity;
-+    private class TrackedEntity implements ServerEntity.Synchronizer {
-+        private final ServerEntity serverEntity;
-         private final Entity entity;
-         private final int range;
-         private SectionPos lastSectionPos;
-         private boolean sectionPosChanged;
--        public final Set<ServerPlayerConnection> seenBy = Sets.newIdentityHashSet();
-+        private final Set<ServerPlayerConnection> seenBy = Sets.newIdentityHashSet();
+     public class TrackedEntity implements ServerEntity.Synchronizer {
+@@ -1317,7 +_,7 @@
+         public final Set<ServerPlayerConnection> seenBy = Sets.newIdentityHashSet();
  
          public TrackedEntity(Entity entity, int range, UpdateInterval updateInterval, boolean trackDelta) {
-             this.serverEntity = new ServerEntity(ChunkMap.this.level, entity, updateInterval, trackDelta, this);
+-            this.serverEntity = new ServerEntity(ChunkMap.this.level, entity, updateInterval, trackDelta, this);
++            this.serverEntity = new ServerEntity(ChunkMap.this.level, entity, updateInterval, trackDelta, this, this.seenBy); // Paper
+             this.entity = entity;
+             this.range = range;
+             this.lastSectionPos = SectionPos.of(entity);

@@ -38,6 +38,15 @@
          }
      }
  
+@@ -103,7 +_,7 @@
+     }
+ 
+     @Override
+-    protected boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
++    public boolean canSurvive(BlockState state, LevelReader level, BlockPos pos) {
+         for (Direction direction : Direction.Plane.HORIZONTAL) {
+             BlockState neighbor = level.getBlockState(pos.relative(direction));
+             if (neighbor.isSolid() || level.getFluidState(pos.relative(direction)).is(FluidTags.LAVA)) {
 @@ -112,6 +_,11 @@
          }
  
@@ -50,3 +59,37 @@
          return (belowState.is(this) || belowState.is(BlockTags.SUPPORTS_CACTUS)) && !level.getBlockState(pos.above()).liquid();
      }
  
+@@ -128,5 +_,33 @@
+     @Override
+     protected boolean isPathfindable(BlockState state, PathComputationType type) {
+         return false;
++    }
++
++    @Override
++    public boolean isValidBonemealTarget(final LevelReader level, final BlockPos pos, final BlockState state, final BonemealSource source) { // Purpur - bonemealable cactus
++        if (!((Level) level).purpurConfig.cactusAffectedByBonemeal || !level.isEmptyBlock(pos.above())) return false;
++
++        int cactusHeight = 0;
++        while (level.getBlockState(pos.below(cactusHeight)).is(this)) {
++            cactusHeight++;
++        }
++
++        return cactusHeight < ((Level) level).paperConfig().maxGrowthHeight.cactus;
++    }
++
++    @Override
++    public boolean isBonemealSuccess(final Level level, final RandomSource random, final BlockPos pos, final BlockState state, final BonemealSource source) { // Purpur - bonemealable cactus
++        return true;
++    }
++
++    @Override
++    public void performBonemeal(final ServerLevel level, final RandomSource random, final BlockPos pos, BlockState state, final BonemealSource source) { // Purpur - bonemealable cactus
++        int cactusHeight = 0;
++        while (level.getBlockState(pos.below(cactusHeight)).is(this)) {
++            cactusHeight++;
++        }
++        for (int i = 0; i <= level.paperConfig().maxGrowthHeight.cactus - cactusHeight; i++) {
++            level.setBlockAndUpdate(pos.above(i), state.setValue(AGE, 0));
++        }
+     }
+ }

@@ -10,39 +10,17 @@
  import net.minecraft.world.level.Level;
  import net.minecraft.world.level.block.entity.BlockEntity;
  import net.minecraft.world.level.block.entity.BlockEntityTicker;
-@@ -17,11 +_,12 @@
- import net.minecraft.world.level.block.state.properties.BooleanProperty;
- import org.jspecify.annotations.Nullable;
+@@ -19,7 +_,6 @@
  
--public class SculkCatalystBlock extends DropExperienceEntityBlock {
-+public class SculkCatalystBlock extends BaseEntityBlock {
+ public class SculkCatalystBlock extends DropExperienceEntityBlock {
      public static final BooleanProperty PULSE = BlockStateProperties.BLOOM;
-+    private final IntProvider xpRange = ConstantInt.of(5);
- 
--    public SculkCatalystBlock(IntProvider xpRange, BlockBehaviour.Properties properties) {
--        super(xpRange, properties);
-+    public SculkCatalystBlock(BlockBehaviour.Properties properties) {
-+        super(properties);
+-
+     public SculkCatalystBlock(IntProvider xpRange, BlockBehaviour.Properties properties) {
+         super(xpRange, properties);
          this.registerDefaultState(this.stateDefinition.any().setValue(PULSE, false));
-     }
- 
-@@ -45,5 +_,19 @@
-     @Override
+@@ -46,4 +_,5 @@
      public <T extends BlockEntity> @Nullable BlockEntityTicker<T> getTicker(Level level, BlockState blockState, BlockEntityType<T> type) {
          return level.isClientSide() ? null : createTickerHelper(type, BlockEntityTypes.SCULK_CATALYST, SculkCatalystBlockEntity::serverTick);
-+    }
-+
-+    @Override
-+    protected void spawnAfterBreak(BlockState state, ServerLevel level, BlockPos pos, ItemStack tool, boolean dropExperience) {
-+        super.spawnAfterBreak(state, level, pos, tool, dropExperience);
-+
-+    }
-+
-+    // Neo: Patch-in override for getExpDrop. Original vanilla logic passes this.xpRange to tryDropExperience.
-+    @Override
-+    public int getExpDrop(BlockState state, net.minecraft.world.level.LevelAccessor level, BlockPos pos,
-+            net.minecraft.world.level.block.entity.@Nullable BlockEntity blockEntity,
-+            net.minecraft.world.entity.@Nullable Entity breaker, ItemStack tool) {
-+        return this.xpRange.sample(level.getRandom());
      }
++
  }

@@ -1,23 +1,15 @@
 --- a/net/minecraft/world/entity/animal/allay/Allay.java
 +++ b/net/minecraft/world/entity/animal/allay/Allay.java
-@@ -93,8 +_,8 @@
-     private final VibrationSystem.User vibrationUser;
-     private final DynamicGameEventListener<Allay.JukeboxListener> dynamicJukeboxListener;
-     private final SimpleContainer inventory = new SimpleContainer(1);
--    public @Nullable BlockPos jukeboxPos;
--    public long duplicationCooldown = 0L;
-+    private @Nullable BlockPos jukeboxPos;
-+    private long duplicationCooldown = 0L;
-     private float holdingItemAnimationTicks;
-     private float holdingItemAnimationTicks0;
-     private float dancingAnimationTicks;
-@@ -103,7 +_,21 @@
+@@ -101,9 +_,24 @@
+     private float spinningAnimationTicks;
+     private float spinningAnimationTicks0;
  
++    public boolean forceDancing = false; // CraftBukkit
++    private org.purpurmc.purpur.controller.FlyingMoveControllerWASD purpurController; // Purpur - Ridables
++
      public Allay(EntityType<? extends Allay> type, Level level) {
          super(type, level);
 -        this.moveControl = new FlyingMoveControl<>(this, 20, true);
-+    public boolean forceDancing = false; // CraftBukkit
-+    private org.purpurmc.purpur.controller.FlyingMoveControllerWASD purpurController; // Purpur - Ridables
 +        // Purpur start - Ridables
 +        this.purpurController = new org.purpurmc.purpur.controller.FlyingMoveControllerWASD<>(this, 0.1F, 0.5F);
 +        this.moveControl = new FlyingMoveControl<>(this, 20, true) {
@@ -84,33 +76,6 @@
      @Override
      protected Brain<Allay> makeBrain(Brain.Packed packedBrain) {
          return BRAIN_PROVIDER.makeBrain(this, packedBrain);
-@@ -180,22 +_,22 @@
-     }
- 
-     @Override
--    public SoundEvent getAmbientSound() {
-+    protected SoundEvent getAmbientSound() {
-         return this.hasItemInSlot(EquipmentSlot.MAINHAND) ? SoundEvents.ALLAY_AMBIENT_WITH_ITEM : SoundEvents.ALLAY_AMBIENT_WITHOUT_ITEM;
-     }
- 
-     @Override
--    public SoundEvent getHurtSound(DamageSource source) {
-+    protected SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.ALLAY_HURT;
-     }
- 
-     @Override
--    public SoundEvent getDeathSound() {
-+    protected SoundEvent getDeathSound() {
-         return SoundEvents.ALLAY_DEATH;
-     }
- 
-     @Override
--    public float getSoundVolume() {
-+    protected float getSoundVolume() {
-         return 0.4F;
-     }
- 
 @@ -203,6 +_,7 @@
      protected void customServerAiStep(ServerLevel level) {
          ProfilerFiller profiler = Profiler.get();
@@ -195,7 +160,7 @@
      }
  
      @Override
-@@ -457,22 +_,31 @@
+@@ -457,15 +_,24 @@
          this.entityData.set(DATA_CAN_DUPLICATE, duplicationCooldown == 0L);
      }
  
@@ -221,11 +186,3 @@
      }
  
      public void resetDuplicationCooldown() {
-         this.setDuplicationCooldown(6000L);
-     }
- 
--    public boolean canDuplicate() {
-+    private boolean canDuplicate() {
-         return this.entityData.get(DATA_CAN_DUPLICATE);
-     }
- 

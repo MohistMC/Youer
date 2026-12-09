@@ -1,11 +1,9 @@
 --- a/net/minecraft/world/level/block/entity/ChiseledBookShelfBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/ChiseledBookShelfBlockEntity.java
-@@ -26,7 +_,27 @@
-     private static final Logger LOGGER = LogUtils.getLogger();
+@@ -27,6 +_,26 @@
      private static final int DEFAULT_LAST_INTERACTED_SLOT = -1;
      private final NonNullList<ItemStack> items = NonNullList.withSize(6, ItemStack.EMPTY);
--    public int lastInteractedSlot = -1;
-+    private int lastInteractedSlot = -1;
+     public int lastInteractedSlot = -1;
 +    // Neo: Make lastInteractedSlot transactional, and defer updateState until end of a transaction
 +    private final net.neoforged.neoforge.transfer.transaction.SnapshotJournal<Integer> lastInteractedSlotJournal = new net.neoforged.neoforge.transfer.transaction.SnapshotJournal<>() {
 +        @Override
@@ -38,7 +36,7 @@
          }
  
          return retrievedItem;
-@@ -88,12 +_,51 @@
+@@ -88,12 +_,32 @@
  
      @Override
      public void setItem(int slot, ItemStack itemStack) {
@@ -54,26 +52,7 @@
 +            if (insideTransaction) {
 +                return;
 +            }
-+        setItem(slot, itemStack, false);
-+    }
-+
-+    // Neo: Skip side-effects if insideTransaction is true so the caller can defer them until the transaction commits
-+    @Override
-+    public void setItem(int slot, ItemStack itemStack, boolean insideTransaction) {
-+            if (!insideTransaction) {
-+                if (this.level != null) this.updateState(slot); // CraftBukkit - SPIGOT-7381: check for null world
-+            }
-+            if (insideTransaction) {
-+                // Skip the updateState call in removeItem
-+                this.getItems().set(slot, itemStack);
-+                return;
-+            }
-+    }
-+
-+    @Override
-+    public void onTransfer(int slot, int amountChange, net.neoforged.neoforge.transfer.transaction.TransactionContext transaction) {
-+        this.lastInteractedSlotJournal.updateSnapshots(transaction);
-+        this.lastInteractedSlot = slot;
++            if (this.level != null) this.updateState(slot); // CraftBukkit - SPIGOT-7381: check for null world
          } else if (itemStack.isEmpty()) {
 +            if (insideTransaction) {
 +                // Skip the updateState call in removeItem

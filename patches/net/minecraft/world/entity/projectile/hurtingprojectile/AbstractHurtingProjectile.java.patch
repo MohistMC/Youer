@@ -1,17 +1,32 @@
 --- a/net/minecraft/world/entity/projectile/hurtingprojectile/AbstractHurtingProjectile.java
 +++ b/net/minecraft/world/entity/projectile/hurtingprojectile/AbstractHurtingProjectile.java
-@@ -16,6 +_,11 @@
+@@ -16,12 +_,17 @@
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.HitResult;
  import net.minecraft.world.phys.Vec3;
 +// CraftBukkit start
 +import org.bukkit.event.entity.EntityRemoveEvent;
 +// CraftBukkit end
-+    public float bukkitYield = 1; // CraftBukkit
-+    public boolean isIncendiary = true; // CraftBukkit
  import org.jspecify.annotations.Nullable;
  
  public abstract class AbstractHurtingProjectile extends Projectile {
+     public static final double INITAL_ACCELERATION_POWER = 0.1;
+     public static final double DEFLECTION_SCALE = 0.5;
+     public double accelerationPower = 0.1;
++    public float bukkitYield = 1; // CraftBukkit
++    public boolean isIncendiary = true; // CraftBukkit
+ 
+     protected AbstractHurtingProjectile(EntityType<? extends AbstractHurtingProjectile> type, Level level) {
+         super(type, level);
+@@ -70,7 +_,7 @@
+         this.applyInertia();
+         if (!this.level().isClientSide()) {
+             if (owner != null && owner.isRemoved() || !this.level().hasChunkAt(this.blockPosition())) {
+-                this.discard();
++                this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
+                 return;
+             }
+ 
 @@ -81,7 +_,8 @@
  
          HitResult hitResult = ProjectileUtil.getHitResultOnMoveVector(this, this::canHitEntity, this.getClipType());
@@ -22,25 +37,14 @@
              newPosition = hitResult.getLocation();
          } else {
              newPosition = this.position().add(this.getDeltaMovement());
-@@ -93,9 +_,11 @@
-         super.tick();
-         if (this.shouldBurn()) {
+@@ -95,8 +_,8 @@
              this.igniteForSeconds(1.0F);
-+                this.preHitTargetOrDeflectSelf(hitResult); // CraftBukkit - projectile hit event
-+            this.discard(EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
          }
  
 -        if (hitResult.getType() != HitResult.Type.MISS && this.isAlive()) {
+-            this.hitTargetOrDeflectSelf(hitResult);
 +        if (hitResult.getType() != HitResult.Type.MISS && this.isAlive() && impacted) {
-             this.hitTargetOrDeflectSelf(hitResult);
++            this.preHitTargetOrDeflectSelf(hitResult); // CraftBukkit - projectile hit event
          }
  
-@@ -180,7 +_,7 @@
-         return 1.0F;
-     }
- 
--    public void assignDirectionalMovement(Vec3 direction, double speed) {
-+    private void assignDirectionalMovement(Vec3 direction, double speed) {
-         this.setDeltaMovement(direction.normalize().scale(speed));
-         this.needsSync = true;
-     }
+         this.createParticleTrail();

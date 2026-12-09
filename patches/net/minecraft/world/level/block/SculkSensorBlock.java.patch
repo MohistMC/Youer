@@ -19,12 +19,15 @@
              sculkSensor.getListener().forceScheduleVibration(serverLevel, GameEvent.STEP, GameEvent.Context.of(entity), entity.position());
          }
  
-@@ -181,7 +_,15 @@
+@@ -181,10 +_,17 @@
      }
  
      public static boolean canActivate(BlockState state) {
 -        return getPhase(state) == SculkSensorPhase.INACTIVE;
 +        return state.getBlock() instanceof SculkSensorBlock && getPhase(state) == SculkSensorPhase.INACTIVE; // Paper - Check for a valid type
+     }
+ 
+     public static void deactivate(Level level, BlockPos pos, BlockState state) {
 +        // Paper start - Call BlockRedstoneEvent
 +        int newCurrent = org.bukkit.craftbukkit.event.CraftEventFactory.callRedstoneChange(level, pos, state.getValue(POWER), 0).getNewCurrent();
 +        if (newCurrent > 0) {
@@ -32,10 +35,9 @@
 +            return;
 +        }
 +        // Paper end - Call BlockRedstoneEvent
-+        level.setBlock(pos, state.setValue(PHASE, SculkSensorPhase.COOLDOWN).setValue(POWER, 0), 3);
-     }
- 
-     public static void deactivate(Level level, BlockPos pos, BlockState state) {
+         level.setBlockAndUpdate(pos, state.setValue(PHASE, SculkSensorPhase.COOLDOWN).setValue(POWER, 0));
+         level.scheduleTick(pos, state.getBlock(), 10);
+         updateNeighbours(level, pos, state);
 @@ -196,6 +_,12 @@
      }
  

@@ -14,6 +14,7 @@ import com.mojang.authlib.services.response.discovery.DiscoveryResponse;
 import com.mojang.authlib.services.response.discovery.Endpoint;
 import com.mojang.authlib.services.response.discovery.Endpoints;
 import com.mojang.authlib.services.response.discovery.Service;
+import com.mojang.authlib.services.signaling.MinecraftServicesSignalingService;
 import java.net.Proxy;
 import java.util.List;
 import java.util.Optional;
@@ -36,23 +37,42 @@ public class MinecraftServicesDiscoveryService extends HttpDiscoveryService {
 
     private final boolean servicesKeySetEnabled;
     private final Supplier<DiscoveryResponse> discoverySupplier;
+    private final String clientVersion;
 
     protected MinecraftServicesDiscoveryService( // Paper - private->protected
         final Proxy proxy,
         final boolean servicesKeySetEnabled,
-        final Supplier<DiscoveryResponse> discoverySupplier
+        final Supplier<DiscoveryResponse> discoverySupplier,
+        final String clientVersion
     ) {
         super(proxy);
         this.servicesKeySetEnabled = servicesKeySetEnabled;
         this.discoverySupplier = discoverySupplier;
+        this.clientVersion = clientVersion;
+    }
+
+    protected MinecraftServicesDiscoveryService(
+        final Proxy proxy,
+        final boolean servicesKeySetEnabled,
+        final Supplier<DiscoveryResponse> discoverySupplier
+    ) {
+        this(proxy, servicesKeySetEnabled, discoverySupplier, "unknown");
     }
 
     public static MinecraftServicesDiscoveryService create(final Proxy proxy) {
-        return create(proxy, true, determineEnvironment());
+        return create(proxy, "unknown");
+    }
+
+    public static MinecraftServicesDiscoveryService create(final Proxy proxy, final String clientVersion) {
+        return create(proxy, true, determineEnvironment(), clientVersion);
     }
 
     public static MinecraftServicesDiscoveryService create(final Proxy proxy, final boolean servicesKeySetEnabled) {
-        return create(proxy, servicesKeySetEnabled, determineEnvironment());
+        return create(proxy, servicesKeySetEnabled, "unknown");
+    }
+
+    public static MinecraftServicesDiscoveryService create(final Proxy proxy, final boolean servicesKeySetEnabled, final String clientVersion) {
+        return create(proxy, servicesKeySetEnabled, determineEnvironment(), clientVersion);
     }
 
     public static MinecraftServicesDiscoveryService create(
@@ -60,16 +80,30 @@ public class MinecraftServicesDiscoveryService extends HttpDiscoveryService {
         final boolean servicesKeySetEnabled,
         final Environment environment
     ) {
+        return create(proxy, servicesKeySetEnabled, environment, "unknown");
+    }
+
+    public static MinecraftServicesDiscoveryService create(
+        final Proxy proxy,
+        final boolean servicesKeySetEnabled,
+        final Environment environment,
+        final String clientVersion
+    ) {
         LOGGER.info("Environment: {}", environment);
         return new MinecraftServicesDiscoveryService(
             proxy,
             servicesKeySetEnabled,
-            createDiscoverySupplier(proxy, environment)
+            createDiscoverySupplier(proxy, environment, clientVersion),
+            clientVersion
         );
     }
 
     protected static Supplier<DiscoveryResponse> createDiscoverySupplier(final Proxy proxy, final Environment environment) { // Paper - private->protected
-        final MinecraftClient client = MinecraftClient.unauthenticated(proxy);
+        return createDiscoverySupplier(proxy, environment, "unknown");
+    }
+
+    protected static Supplier<DiscoveryResponse> createDiscoverySupplier(final Proxy proxy, final Environment environment, final String clientVersion) {
+        final MinecraftClient client = MinecraftClient.unauthenticated(proxy, clientVersion);
         return RetryableFetch.fetch(
             () -> HttpDiscoveryService.constantURL(environment.discoveryUrl()),
             DISCOVERY_EXECUTOR,
@@ -81,7 +115,15 @@ public class MinecraftServicesDiscoveryService extends HttpDiscoveryService {
     }
 
     public static MinecraftServicesDiscoveryService createOffline(final Proxy proxy) {
-        return new MinecraftServicesDiscoveryService(proxy, false, DiscoveryResponse::offline);
+        return createOffline(proxy, "unknown");
+    }
+
+    public static MinecraftServicesDiscoveryService createOffline(final Proxy proxy, final String clientVersion) {
+        return new MinecraftServicesDiscoveryService(proxy, false, DiscoveryResponse::offline, clientVersion);
+    }
+
+    public String getClientVersion() {
+        return this.clientVersion;
     }
 
     protected static Environment determineEnvironment() { // Paper - private->protected
@@ -97,7 +139,7 @@ public class MinecraftServicesDiscoveryService extends HttpDiscoveryService {
 
     @Override
     public GameProfileRepository createProfileRepository() {
-        return new MinecraftServicesProfileRepository(getProxy(), this);
+        return new MinecraftServicesProfileRepository(getProxy(), this, this.clientVersion);
     }
 
     public UserApiService createUserApiService(final String accessToken) {
@@ -108,11 +150,15 @@ public class MinecraftServicesDiscoveryService extends HttpDiscoveryService {
         return new MinecraftServicesFriendsService(accessToken, getProxy(), this);
     }
 
+    public MinecraftServicesSignalingService createSignalingService(final String accessToken) {
+        return new MinecraftServicesSignalingService(accessToken, getProxy(), this);
+    }
+
     public ServicesKeySet getServicesKeySet() {
         if (!servicesKeySetEnabled) {
             return ServicesKeySet.EMPTY;
         }
-        final MinecraftClient client = MinecraftClient.unauthenticated(getProxy());
+        final MinecraftClient client = MinecraftClient.unauthenticated(getProxy(), this.clientVersion);
         return MinecraftServicesKeyInfo.get(
             () -> HttpDiscoveryService.constantURL(getUrl(
                 Service.AUTHENTICATION,

@@ -27,12 +27,17 @@
          this.setDeltaMovement(-Math.sin(rot) * 0.02, 0.2F, -Math.cos(rot) * 0.02);
          this.setFuse(80);
          this.xo = x;
-@@ -89,7 +_,14 @@
+@@ -89,12 +_,19 @@
      }
  
      @Override
 -    protected double getDefaultGravity() {
 +    public double getDefaultGravity() {
+         return 0.04;
+     }
+ 
+     @Override
+     public void tick() {
 +        if (this.level().spigotConfig.maxTntTicksPerTick > 0 && ++this.level().spigotConfig.currentPrimedTnt > this.level().spigotConfig.maxTntTicksPerTick) { return; } // Spigot
 +        // Paper start - Configurable TNT height nerf
 +        if (this.level().paperConfig().fixes.tntEntityHeightNerf.test(v -> this.getY() > v)) {
@@ -40,9 +45,9 @@
 +            return;
 +        }
 +        // Paper end - Configurable TNT height nerf
-         return 0.04;
-     }
- 
+         this.handlePortal();
+         this.applyGravity();
+         this.move(MoverType.SELF, this.getDeltaMovement());
 @@ -107,22 +_,34 @@
          int fuse = this.getFuse() - 1;
          this.setFuse(fuse);
@@ -71,7 +76,8 @@
 +        // Paper end - Option to prevent TNT from moving in water
      }
  
-     protected void explode() {
+-    protected void explode() {
++    public void explode() {
          if (this.level() instanceof ServerLevel level && level.getGameRules().get(GameRules.TNT_EXPLODES)) {
 +            // CraftBukkit start
 +            ExplosionPrimeEvent event = CraftEventFactory.callExplosionPrimeEvent((org.bukkit.entity.Explosive) this.getBukkitEntity());

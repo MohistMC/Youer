@@ -8,20 +8,68 @@
  import net.minecraft.world.level.levelgen.RetroGen;
  import net.minecraft.world.level.levelgen.blending.BlendingData;
  import net.minecraft.world.level.levelgen.structure.Structure;
-@@ -71,14 +_,16 @@
+@@ -58,7 +_,13 @@
+ 
+ import net.neoforged.neoforge.attachment.IAttachmentHolder;
+ 
+-public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeResolver, IAttachmentHolder {
++public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeResolver, IAttachmentHolder, ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk { // Paper - Moonrise starlight
++    public final int minY;
++    public final int height;
++    public final int maxY;
++    public final int minSectionY;
++    public final int maxSectionY;
++    public final int sectionsCount;
+     public static final int NO_FILLED_SECTION = -1;
+     private static final Logger LOGGER = LogUtils.getLogger();
+     private static final LongSet EMPTY_REFERENCE_SET = new LongOpenHashSet();
+@@ -66,6 +_,7 @@
+     private volatile boolean unsaved;
+     private volatile boolean isLightCorrect;
+     protected final ChunkPos chunkPos;
++    public final long coordinateKey; public final int locX; public final int locZ; // Paper - cache coordinate key
+     private long inhabitedTime;
+     @Deprecated
      private @Nullable BiomeGenerationSettings carverBiomeSettings;
-     protected final UpgradeData upgradeData;
-     protected final @Nullable BlendingData blendingData;
--    public final Map<Heightmap.Types, Heightmap> heightmaps = new EnumMap<>(Heightmap.Types.class);
-+    protected final Map<Heightmap.Types, Heightmap> heightmaps = new EnumMap<>(Heightmap.Types.class);
-     protected ChunkSkyLightSources skyLightSources;
-     private final Map<Structure, StructureStart> structureStarts = new HashMap<>();
-     private final Map<Structure, LongSet> structureReferences = new HashMap<>();
-     protected final Map<BlockPos, CompoundTag> pendingBlockEntities = new HashMap<>();
--    public final Map<BlockPos, BlockEntity> blockEntities = new Object2ObjectOpenHashMap<>();
-+    protected final Map<BlockPos, BlockEntity> blockEntities = new Object2ObjectOpenHashMap<>();
+@@ -79,6 +_,43 @@
+     public final Map<BlockPos, BlockEntity> blockEntities = new Object2ObjectOpenHashMap<>();
      protected final LevelHeightAccessor levelHeightAccessor;
      protected final LevelChunkSection[] sections;
++    private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
++    public org.bukkit.craftbukkit.persistence.DirtyCraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.DirtyCraftPersistentDataContainer(ChunkAccess.DATA_TYPE_REGISTRY);
++
++    private volatile ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] blockNibbles;
++    private volatile ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] skyNibbles;
++    private volatile boolean[] skyEmptinessMap;
++    private volatile boolean[] blockEmptinessMap;
++
++    @Override
++    public ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] starlight$getBlockNibbles() { return this.blockNibbles; }
++
++    @Override
++    public void starlight$setBlockNibbles(ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles) { this.blockNibbles = nibbles; }
++
++    @Override
++    public ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] starlight$getSkyNibbles() { return this.skyNibbles; }
++
++    @Override
++    public void starlight$setSkyNibbles(ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles) { this.skyNibbles = nibbles; }
++
++    @Override
++    public boolean[] starlight$getSkyEmptinessMap() { return this.skyEmptinessMap; }
++
++    @Override
++    public void starlight$setSkyEmptinessMap(boolean[] emptinessMap) { this.skyEmptinessMap = emptinessMap; }
++
++    @Override
++    public boolean[] starlight$getBlockEmptinessMap() { return this.blockEmptinessMap; }
++
++    @Override
++    public void starlight$setBlockEmptinessMap(boolean[] emptinessMap) { this.blockEmptinessMap = emptinessMap; }
++
++    private final int minSection;
++    private final int maxSection;
++
 +    /// Neo: Hook in AttachmentHolder to chunks for data storage and retrieval
 +    private final net.neoforged.neoforge.attachment.AttachmentHolder.AsField attachmentHolder = new net.neoforged.neoforge.attachment.AttachmentHolder.AsField(this);
  
@@ -203,6 +251,26 @@
  
      @Deprecated
      public BiomeGenerationSettings carverBiome(Supplier<BiomeGenerationSettings> source) {
+@@ -436,6 +_,19 @@
+         }
+     }
+ 
++    public void setBiome(final int x, final int y, final int z, final Holder<Biome> biome) { // CraftBukkit
++        try {
++            int clampedY = Math.clamp(y, this.getMinY(), this.getMaxY());
++            int sectionIndex = this.getSectionIndex(clampedY);
++            this.sections[sectionIndex].setBiome(SectionPos.sectionRelative(x), SectionPos.sectionRelative(clampedY), SectionPos.sectionRelative(z), biome);
++        } catch (Throwable t) {
++            CrashReport report = CrashReport.forThrowable(t, "Setting biome");
++            CrashReportCategory category = report.addCategory("Biome being set");
++            category.setDetail("Location", () -> CrashReportUtil.formatLocation(this, x, y, z));
++            throw new ReportedException(report);
++        }
++    }
++
+     public void fillBiomes(BiomeResolver biomeResolver) {
+         ChunkPos pos = this.getPos();
+         int minX = pos.getMinBlockX();
 @@ -468,6 +_,79 @@
      @Override
      public ChunkSkyLightSources getSkyLightSources() {

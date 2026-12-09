@@ -1,27 +1,25 @@
 --- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
 +++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
-@@ -227,7 +_,32 @@
-         RandomState randomState,
-         StructureManager structureManager,
+@@ -229,7 +_,30 @@
          @Nullable WorldGenRegion carverBiomeRegion,
--        Set<Holder<Biome>> possibleBiomes
-+            final ChunkAccess chunk,
-+            final Blender blender,
-+            final RandomState randomState,
-+            final StructureManager structureManager,
-+            final BiomeManager biomeManager,
-+            final @Nullable WorldGenRegion carverBiomeRegion,
-+            final Set<Holder<Biome>> possibleBiomes
-+    ) {
+         Set<Holder<Biome>> possibleBiomes
+     ) {
 +        // Paper start - Bukkit chunk generator callbacks
-+        return this.buildTerrain(chunk, blender, randomState, structureManager, biomeManager, carverBiomeRegion, possibleBiomes, null);
++        return this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, (org.bukkit.craftbukkit.generator.CustomChunkGenerator) null);
++        // Paper end - Bukkit chunk generator callbacks
 +    }
 +
++    // Paper start - Bukkit chunk generator callbacks
 +    public CompletableFuture<ChunkAccess> buildTerrain(
++        ChunkAccess chunk,
++        Blender blender,
++        RandomState randomState,
++        StructureManager structureManager,
++        @Nullable WorldGenRegion carverBiomeRegion,
 +        Set<Holder<Biome>> possibleBiomes,
 +        final org.bukkit.craftbukkit.generator.@Nullable CustomChunkGenerator customGenerator
-+        // Paper end - Bukkit chunk generator callbacks
-+        // Paper start - Bukkit chunk generator callbacks
++    ) {
+         NoiseSettings noiseSettings = this.settings.value().noiseSettings().clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
 +        if (customGenerator != null && (noiseSettings.height() <= 0 || SharedConstants.debugVoidTerrain(chunk.getPos()))) {
 +            return CompletableFuture.supplyAsync(() -> {
 +                customGenerator.fillFromNoise(chunk);
@@ -30,7 +28,23 @@
 +                return chunk;
 +            }, io.papermc.paper.FeatureHooks.getWorldgenExecutor());
 +        }
-+        // Paper end - Bukkit chunk generator callbacks
-     ) {
-         NoiseSettings noiseSettings = this.settings.value().noiseSettings().clampToHeightAccessor(chunk.getHeightAccessorForGeneration());
          return noiseSettings.height() > 0 && !SharedConstants.debugVoidTerrain(chunk.getPos())
+             ? CompletableFuture.supplyAsync(
+                 () -> this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, noiseSettings),
+@@ -237,6 +_,7 @@
+             )
+             : CompletableFuture.completedFuture(chunk);
+     }
++    // Paper end - Bukkit chunk generator callbacks
+ 
+     private ChunkAccess buildTerrain(
+         ChunkAccess chunk,
+@@ -263,7 +_,7 @@
+             }
+ 
+             ChunkTerrainBuilder terrainBuilder = new ChunkTerrainBuilder(
+-                randomState, noiseChunk.cachingSamplers(), noiseChunk.volumeWithBlocks(), this.settings.value().materialRule().value(), chunk, possibleBiomes
++                randomState, noiseChunk.cachingSamplers(), noiseChunk.volumeWithBlocks(), this.settings.value().materialRule().value(), chunk, possibleBiomes, structureManager.level.getMinecraftWorld() // Paper - Flat bedrock generator settings
+             );
+ 
+             try (Zone var16 = profiler.zone("fillChunk")) {

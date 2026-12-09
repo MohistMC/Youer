@@ -43,7 +43,7 @@
  
      public static Stream<ResourceKey<? extends Registry<?>>> allLoadableRegistries() {
          return Stream.of(WORLD_REGISTRIES, DIMENSION_REGISTRIES, RELOADABLE_REGISTRIES).flatMap(Collection::stream).map(RegistryDataLoader.RegistryData::key);
-@@ -213,19 +_,32 @@
+@@ -213,19 +_,49 @@
          return Stream.concat(BuiltInRegistries.REGISTRY.listElementIds(), allLoadableRegistries());
      }
  
@@ -55,6 +55,13 @@
          List<RegistryDataLoader.RegistryData<?>> registriesToLoad,
          Executor executor
      ) {
+-        RegistryDataLoader.LoaderFactory loaderFactory = new RegistryDataLoader.LoaderFactory() {
+-            @Override
+-            public <T> RegistryLoadTask<T> create(RegistryDataLoader.RegistryData<T> data, Map<ResourceKey<?>, Exception> loadingErrors) {
+-                return new ResourceManagerRegistryLoadTask<>(data, Lifecycle.stable(), loadingErrors, resourceManager);
+-            }
+-        };
+-        return load(loaderFactory, contextRegistries, registriesToLoad, executor);
 +        return load(resourceManager, contextRegistries, registriesToLoad, executor, List.of());
 +    }
 +
@@ -65,15 +72,30 @@
 +        Executor executor,
 +        List<Registry.PendingTags<?>> pendingTags
 +    ) {
-         RegistryDataLoader.LoaderFactory loaderFactory = new RegistryDataLoader.LoaderFactory() {
-             @Override
-             public <T> RegistryLoadTask<T> create(RegistryDataLoader.RegistryData<T> data, Map<ResourceKey<?>, Exception> loadingErrors) {
--                return new ResourceManagerRegistryLoadTask<>(data, Lifecycle.stable(), loadingErrors, resourceManager);
++        RegistryDataLoader.LoaderFactory loaderFactory = new RegistryDataLoader.LoaderFactory() {
++            @Override
++            public <T> RegistryLoadTask<T> create(RegistryDataLoader.RegistryData<T> data, Map<ResourceKey<?>, Exception> loadingErrors) {
 +                // Neo: add pending tags for use in loading conditions
 +                return new ResourceManagerRegistryLoadTask<>(data, Lifecycle.stable(), loadingErrors, resourceManager, pendingTags);
-             }
-         };
--        return load(loaderFactory, contextRegistries, registriesToLoad, executor);
++            }
++        };
++        return load(loaderFactory, contextRegistries, registriesToLoad, executor, true);
++    }
++
++    public static CompletableFuture<RegistryAccess.Frozen> load(
++        ResourceManager resourceManager,
++        List<HolderLookup.RegistryLookup<?>> contextRegistries,
++        List<RegistryDataLoader.RegistryData<?>> registriesToLoad,
++        Executor executor,
++        List<Registry.PendingTags<?>> pendingTags,
++        final io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause cause // Paper - add load cause
++    ) {
++        RegistryDataLoader.LoaderFactory loaderFactory = new RegistryDataLoader.LoaderFactory() {
++            @Override
++            public <T> RegistryLoadTask<T> create(RegistryDataLoader.RegistryData<T> data, Map<ResourceKey<?>, Exception> loadingErrors) {
++                return new ResourceManagerRegistryLoadTask<>(data, Lifecycle.stable(), loadingErrors, resourceManager, pendingTags, cause);
++            }
++        };
 +        return load(loaderFactory, contextRegistries, registriesToLoad, executor, true);
      }
  

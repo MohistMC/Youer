@@ -99,14 +99,16 @@
          if (!(this.content instanceof FlowingFluid flowingFluid)) {
              return false;
          } else {
-@@ -115,30 +_,41 @@
+@@ -114,30 +_,42 @@
+             Block block = blockState.getBlock();
              boolean mayReplace = blockState.canBeReplaced(this.content);
              boolean shiftKeyDown = user != null && user.isShiftKeyDown();
-             boolean placeLiquid = mayReplace
--                || block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, this.content.defaultFluidState());
-+                || block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, this.content);
 +            // TODO: The stack is only used as a parameter in the vaporization check. What if the fluidType is different? And should the rest of the method be made stack-aware as well?
 +            var containedFluidStack = containerItem != null ? net.neoforged.neoforge.transfer.fluid.FluidUtil.getFirstStackContained(containerItem) : net.neoforged.neoforge.fluids.FluidStack.EMPTY;
++            net.minecraft.world.level.material.FluidState fluidState = this.content.getStateForPlacement(level, pos, containedFluidStack);
+             boolean placeLiquid = mayReplace
+-                || block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, this.content.defaultFluidState());
++                || block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, fluidState);
              boolean canPlaceFluidInsideBlock = blockState.isAir() || placeLiquid && (!shiftKeyDown || hitResult == null);
 +            // CraftBukkit start
 +            if (canPlaceFluidInsideBlock && user instanceof Player player) {
@@ -127,12 +129,12 @@
 -                        RandomSource random = level.getRandom();
 -                        level.playSound(
 -                            user, pos, SoundEvents.FIRE_EXTINGUISH, SoundSource.BLOCKS, 0.5F, 2.6F + (random.nextFloat() - random.nextFloat()) * 0.8F
-+                if (!containedFluidStack.isEmpty() && this.content.getFluidType().isVaporizedOnPlacement(level, pos, containedFluidStack)) {
-+                    this.content.getFluidType().onVaporize(user, level, pos, containedFluidStack);
++                if (!containedFluidStack.isEmpty() && this.content.isVaporizedOnPlacement(level, pos, containedFluidStack)) {
++                    this.content.onVaporize(user, level, pos, containedFluidStack);
 +                    return true;
 +                }
 +
-+            if ((level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos) || (level.isTheEnd() && !org.purpurmc.purpur.PurpurConfig.allowWaterPlacementInTheEnd)) && this.content.is(FluidTags.WATER)) { // Purpur - Add allow water in end world option
++            if ((level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, pos) || (level.dimension() == net.minecraft.world.level.Level.END && !org.purpurmc.purpur.PurpurConfig.allowWaterPlacementInTheEnd)) && this.content.defaultFluidState().is(FluidTags.WATER)) { // Purpur - Add allow water in end world option
 +                    int x = pos.getX();
 +                    int y = pos.getY();
 +                    int z = pos.getZ();
@@ -153,14 +155,12 @@
 -                        return false;
                      }
 -                } else if (block instanceof LiquidBlockContainer container && this.content == Fluids.WATER) {
--                    container.placeLiquid(level, pos, blockState, flowingFluid.getSource());
 +
 +                    return true;
-+                } else if (block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, this.content)) {
-+                    container.placeLiquid(level, pos, blockState, flowingFluid.getSource(false));
++                } else if (block instanceof LiquidBlockContainer container && container.canPlaceLiquid(user, level, pos, blockState, fluidState)) {
+                     container.placeLiquid(level, pos, blockState, flowingFluid.getSource());
                      this.playEmptySound(user, level, pos);
                      return true;
-                 } else {
 @@ -147,6 +_,7 @@
                      }
  
@@ -181,14 +181,14 @@
  
      protected void playEmptySound(@Nullable LivingEntity user, LevelAccessor level, BlockPos pos) {
 -        SoundEvent soundEvent = this.content == Fluids.LAVA ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY;
-+        SoundEvent soundEvent = this.content.getFluidType().getSound(user, level, pos, net.neoforged.neoforge.common.SoundActions.BUCKET_EMPTY);
-+        if(soundEvent == null) soundEvent = this.content.is(FluidTags.LAVA) ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY;
++        SoundEvent soundEvent = this.content.getSound(net.neoforged.neoforge.common.SoundActions.BUCKET_EMPTY);
++        if(soundEvent == null) soundEvent = this.content.defaultFluidState().is(FluidTags.LAVA) ? SoundEvents.BUCKET_EMPTY_LAVA : SoundEvents.BUCKET_EMPTY;
          level.playSound(user, pos, soundEvent, SoundSource.BLOCKS, 1.0F, 1.0F);
          level.gameEvent(user, GameEvent.FLUID_PLACE, pos);
 +    }
 +
 +    protected boolean canBlockContainFluid(@Nullable Player player, Level level, BlockPos pos, BlockState clicked) {
-+        return clicked.getBlock() instanceof LiquidBlockContainer container && container.canPlaceLiquid(player, level, pos, clicked, this.content);
++        return clicked.getBlock() instanceof LiquidBlockContainer container && container.canPlaceLiquid(player, level, pos, clicked, this.content.defaultFluidState());
      }
  
      public Fluid getContent() {

@@ -9,6 +9,64 @@
      public static final StreamCodec<RegistryFriendlyByteBuf, BlockState> BLOCK_STATE_REGISTRY_STREAM_CODEC = ByteBufCodecs.idMapper(
              BLOCK_STATE_REGISTRY::byIdOrThrow, BLOCK_STATE_REGISTRY::getIdOrThrow
          )
+@@ -96,25 +_,43 @@
+                 return !Shapes.joinIsNotEmpty(Shapes.block(), shape, BooleanOp.NOT_SAME);
+             }
+         });
+-    public static final int UPDATE_NEIGHBORS = 1;
+-    public static final int UPDATE_CLIENTS = 2;
+-    public static final int UPDATE_INVISIBLE = 4;
+-    public static final int UPDATE_IMMEDIATE = 8;
+-    public static final int UPDATE_KNOWN_SHAPE = 16;
+-    public static final int UPDATE_SUPPRESS_DROPS = 32;
+-    public static final int UPDATE_MOVE_BY_PISTON = 64;
+-    public static final int UPDATE_SKIP_SHAPE_UPDATE_ON_WIRE = 128;
+-    public static final int UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS = 256;
+-    public static final int UPDATE_SKIP_ON_PLACE = 512;
+-    public static final @Block.UpdateFlags int UPDATE_NONE = 260;
+-    public static final @Block.UpdateFlags int UPDATE_ALL = 3;
+-    public static final @Block.UpdateFlags int UPDATE_ALL_IMMEDIATE = 11;
+-    public static final @Block.UpdateFlags int UPDATE_SKIP_ALL_SIDEEFFECTS = 816;
++    // Paper start - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_NEIGHBORS = 1; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_CLIENTS = 2; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_INVISIBLE = 4; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_IMMEDIATE = 8; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_KNOWN_SHAPE = 16; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_SUPPRESS_DROPS = 32; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_MOVE_BY_PISTON = 64; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_SKIP_SHAPE_UPDATE_ON_WIRE = 128; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS = 256; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_SKIP_ON_PLACE = 512; // Paper - diff on change - all listed in UpdateFlags annotation
++    public static final int UPDATE_SKIP_POI = 4096; // Paper - temporary flag until ItemStack cleanup is merged
++    // Paper end - diff on change - all listed in UpdateFlags annotation
++    public static final @Block.UpdateFlags int UPDATE_NONE = UPDATE_INVISIBLE | UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS; // Paper - help unpick a bit
++    public static final @Block.UpdateFlags int UPDATE_ALL = UPDATE_NEIGHBORS | UPDATE_CLIENTS; // Paper - help unpick a bit
++    public static final @Block.UpdateFlags int UPDATE_ALL_IMMEDIATE = UPDATE_NEIGHBORS | UPDATE_CLIENTS | UPDATE_IMMEDIATE; // Paper - help unpick a bit
++    public static final @Block.UpdateFlags int UPDATE_SKIP_ALL_SIDEEFFECTS = UPDATE_KNOWN_SHAPE | UPDATE_SUPPRESS_DROPS | UPDATE_SKIP_BLOCK_ENTITY_SIDEEFFECTS | UPDATE_SKIP_ON_PLACE; // Paper - help unpick a bit
+     public static final float INDESTRUCTIBLE = -1.0F;
+     public static final float INSTANT = 0.0F;
+     public static final int UPDATE_LIMIT = 512;
+     protected final StateDefinition<Block, BlockState> stateDefinition;
+     private BlockState defaultBlockState;
++    // Paper start - Protect Bedrock and End Portal/Frames from being destroyed
++    public final boolean isDestroyable() {
++        return io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.allowPermanentBlockBreakExploits ||
++            this != Blocks.BARRIER &&
++            this != Blocks.BEDROCK &&
++            this != Blocks.END_PORTAL_FRAME &&
++            this != Blocks.END_PORTAL &&
++            this != Blocks.END_GATEWAY &&
++            this != Blocks.COMMAND_BLOCK &&
++            this != Blocks.REPEATING_COMMAND_BLOCK &&
++            this != Blocks.CHAIN_COMMAND_BLOCK &&
++            this != Blocks.STRUCTURE_BLOCK &&
++            this != Blocks.JIGSAW;
++    }
++    // Paper end - Protect Bedrock and End Portal/Frames from being destroyed
+     private @Nullable Item item;
+     private static final int CACHE_SIZE = 256;
+     private static final ThreadLocal<Object2ByteLinkedOpenHashMap<Block.ShapePairKey>> OCCLUSION_CACHE = ThreadLocal.withInitial(() -> {
 @@ -126,6 +_,10 @@
          map.defaultReturnValue((byte)127);
          return map;
@@ -66,6 +124,42 @@
      }
  
      public void animateTick(BlockState state, Level level, BlockPos pos, RandomSource random) {
+@@ -364,7 +_,34 @@
+         return state.getDrops(params);
+     }
+ 
+-    public static void dropResources(BlockState state, Level level, BlockPos pos) {
++    // Paper start - Add BlockBreakBlockEvent
++    public static boolean dropResources(
++        final BlockState state,
++        final Level level,
++        final BlockPos pos,
++        final @Nullable BlockEntity blockEntity,
++        final BlockPos source
++    ) {
++        if (level instanceof ServerLevel serverLevel) {
++            List<org.bukkit.inventory.ItemStack> items = new java.util.ArrayList<>();
++            for (ItemStack drop : Block.getDrops(state, serverLevel, pos, blockEntity, null, ItemStack.EMPTY)) {
++                items.add(org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(drop));
++            }
++            Block block = state.getBlock(); // Paper - Properly handle xp dropping
++            io.papermc.paper.event.block.BlockBreakBlockEvent event = new io.papermc.paper.event.block.BlockBreakBlockEvent(org.bukkit.craftbukkit.block.CraftBlock.at(level, pos), org.bukkit.craftbukkit.block.CraftBlock.at(level, source), items);
++            event.setExpToDrop(block.getExpDrop(state, serverLevel, pos, net.minecraft.world.item.ItemStack.EMPTY, true)); // Paper - Properly handle xp dropping
++            event.callEvent();
++            for (org.bukkit.inventory.ItemStack drop : event.getDrops()) {
++                popResource(serverLevel, pos, org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(drop));
++            }
++            state.spawnAfterBreak(serverLevel, pos, ItemStack.EMPTY, false, null); // Paper - Properly handle xp dropping
++            block.popExperience(serverLevel, pos, event.getExpToDrop()); // Paper - Properly handle xp dropping
++        }
++        return true;
++    }
++    // Paper end - Add BlockBreakBlockEvent
++
++    public static void dropResources(final BlockState state, final Level level, final BlockPos pos) {
+         dropResources(state, level, pos, null, null, ItemStack.EMPTY);
+     }
+ 
 @@ -376,8 +_,10 @@
  
      public static void dropResources(BlockState state, Level level, BlockPos pos, @Nullable BlockEntity blockEntity, @Nullable Entity breaker, ItemStack tool) {
@@ -109,17 +203,58 @@
      public float getExplosionResistance() {
          return this.explosionResistance;
      }
-@@ -454,13 +_,16 @@
+@@ -434,15 +_,36 @@
+         return this.defaultBlockState();
+     }
+ 
+-    public void playerDestroy(
+-        ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity, ItemStack destroyedWith
++    // Paper start - fix drops not preventing stats/food exhaustion
++    public void playerDestroy(
++        ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity, ItemStack destroyedWith
++    ) {
++        this.playerDestroy(level, player, pos, state, blockEntity, destroyedWith, true, true);
++    }
++    // Paper end - fix drops not preventing stats/food exhaustion
++
++    public void playerDestroy(
++        ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity, ItemStack destroyedWith
++        , boolean includeDrops, boolean dropExp // Paper - fix drops not preventing stats/food exhaustion
+     ) {
+         player.awardStat(Stats.BLOCK_MINED.get(this));
+-        player.causeFoodExhaustion(0.005F);
+-        dropResources(state, level, pos, blockEntity, player, destroyedWith);
+-    }
++        player.causeFoodExhaustion(0.005F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.BLOCK_MINED);
++        if (includeDrops) { // Paper - fix drops not preventing stats/food exhaustion
++            dropResources(state, level, pos, blockEntity, player, destroyedWith);
++        }
++    }
++
++    // Purpur start - Store placer on Block when placed
++    @Nullable protected LivingEntity placer = null;
++    public void forgetPlacer() {
++        this.placer = null;
++    }
++    // Purpur end - Store placer on Block when placed
++    public float fallDamageMultiplier = 1.0F; // Purpur - Configurable block fall damage modifiers
++    public float fallDistanceMultiplier = 1.0F; // Purpur - Configurable block fall damage modifiers
+ 
+     public void setPlacedBy(Level level, BlockPos pos, BlockState state, @Nullable LivingEntity by, ItemStack itemStack) {
++        this.placer = by; // Purpur - Store placer on Block when placed
+     }
+ 
+     public boolean isPossibleToRespawnInThis(BlockState state) {
+@@ -454,13 +_,14 @@
      }
  
      public void fallOn(Level level, BlockState state, BlockPos pos, Entity entity, double fallDistance) {
 -        double reducedFallDistance = fallDistance * (1.0F - this.getFallDistanceReduction());
 -        entity.causeFallDamage(reducedFallDistance, 1.0F, entity.damageSources().fall());
+-    }
 +        entity.causeFallDamage(fallDistance * fallDistanceMultiplier, fallDamageMultiplier, entity.damageSources().fall()); // Purpur - Configurable block fall damage modifiers
-+    /// @deprecated NeoForge: Use [net.neoforged.neoforge.common.extensions.IBlockStateExtension#getBounceRestitution(Level, BlockPos, Entity)]
-+    @Deprecated
-     }
  
++    }
      public void bounceOn(Level level, BlockState state, BlockPos pos, Entity entity, double fallDistance) {
      }
  
@@ -137,12 +272,10 @@
      public boolean dropFromExplosion(Explosion explosion) {
          return true;
      }
-@@ -576,6 +_,22 @@
- 
-     private static <S extends StateHolder<?, S>, T extends Comparable<T>> S setValueHelper(S state, Property<T> property, Object value) {
+@@ -578,17 +_,41 @@
          return state.setValue(property, (T)value);
-+    }
-+
+     }
+ 
 +    /// Neo: Initializes [#capturedDrops], starting the drop capture process.
 +    ///
 +    /// @apiNote Must only be called on the server thread.
@@ -157,6 +290,30 @@
 +        List<ItemEntity> drops = capturedDrops;
 +        capturedDrops = null;
 +        return drops;
++    }
++
+     @Deprecated
+     public Holder.Reference<Block> builtInRegistryHolder() {
+         return this.builtInRegistryHolder;
      }
  
-     @Deprecated
+-    protected void tryDropExperience(ServerLevel level, BlockPos pos, ItemStack tool, IntProvider xpRange) {
++    protected int tryDropExperience(final ServerLevel level, final BlockPos pos, final ItemStack tool, final IntProvider xpRange) { // CraftBukkit
+         int experience = EnchantmentHelper.processBlockExperience(level, tool, xpRange.sample(level.getRandom()));
+         if (experience > 0) {
+-            this.popExperience(level, pos, experience);
++            // CraftBukkit start
++            // this.popExperience(level, pos, experience);
++            return experience;
+         }
+-    }
++        return 0;
++    }
++
++    public int getExpDrop(final BlockState state, final ServerLevel level, final BlockPos pos, final ItemStack tool, final boolean dropExperience) {
++        return 0;
++    }
++    // CraftBukkit end
+ 
+     private record ShapePairKey(VoxelShape first, VoxelShape second) {
+         @Override

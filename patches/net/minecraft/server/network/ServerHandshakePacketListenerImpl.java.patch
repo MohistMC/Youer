@@ -10,7 +10,7 @@
  import net.minecraft.SharedConstants;
  import net.minecraft.network.Connection;
  import net.minecraft.network.DisconnectionDetails;
-@@ -15,20 +_,31 @@
+@@ -15,9 +_,18 @@
  
  public class ServerHandshakePacketListenerImpl implements ServerHandshakePacketListener {
      private static final Component IGNORE_STATUS_REASON = Component.translatable("disconnect.ignoring_status_request");
@@ -30,19 +30,108 @@
  
      public ServerHandshakePacketListenerImpl(MinecraftServer server, Connection connection) {
          this.server = server;
-+        this.server = server;
-         this.connection = connection;
-     }
+@@ -26,11 +_,8 @@
  
      @Override
      public void handleIntention(ClientIntentionPacket packet) {
 -        ServerConnectionDetails details = ServerConnectionDetails.fromIntentPacket(packet);
 -        if (!this.server.acceptsConnection(this.connection, details)) {
 -            this.connection.disconnect(CONNECTION_REJECTED_REASON);
+-        } else {
+-            switch (packet.intention()) {
 +        this.connection.hostname = packet.hostName() + ":" + packet.port(); // CraftBukkit  - set hostname
 +        switch (packet.intention()) {
-+            case LOGIN:
-+                this.beginLogin(packet, false);
-         } else {
-             switch (packet.intention()) {
                  case LOGIN:
+                     this.beginLogin(packet, false);
+                     break;
+@@ -55,24 +_,83 @@
+                     break;
+                 default:
+                     throw new UnsupportedOperationException("Invalid intention " + packet.intention());
+-            }
+-        }
+-    }
++        }
++    }
++
++    // Paper start - configurable kick message
++    private static net.kyori.adventure.text.Component withServerVersion(final net.kyori.adventure.text.Component message) {
++        final String version = SharedConstants.getCurrentVersion().name();
++        if (message instanceof final net.kyori.adventure.text.TranslatableComponent translatable && translatable.arguments().isEmpty()) {
++            return translatable.arguments(net.kyori.adventure.text.Component.text(version));
++        }
++        return message.replaceText(builder -> builder.matchLiteral("%s").replacement(version));
++    }
++    // Paper end - configurable kick message
+ 
+     private void beginLogin(ClientIntentionPacket packet, boolean transfer) {
+         this.connection.setupOutboundProtocol(LoginProtocols.CLIENTBOUND);
++        // Paper start - Connection throttle
++        try {
++            final long connectionThrottle = this.server.server.getConnectionThrottle();
++            final boolean isUnixDomainSocket = this.connection.channel.localAddress() instanceof io.netty.channel.unix.DomainSocketAddress; // Paper - Unix domain socket support
++            if (connectionThrottle > 0 && !isUnixDomainSocket && this.connection.getRemoteAddress() instanceof java.net.InetSocketAddress socketAddress && !socketAddress.isUnresolved() && !socketAddress.getAddress().isLoopbackAddress()) {
++                long currentTime = System.currentTimeMillis();
++                java.net.InetAddress address = socketAddress.getAddress();
++                synchronized (ServerHandshakePacketListenerImpl.throttleTracker) {
++                    if (ServerHandshakePacketListenerImpl.throttleTracker.containsKey(address) && currentTime - ServerHandshakePacketListenerImpl.throttleTracker.get(address) < connectionThrottle) {
++                        ServerHandshakePacketListenerImpl.throttleTracker.put(address, currentTime);
++                        Component chatmessage = io.papermc.paper.adventure.PaperAdventure.asVanilla(io.papermc.paper.configuration.GlobalConfiguration.get().messages.kick.connectionThrottle);
++                        this.connection.send(new ClientboundLoginDisconnectPacket(chatmessage));
++                        this.connection.disconnect(chatmessage);
++                        return;
++                    }
++                    ServerHandshakePacketListenerImpl.throttleTracker.put(address, currentTime);
++                    ServerHandshakePacketListenerImpl.throttleCounter++;
++                    if (ServerHandshakePacketListenerImpl.throttleCounter > 200) {
++                        ServerHandshakePacketListenerImpl.throttleCounter = 0;
++                        ServerHandshakePacketListenerImpl.throttleTracker.values().removeIf(time -> currentTime - time > connectionThrottle);
++                    }
++                }
++            }
++        } catch (Throwable t) {
++            org.apache.logging.log4j.LogManager.getLogger().debug("Failed to check connection throttle", t);
++        }
++        // Paper end - Connection throttle
+         if (packet.protocolVersion() != SharedConstants.getCurrentVersion().protocolVersion()) {
+-            Component reason;
+-            if (packet.protocolVersion() < 754) {
+-                reason = Component.translatable("multiplayer.disconnect.outdated_client", SharedConstants.getCurrentVersion().name());
++            net.kyori.adventure.text.Component adventureReason; // Paper - Fix hex colors not working in some kick messages
++            if (packet.protocolVersion() < SharedConstants.getCurrentVersion().protocolVersion()) { // Spigot - SPIGOT-7546
++                adventureReason = withServerVersion(io.papermc.paper.configuration.GlobalConfiguration.get().messages.kick.outdatedClient); // Paper - configurable kick message
+             } else {
+-                reason = Component.translatable("multiplayer.disconnect.incompatible", SharedConstants.getCurrentVersion().name());
++                adventureReason = withServerVersion(io.papermc.paper.configuration.GlobalConfiguration.get().messages.kick.outdatedServer); // Paper - configurable kick message
+             }
++            Component reason = io.papermc.paper.adventure.PaperAdventure.asVanilla(adventureReason); // Paper - Fix hex colors not working in some kick messages
+ 
+             this.connection.send(new ClientboundLoginDisconnectPacket(reason));
+             this.connection.disconnect(reason);
+         } else {
+             this.connection.setupInboundProtocol(LoginProtocols.SERVERBOUND, new ServerLoginPacketListenerImpl(this.server, this.connection, transfer));
++            // Paper start - PlayerHandshakeEvent
++            boolean proxyLogicEnabled = io.papermc.paper.configuration.GlobalConfiguration.get().proxies.bungeeCord.enabled;
++            if (com.destroystokyo.paper.event.player.PlayerHandshakeEvent.getHandlerList().getRegisteredListeners().length != 0) {
++                java.net.SocketAddress socketAddress = this.connection.getRemoteAddress();
++                String hostnameOfRemote = socketAddress instanceof java.net.InetSocketAddress ? ((java.net.InetSocketAddress) socketAddress).getHostString() : java.net.InetAddress.getLoopbackAddress().getHostAddress();
++                com.destroystokyo.paper.event.player.PlayerHandshakeEvent event = new com.destroystokyo.paper.event.player.PlayerHandshakeEvent(packet.hostName(), hostnameOfRemote, !proxyLogicEnabled);
++                if (event.callEvent()) {
++                    if (event.isFailed()) {
++                        Component message = io.papermc.paper.adventure.PaperAdventure.asVanilla(event.failMessage());
++                        this.connection.send(new ClientboundLoginDisconnectPacket(message));
++                        this.connection.disconnect(message);
++                        return;
++                    }
++                    if (event.getServerHostname() != null) {
++                        this.connection.hostname = event.getServerHostname();
++                    }
++                    if (event.getSocketAddressHostname() != null) this.connection.address = new java.net.InetSocketAddress(event.getSocketAddressHostname(), socketAddress instanceof java.net.InetSocketAddress ? ((java.net.InetSocketAddress) socketAddress).getPort() : 0);
++                    this.connection.spoofedUUID = event.getUniqueId();
++                    this.connection.spoofedProfile = gson.fromJson(event.getPropertiesJson(), com.mojang.authlib.properties.Property[].class);
++                }
++            }
++            // Paper end - PlayerHandshakeEvent
+         }
+     }
+ 

@@ -1,6 +1,16 @@
 --- a/net/minecraft/core/HolderLookup.java
 +++ b/net/minecraft/core/HolderLookup.java
-@@ -73,7 +_,9 @@
+@@ -68,12 +_,19 @@
+             return HolderGetter.Provider.super.createSerializationContext(parent);
+         }
+ 
++        @Override
++        default HolderLookup.@org.jspecify.annotations.Nullable Provider lookupForValueCopyViaBuilders() { // Paper - add method to get the value for pre-filling builders in the reg mod API
++            return this;
++        }
++
+         default Lifecycle allRegistriesLifecycle() {
+             return this.listRegistries().map(HolderLookup.RegistryLookup::registryLifecycle).reduce(Lifecycle.stable(), Lifecycle::add);
          }
      }
  
@@ -11,7 +21,7 @@
          ResourceKey<? extends Registry<? extends T>> key();
  
          Lifecycle registryLifecycle();
-@@ -101,6 +_,24 @@
+@@ -101,10 +_,33 @@
              };
          }
  
@@ -36,6 +46,15 @@
          interface Delegate<T> extends HolderLookup.RegistryLookup<T> {
              HolderLookup.RegistryLookup<T> parent();
  
+             @Override
++            default Optional<T> getValueForCopying(ResourceKey<T> resourceKey) {
++                return this.parent().getValueForCopying(resourceKey);
++            }
++
++            @Override
+             default ResourceKey<? extends Registry<? extends T>> key() {
+                 return this.parent().key();
+             }
 @@ -137,6 +_,22 @@
              @Override
              default boolean canSerialize(HolderOwner<T> owner) {

@@ -17,7 +17,7 @@
          if (!entity.fireImmune()) {
              if (entity.getRemainingFireTicks() < 0) {
                  entity.setRemainingFireTicks(entity.getRemainingFireTicks() + 1);
-@@ -139,32 +_,45 @@
+@@ -139,36 +_,56 @@
              }
  
              if (entity.getRemainingFireTicks() >= 0) {
@@ -61,10 +61,21 @@
  
      private static boolean inPortalDimension(Level level) {
 -        return level.dimension() == Level.OVERWORLD || level.dimension() == Level.NETHER;
-+        return level.getTypeKey() == net.minecraft.world.level.dimension.LevelStem.OVERWORLD || level.getTypeKey() == net.minecraft.world.level.dimension.LevelStem.NETHER; // CraftBukkit - getTypeKey()
++        return level.dimension() == net.minecraft.world.level.Level.OVERWORLD || level.dimension() == net.minecraft.world.level.Level.NETHER; // CraftBukkit - getTypeKey()
      }
  
-+    @Override
      public static boolean canBePlacedAt(Level level, BlockPos pos, Direction forwardDirection) {
          BlockState state = level.getBlockState(pos);
          return !state.isAir() ? false : level.isInValidBounds(pos) && getState(level, pos).canSurvive(level, pos) || isPortal(level, pos, forwardDirection);
+     }
++
++    // CraftBukkit start
++    protected void fireExtinguished(net.minecraft.world.level.LevelAccessor world, BlockPos position) {
++        if (!org.bukkit.craftbukkit.event.CraftEventFactory.callBlockFadeEvent(world, position, Blocks.AIR.defaultBlockState()).isCancelled()) {
++            world.removeBlock(position, false);
++        }
++    }
++    // CraftBukkit end
+ 
+     private static boolean isPortal(Level level, BlockPos pos, Direction forwardDirection) {
+         if (!inPortalDimension(level)) {

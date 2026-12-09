@@ -54,7 +54,7 @@ public sealed interface RegistryHolder<T extends RegistryElement.Buildable<T, E,
          *
          * @return the key of the value
          */
-        TypedKey<API> key();
+        TypedKey<T> key();
     }
 
     /**

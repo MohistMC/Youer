@@ -1,26 +1,35 @@
 --- a/net/minecraft/resources/ResourceManagerRegistryLoadTask.java
 +++ b/net/minecraft/resources/ResourceManagerRegistryLoadTask.java
-@@ -27,12 +_,23 @@
+@@ -27,12 +_,32 @@
          return new RegistrationInfo(knownPack, lifecycle);
      });
      private final ResourceManager resourceManager;
 +    /// Neo: holds the pending tags for use in loading conditions
 +    private final List<net.minecraft.core.Registry.PendingTags<?>> pendingTags;
++    private final io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause cause; // Paper - add load cause
  
 +    /// @deprecated Neo: use [#ResourceManagerRegistryLoadTask(RegistryDataLoader.RegistryData, Lifecycle, Map, ResourceManager, List)] instead
 +    @Deprecated
      public ResourceManagerRegistryLoadTask(
          RegistryDataLoader.RegistryData<T> data, Lifecycle lifecycle, Map<ResourceKey<?>, Exception> loadingErrors, ResourceManager resourceManager
      ) {
-+        this(data, lifecycle, loadingErrors, resourceManager, List.of());
++        this(data, lifecycle, loadingErrors, resourceManager, List.of(), io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.INITIAL);
 +    }
 +
 +    public ResourceManagerRegistryLoadTask(
 +        RegistryDataLoader.RegistryData<T> data, Lifecycle lifecycle, Map<ResourceKey<?>, Exception> loadingErrors, ResourceManager resourceManager, List<net.minecraft.core.Registry.PendingTags<?>> pendingTags
 +    ) {
++        this(data, lifecycle, loadingErrors, resourceManager, pendingTags, io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.INITIAL);
++    }
++
++    public ResourceManagerRegistryLoadTask(
++        RegistryDataLoader.RegistryData<T> data, Lifecycle lifecycle, Map<ResourceKey<?>, Exception> loadingErrors, ResourceManager resourceManager, List<net.minecraft.core.Registry.PendingTags<?>> pendingTags,
++        final io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause cause // Paper - add load cause
++    ) {
          super(data, lifecycle, loadingErrors);
          this.resourceManager = resourceManager;
 +        this.pendingTags = pendingTags;
++        this.cause = cause; // Paper - add load cause
      }
  
      @Override
@@ -34,15 +43,20 @@
                      return ParallelMapTransform.schedule(
                          (Map<Identifier, Resource>)registryResources,
                          (resourceId, thunk) -> {
-@@ -59,7 +_,10 @@
+@@ -59,11 +_,14 @@
              )
              .thenAcceptAsync(
                  loadedEntries -> {
 -                    this.registerElements(loadedEntries.entrySet().stream().sorted(Entry.comparingByKey()).map(Entry::getValue));
++                    final io.papermc.paper.registry.data.util.Conversions conversions = new io.papermc.paper.registry.data.util.Conversions(context); // Paper - create conversions
 +                    this.registerElements(loadedEntries.entrySet().stream().sorted(Entry.comparingByKey()).map(Entry::getValue), conversions);
 +                    io.papermc.paper.registry.PaperRegistryAccess.instance().lockReferenceHolders(this.registryKey()); // Paper - lock reference holders
 +                    io.papermc.paper.registry.PaperRegistryListenerManager.INSTANCE.runFreezeListeners(this.registryKey(), conversions); // Paper - run pre-freeze listeners
-+                    Map<TagKey<T>, List<Holder<T>>> pendingTags = TagLoader.loadTagsForRegistry(this.resourceManager, this.registryKey(), tagElementLookup, this.registry, this.cause); // Paper - tag lifecycle - add registry, cause
                      TagLoader.ElementLookup<Holder<T>> tagElementLookup = TagLoader.ElementLookup.fromGetters(
                          this.registryKey(), this.concurrentRegistrationGetter, this.readOnlyRegistry()
                      );
+-                    Map<TagKey<T>, List<Holder<T>>> pendingTags = TagLoader.loadTagsForRegistry(this.resourceManager, this.registryKey(), tagElementLookup);
++                    Map<TagKey<T>, List<Holder<T>>> pendingTags = TagLoader.loadTagsForRegistry(this.resourceManager, this.registryKey(), tagElementLookup, this.registry, this.cause); // Paper - tag lifecycle - add registry, cause
+                     this.registerTags(pendingTags);
+                 },
+                 executor

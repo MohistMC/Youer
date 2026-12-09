@@ -1,5 +1,12 @@
 --- a/net/minecraft/world/level/entity/PersistentEntitySectionManager.java
 +++ b/net/minecraft/world/level/entity/PersistentEntitySectionManager.java
+@@ -1,5 +_,6 @@
+ package net.minecraft.world.level.entity;
+ 
++import org.bukkit.event.entity.EntityRemoveEvent;
+ import com.google.common.collect.ImmutableList;
+ import com.mojang.logging.LogUtils;
+ import it.unimi.dsi.fastutil.longs.Long2ObjectMap;
 @@ -33,7 +_,7 @@
      private static final Logger LOGGER = LogUtils.getLogger();
      private final Set<UUID> knownUuids = new HashSet<>();
@@ -74,6 +81,32 @@
          PersistentEntitySectionManager.ChunkLoadStatus chunkLoadStatus = this.chunkLoadStatuses.get(chunkPos);
          if (chunkLoadStatus == PersistentEntitySectionManager.ChunkLoadStatus.FRESH) {
              this.requestChunkLoad(chunkPos);
+@@ -176,6 +_,9 @@
+     }
+ 
+     private boolean storeChunkSections(long chunkPos, Consumer<T> savedEntityVisitor) {
++        return this.storeChunkSections(chunkPos, savedEntityVisitor, false); // CraftBukkit
++    }
++    private boolean storeChunkSections(long chunkPos, Consumer<T> savedEntityVisitor, boolean callEvent) { // CraftBukkit
+         PersistentEntitySectionManager.ChunkLoadStatus chunkLoadStatus = this.chunkLoadStatuses.get(chunkPos);
+         if (chunkLoadStatus == PersistentEntitySectionManager.ChunkLoadStatus.PENDING) {
+             return false;
+@@ -187,6 +_,7 @@
+             .collect(Collectors.toList());
+         if (rootEntitiesToSave.isEmpty()) {
+             if (chunkLoadStatus == PersistentEntitySectionManager.ChunkLoadStatus.LOADED) {
++                if (callEvent) org.bukkit.craftbukkit.event.CraftEventFactory.callEntitiesUnloadEvent(((net.minecraft.world.level.chunk.storage.EntityStorage) this.permanentStorage).level, ChunkPos.unpack(chunkPos), ImmutableList.of()); // CraftBukkit
+                 this.permanentStorage.storeEntities(new ChunkEntities<>(ChunkPos.unpack(chunkPos), ImmutableList.of()));
+             }
+ 
+@@ -195,6 +_,7 @@
+             this.requestChunkLoad(chunkPos);
+             return false;
+         } else {
++            if (callEvent) org.bukkit.craftbukkit.event.CraftEventFactory.callEntitiesUnloadEvent(((net.minecraft.world.level.chunk.storage.EntityStorage) this.permanentStorage).level, ChunkPos.unpack(chunkPos), rootEntitiesToSave.stream().map(entity -> (net.minecraft.world.entity.Entity) entity).collect(Collectors.toList())); // CraftBukkit
+             this.permanentStorage.storeEntities(new ChunkEntities<>(ChunkPos.unpack(chunkPos), rootEntitiesToSave));
+             rootEntitiesToSave.forEach(savedEntityVisitor);
+             return true;
 @@ -211,7 +_,8 @@
      }
  

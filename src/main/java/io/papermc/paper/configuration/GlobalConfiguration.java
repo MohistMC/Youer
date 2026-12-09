@@ -610,8 +610,7 @@ public class GlobalConfiguration extends ConfigurationPart {
         @Comment("Keeps Paper's fix for MC-159283 enabled. Disable to use vanilla End ring terrain.")
         @Setting(org.purpurmc.purpur.configuration.transformation.FarEndTerrainGenerationMigration.FIX_FAR_END_TERRAIN_GENERATION_KEY) // Purpur - Migrate Setting to reintroduce end void rings
         public boolean fixFarEndTerrainGeneration = true;
-        @Comment("Fix for MC-301114. This removes the oldest combat entry when it hits the cap, to fix a memory leak on constant entity damage.")
-        @Comment("Whether the end dimension is enabled and will be loaded.")
+        @Comment("Whether the end dimension is enabled and will be loaded. Fix for MC-301114: removes the oldest combat entry at cap to fix a memory leak.")
         public boolean enableEnd = true;
         @Comment("File that plugin permissions are loaded from, relative to the server root.")
         public String permissionsFile = "permissions.yml";

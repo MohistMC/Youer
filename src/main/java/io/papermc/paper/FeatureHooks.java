@@ -65,7 +65,7 @@ public final class FeatureHooks {
     }
 
     public static PalettedContainer<BlockState> emptyPalettedBlockContainer() {
-        return new PalettedContainer<>(Blocks.AIR.defaultBlockState(), Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), null); // Paper - Anti-Xray - Add preset block states
+        return new PalettedContainer<>(Blocks.AIR.defaultBlockState(), Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), 0); // Paper - Anti-Xray - Add preset block states
     }
 
     public static Set<Long> getSentChunkKeys(final ServerPlayer player) {
@@ -308,18 +308,9 @@ public final class FeatureHooks {
         }
 
         final net.minecraft.world.level.chunk.status.ChunkStatus status = data.read("Status", net.minecraft.world.level.chunk.status.ChunkStatus.CODEC).orElse(net.minecraft.world.level.chunk.status.ChunkStatus.EMPTY);
-        final net.minecraft.world.level.levelgen.BelowZeroRetrogen retrogen = data.read("below_zero_retrogen", net.minecraft.world.level.levelgen.BelowZeroRetrogen.CODEC).orElse(null);
-        if (retrogen == null) {
-            return status.isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FULL)
-                ? io.papermc.paper.world.chunk.ChunkGenerationState.GENERATED
-                : io.papermc.paper.world.chunk.ChunkGenerationState.PARTIAL;
-        }
-        // upgraded pre-1.18 chunks are stored with an empty status, and their original status as the retrogen target;
-        // pre-1.18 full chunks get a target of heightmaps, later remapped to spawn
-        if (status.isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FULL) || retrogen.targetStatus().isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.SPAWN)) {
-            return io.papermc.paper.world.chunk.ChunkGenerationState.OUTDATED;
-        }
-        return io.papermc.paper.world.chunk.ChunkGenerationState.PARTIAL;
+        return status.isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FULL)
+            ? io.papermc.paper.world.chunk.ChunkGenerationState.GENERATED
+            : io.papermc.paper.world.chunk.ChunkGenerationState.PARTIAL;
     }
     // Paper end - rewrite chunk system
 

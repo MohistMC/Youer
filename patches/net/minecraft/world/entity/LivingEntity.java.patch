@@ -1,5 +1,17 @@
 --- a/net/minecraft/world/entity/LivingEntity.java
 +++ b/net/minecraft/world/entity/LivingEntity.java
+@@ -1,5 +_,11 @@
+ package net.minecraft.world.entity;
+ 
++import org.bukkit.craftbukkit.event.CraftEventFactory;
++
++import org.bukkit.event.entity.EntityRegainHealthEvent;
++import org.bukkit.event.entity.EntityPotionEffectEvent;
++import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
++import org.bukkit.event.entity.EntityRemoveEvent;
+ import com.google.common.annotations.VisibleForTesting;
+ import com.google.common.base.Objects;
+ import com.google.common.collect.ImmutableList;
 @@ -27,6 +_,7 @@
  import java.util.function.Consumer;
  import java.util.function.Function;
@@ -22,24 +34,15 @@
  import net.minecraft.world.entity.boss.wither.WitherBoss;
  import net.minecraft.world.entity.item.ItemEntity;
  import net.minecraft.world.entity.player.Player;
-@@ -183,14 +_,14 @@
-     private static final double MAX_LINE_OF_SIGHT_TEST_RANGE = 128.0;
-     protected static final int LIVING_ENTITY_FLAG_IS_USING = 1;
-     protected static final int LIVING_ENTITY_FLAG_OFF_HAND = 2;
--    public static final int LIVING_ENTITY_FLAG_SPIN_ATTACK = 4;
-+    protected static final int LIVING_ENTITY_FLAG_SPIN_ATTACK = 4;
-     protected static final EntityDataAccessor<Byte> DATA_LIVING_ENTITY_FLAGS = SynchedEntityData.defineId(LivingEntity.class, EntityDataSerializers.BYTE);
--    public static final EntityDataAccessor<Float> DATA_HEALTH_ID = SynchedEntityData.defineId(LivingEntity.class, EntityDataSerializers.FLOAT);
-+    private static final EntityDataAccessor<Float> DATA_HEALTH_ID = SynchedEntityData.defineId(LivingEntity.class, EntityDataSerializers.FLOAT);
-     private static final EntityDataAccessor<List<ParticleOptions>> DATA_EFFECT_PARTICLES = SynchedEntityData.defineId(
-         LivingEntity.class, EntityDataSerializers.PARTICLES
-     );
-     private static final EntityDataAccessor<Boolean> DATA_EFFECT_AMBIENCE_ID = SynchedEntityData.defineId(LivingEntity.class, EntityDataSerializers.BOOLEAN);
--    public static final EntityDataAccessor<Integer> DATA_ARROW_COUNT_ID = SynchedEntityData.defineId(LivingEntity.class, EntityDataSerializers.INT);
-+    private static final EntityDataAccessor<Integer> DATA_ARROW_COUNT_ID = SynchedEntityData.defineId(LivingEntity.class, EntityDataSerializers.INT);
-     private static final EntityDataAccessor<Integer> DATA_STINGER_COUNT_ID = SynchedEntityData.defineId(LivingEntity.class, EntityDataSerializers.INT);
-     private static final EntityDataAccessor<Optional<BlockPos>> SLEEPING_POS_ID = SynchedEntityData.defineId(
-         LivingEntity.class, EntityDataSerializers.OPTIONAL_BLOCK_POS
+@@ -145,6 +_,8 @@
+ import org.slf4j.Logger;
+ 
+ import net.neoforged.neoforge.common.extensions.ILivingEntityExtension;
++import java.util.concurrent.atomic.AtomicReference;
++import org.bukkit.event.entity.ArrowBodyCountChangeEvent;
+ 
+ public abstract class LivingEntity extends Entity implements Attackable, WaypointTransmitter, ILivingEntityExtension {
+     private static final Logger LOGGER = LogUtils.getLogger();
 @@ -214,16 +_,20 @@
      public static final float ELYTRA_VERTICAL_AIR_DRAG = 0.98F;
      public static final float BASE_SWIM_SPEED = 0.02F;
@@ -64,41 +67,38 @@
      private final Map<Holder<MobEffect>, MobEffectInstance> activeEffects = new HashMap<>();
      private final Map<EquipmentSlot, ItemStack> lastEquipmentItems = Util.makeEnumMap(EquipmentSlot.class, slot -> ItemStack.EMPTY);
      private final LivingEntity.SwingState swingState = new LivingEntity.SwingState();
-@@ -242,19 +_,19 @@
-     public float yHeadRot;
-     public float yHeadRotO;
-     public final ElytraAnimationState elytraAnimationState = new ElytraAnimationState(this);
--    public @Nullable EntityReference<Player> lastHurtByPlayer;
--    public int lastHurtByPlayerMemoryTime;
-+    protected @Nullable EntityReference<Player> lastHurtByPlayer;
-+    protected int lastHurtByPlayerMemoryTime;
-     protected boolean dead;
+@@ -248,12 +_,12 @@
      protected int noActionTime;
--    public float lastHurt;
-+    protected float lastHurt;
+     public float lastHurt;
      protected boolean jumping;
-     public float xxa;
-     public float yya;
-     public float zza;
+-    public float xxa;
+-    public float yya;
+-    public float zza;
++    public float xxa; public float getStrafeMot() { return this.xxa; } public void setStrafeMot(float strafe) { this.xxa = strafe; } // Purpur - OBFHELPER
++    public float yya; public float getVerticalMot() { return this.yya; } public void setVerticalMot(float vertical) { this.yya = vertical; } // Purpur - OBFHELPER
++    public float zza; public float getForwardMot() { return this.zza; } public void setForwardMot(float forward) { this.zza = forward; } // Purpur - OBFHELPER
      protected double lerpYHeadRot;
      protected int lerpHeadSteps;
 -    public boolean effectsDirty = true;
--    public @Nullable EntityReference<LivingEntity> lastHurtByMob;
 +    private boolean effectsDirty = true;
-+    private @Nullable EntityReference<LivingEntity> lastHurtByMob;
+     public @Nullable EntityReference<LivingEntity> lastHurtByMob;
      private int lastHurtByMobTimestamp;
      private @Nullable LivingEntity lastHurtMob;
-     private int lastHurtMobTimestamp;
-@@ -262,7 +_,7 @@
-     private int noJumpDelay;
+@@ -263,6 +_,13 @@
      private float absorptionAmount;
      protected ItemStack useItem = ItemStack.EMPTY;
--    public int useItemRemaining;
-+    protected int useItemRemaining;
+     public int useItemRemaining;
++    public int totalEatTimeTicks; // Purpur - Eat animation
++    public long eatStartTime; // Purpur - Eat animation
++    public boolean shouldBurnInDay; // Purpur - API for any mob to burn daylight
++    public boolean shouldBurnInDay() { return this.shouldBurnInDay; } // Purpur - API for any mob to burn daylight
++    public void setShouldBurnInDay(boolean shouldBurnInDay) { this.shouldBurnInDay = shouldBurnInDay; } // Purpur - API for any mob to burn daylight
++    public boolean tickingEffects = true; // Paper - deferred mob effects
++    public final java.util.Queue<Runnable> deferredEffectUpdates = new java.util.concurrent.ConcurrentLinkedQueue<>(); // Paper - deferred mob effects
      protected int fallFlyTicks;
      private long lastKineticHitFeedbackTime = -2147483648L;
      private BlockPos lastPos;
-@@ -276,17 +_,35 @@
+@@ -276,17 +_,39 @@
      private float swimAmount;
      private float swimAmountO;
      protected Brain<?> brain;
@@ -118,6 +118,7 @@
 +
 +    // CraftBukkit start
 +    public int expToDrop;
++    public List<Runnable> postDeathEventTasks = new java.util.ArrayList<>(); // Paper
 +    public @Nullable List<DefaultDrop> deathDropItems = null;
 +    public final org.bukkit.craftbukkit.attribute.CraftAttributeMap craftAttributes;
 +    public boolean collides = true;
@@ -127,10 +128,13 @@
 +    public int invulnerableDuration = LivingEntity.DAMAGE_COOLDOWN_DURATION; // Paper
 +    public EntityDamageEvent bukkitEntityDamageEvent;
 +    // CraftBukkit end
++
++    protected void initAttributes() {} // Purpur - Configurable entity base attributes
  
      protected LivingEntity(EntityType<? extends LivingEntity> type, Level level) {
          super(type, level);
          this.attributes = new AttributeMap(DefaultAttributes.getSupplier(type));
++        this.initAttributes(); // Purpur - Configurable entity base attributes
 +        this.craftAttributes = new org.bukkit.craftbukkit.attribute.CraftAttributeMap(this.attributes); // CraftBukkit
          this.setHealth(this.getMaxHealth());
          this.equipment = this.createEquipment();
@@ -185,12 +189,10 @@
                      }
                  } else if (this.getAirSupply() < this.getMaxAirSupply() && MobEffectUtil.shouldEffectsRefillAirsupply(this)) {
                      this.setAirSupply(this.increaseAirSupply(this.getAirSupply()));
-@@ -502,7 +_,18 @@
+@@ -501,8 +_,19 @@
+         profiler.pop();
      }
  
-     public boolean shouldTakeDrowningDamage() {
--        return this.getAirSupply() <= -20;
-+        lagCompensation(); // DivineMC - Lag Compensation
 +    // DivineMC start - Lag Compensation
 +    private void lagCompensation() {
 +        if (this.level().isClientSide()) return;
@@ -201,6 +203,9 @@
 +    }
 +    // DivineMC end - Lag Compensation
 +
+     public boolean shouldTakeDrowningDamage() {
+-        return this.getAirSupply() <= -20;
++        lagCompensation(); // DivineMC - Lag Compensation
 +        return this.getAirSupply() <= -this.level().purpurConfig.drowningDamageInterval; // Purpur - Drowning Settings
      }
  
@@ -223,28 +228,30 @@
      }
  
      public void setDiscardFriction(boolean discardFriction) {
-@@ -717,7 +_,42 @@
-             this.triggerOnDeathMobEffects(level, reason);
-         }
+@@ -711,13 +_,51 @@
+             : equipSound;
+     }
  
--        super.remove(reason);
 +    // CraftBukkit start - silent equipping
 +    public void onEquipItem(EquipmentSlot slot, ItemStack oldStack, ItemStack stack, boolean silent) {
 +        if (!this.level().isClientSide() && !this.isSpectator()) {
 +            if (!ItemStack.isSameItemSameComponents(oldStack, stack) && !this.firstTick) {
 +                Equippable equippable = stack.get(DataComponents.EQUIPPABLE);
 +                if (!this.isSilent() && equippable != null && slot == equippable.slot() && !silent) {
-+                    this.level()
-+                        .playSeededSound(
-+                            null,
-+                            this.getX(),
-+                            this.getY(),
-+                            this.getZ(),
-+                            this.getEquipSound(slot, stack, equippable),
-+                            this.getSoundSource(),
-+                            1.0F,
-+                            1.0F,
-+                            this.random.nextLong()
++                    this.getEquipSound(slot, equippable)
++                        .ifPresent(
++                            equipSound -> this.level()
++                                .playSeededSound(
++                                    null,
++                                    this.getX(),
++                                    this.getY(),
++                                    this.getZ(),
++                                    (net.minecraft.core.Holder<net.minecraft.sounds.SoundEvent>)equipSound,
++                                    this.getSoundSource(),
++                                    1.0F,
++                                    1.0F,
++                                    this.random.nextLong()
++                                )
 +                        );
 +                }
 +
@@ -255,6 +262,13 @@
 +        }
 +    }
 +    // CraftBukkit end
+     @Override
+     public void remove(Entity.RemovalReason reason) {
+         if ((reason == Entity.RemovalReason.KILLED || reason == Entity.RemovalReason.DISCARDED) && this.level() instanceof ServerLevel level) {
+             this.triggerOnDeathMobEffects(level, reason);
+         }
+ 
+-        super.remove(reason);
 +
 +        // CraftBukkit start - add Bukkit remove cause
 +        this.remove(reason, null);
@@ -267,10 +281,48 @@
          this.brain.clearMemories();
          this.getCombatTracker().recheckStatus();
      }
-@@ -785,6 +_,10 @@
+@@ -774,6 +_,14 @@
+     }
  
-         ItemEntity entity = this.createItemStackToDrop(itemStack, false, thrownFromHand);
+     public @Nullable ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction) {
++        return this.drop(itemStack, thrownFromHand, prediction, false, true, null);
++    }
++
++    public @Nullable ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction, boolean callEvent, java.util.function.@Nullable Consumer<org.bukkit.entity.Item> entityOperation) {
++        return this.drop(itemStack, thrownFromHand, prediction, false, callEvent, entityOperation);
++    }
++
++    public @Nullable ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction, boolean randomly, boolean callEvent, java.util.function.@Nullable Consumer<org.bukkit.entity.Item> entityOperation) {
+         if (itemStack.isEmpty()) {
+             return null;
+         }
+@@ -783,8 +_,32 @@
+             return null;
+         }
+ 
+-        ItemEntity entity = this.createItemStackToDrop(itemStack, false, thrownFromHand);
++        ItemEntity entity = this.createItemStackToDrop(itemStack, randomly, thrownFromHand);
          if (entity != null) {
++            if (entityOperation != null) {
++                entityOperation.accept((org.bukkit.entity.Item) entity.getBukkitEntity());
++            }
++            if (callEvent && this.getBukkitEntity() instanceof org.bukkit.entity.Player player) {
++                org.bukkit.entity.Item drop = (org.bukkit.entity.Item) entity.getBukkitEntity();
++                org.bukkit.event.player.PlayerDropItemEvent event = new org.bukkit.event.player.PlayerDropItemEvent(player, drop);
++                this.level().getCraftServer().getPluginManager().callEvent(event);
++                if (event.isCancelled()) {
++                    org.bukkit.inventory.ItemStack inHandItem = player.getInventory().getItemInMainHand();
++                    if (thrownFromHand && inHandItem.getAmount() == 0) {
++                        player.getInventory().setItemInMainHand(drop.getItemStack());
++                    } else if (thrownFromHand && inHandItem.isSimilar(drop.getItemStack()) && inHandItem.getAmount() < inHandItem.getMaxStackSize() && drop.getItemStack().getAmount() == 1) {
++                        inHandItem.setAmount(inHandItem.getAmount() + 1);
++                        player.getInventory().setItemInMainHand(inHandItem);
++                    } else {
++                        player.getInventory().addItem(drop.getItemStack());
++                    }
++                    return null;
++                }
++            }
 +            // Neo: capture drops if requested
 +            if (this.captureDrops() != null) {
 +                this.captureDrops().add(entity);
@@ -278,7 +330,7 @@
              this.level().addFreshEntity(entity);
          }
  
-@@ -806,7 +_,15 @@
+@@ -806,7 +_,13 @@
              this.effectsDirty = true;
          }
  
@@ -289,8 +341,6 @@
 +        });
 +        // CraftBukkit end
 +        this.setHealth(input.getFloatOr("Health", this.getMaxHealth()), false); // Paper - Fix MC-17876
-+            if (this.position().distanceToSqr(sleepingPos.getX(), sleepingPos.getY(), sleepingPos.getZ()) < Mth.square(16)) { // Paper - The sleeping pos will always also set the actual pos, so a desync suggests something is wrong
-+            } // Paper - The sleeping pos will always also set the actual pos, so a desync suggests something is wrong
 +        this.shouldBurnInDay = input.getBooleanOr("Purpur.ShouldBurnInDay", this.shouldBurnInDay); // Purpur - API for any mob to burn daylight
          this.hurtTime = input.getShortOr("HurtTime", (short)0);
          this.deathTime = input.getShortOr("DeathTime", (short)0);
@@ -325,7 +375,18 @@
          return Math.clamp(visibilityPercent, 0.0, 10.0);
      }
  
-@@ -971,8 +_,14 @@
+@@ -963,6 +_,10 @@
+     }
+ 
+     public boolean removeAllEffects() {
++        return this.removeAllEffects(org.bukkit.event.entity.EntityPotionEffectEvent.Cause.UNKNOWN);
++    }
++
++    public boolean removeAllEffects(org.bukkit.event.entity.EntityPotionEffectEvent.Cause cause) {
+         if (this.level().isClientSide()) {
+             return false;
+         }
+@@ -971,8 +_,18 @@
              return false;
          }
  
@@ -334,6 +395,10 @@
 +        // Neo: build copy one-by-one to allow interception by event handlers
 +        Map<Holder<MobEffect>, MobEffectInstance> copy = new java.util.HashMap<>(this.activeEffects.size());
 +        for (Map.Entry<Holder<MobEffect>, MobEffectInstance> entry : this.activeEffects.entrySet()) {
++            org.bukkit.event.entity.EntityPotionEffectEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callEntityPotionEffectChangeEvent(this, entry.getValue(), null, cause, org.bukkit.event.entity.EntityPotionEffectEvent.Action.CLEARED);
++            if (event.isCancelled()) {
++                continue;
++            }
 +            if (!net.neoforged.neoforge.event.EventHooks.onEffectRemoved(this, entry.getValue())) {
 +                copy.put(entry.getKey(), entry.getValue());
 +            }
@@ -342,7 +407,24 @@
          this.onEffectsRemoved(copy.values());
          return true;
      }
-@@ -1003,12 +_,13 @@
+@@ -999,16 +_,29 @@
+     }
+ 
+     public final boolean addEffect(MobEffectInstance newEffect) {
+-        return this.addEffect(newEffect, null);
++        return this.addEffect(newEffect, (Entity)null);
++    }
++
++    public boolean addEffect(final MobEffectInstance newEffect, final EntityPotionEffectEvent.Cause cause) {
++        return this.addEffect(newEffect, (Entity)null, cause);
++    }
++
++    public boolean addEffect(final MobEffectInstance newEffect, final @Nullable Entity source, final EntityPotionEffectEvent.Cause cause) {
++        return this.addEffect(newEffect, source, cause, true);
++    }
++
++    public boolean addEffect(final MobEffectInstance newEffect, final @Nullable Entity source, final EntityPotionEffectEvent.Cause cause, final boolean fireEvent) {
++        return this.addEffect(newEffect, source);
      }
  
      public boolean addEffect(MobEffectInstance newEffect, @Nullable Entity source) {
@@ -378,7 +460,20 @@
              MobEffectInstance previousEffect = this.activeEffects.put(newEffect.getEffect(), newEffect);
              if (previousEffect == null) {
                  this.onEffectAdded(newEffect, source);
-@@ -1062,7 +_,53 @@
+@@ -1057,12 +_,50 @@
+         return this.is(EntityTypeTags.INVERTED_HEALING_AND_HARM);
+     }
+ 
++    // Keep removal bodies in their original signatures for mod Mixin targets.
++    private final AtomicReference<EntityPotionEffectEvent.Cause> removeEffectNoUpdate$cause = new AtomicReference<>(EntityPotionEffectEvent.Cause.UNKNOWN);
++    private final AtomicReference<EntityPotionEffectEvent.Cause> removeEffect$cause = new AtomicReference<>(EntityPotionEffectEvent.Cause.UNKNOWN);
++
++    public EntityPotionEffectEvent.Cause removeEffect$cause(EntityPotionEffectEvent.Cause cause) {
++        return this.removeEffect$cause.getAndSet(cause);
++    }
++
+     public final @Nullable MobEffectInstance removeEffectNoUpdate(Holder<MobEffect> effect) {
+         return this.activeEffects.remove(effect);
      }
  
      public boolean removeEffect(Holder<MobEffect> effect) {
@@ -386,25 +481,8 @@
 +        if (net.neoforged.neoforge.event.EventHooks.onEffectRemoved(this, effect)) {
 +            return false;
 +        }
-+    // Keep removal bodies in their original signatures for mod Mixin targets.
-+    private final AtomicReference<EntityPotionEffectEvent.Cause> removeEffectNoUpdate$cause = new AtomicReference<>(EntityPotionEffectEvent.Cause.UNKNOWN);
-+    private final AtomicReference<EntityPotionEffectEvent.Cause> removeEffect$cause = new AtomicReference<>(EntityPotionEffectEvent.Cause.UNKNOWN);
-+
-+        EntityPotionEffectEvent.Cause cause = this.removeEffectNoUpdate$cause.getAndSet(EntityPotionEffectEvent.Cause.UNKNOWN);
-+        if (this.tickingEffects) {
-+            this.deferredEffectUpdates.offer(() -> this.removeEffectNoUpdate(effect, cause));
-+            return null;
-+        }
-+
-+        MobEffectInstance activeEffect = this.activeEffects.get(effect);
-+        if (activeEffect == null) {
-+            return null;
-+        }
-+
-+        EntityPotionEffectEvent event = CraftEventFactory.callEntityPotionEffectChangeEvent(this, activeEffect, null, cause);
-+        if (event.isCancelled()) {
-+            return null;
-+        }
++        return this.removeEffect(effect, EntityPotionEffectEvent.Cause.UNKNOWN);
++    }
 +
 +    public final @Nullable MobEffectInstance removeEffectNoUpdate(Holder<MobEffect> effect, EntityPotionEffectEvent.Cause cause) {
 +        EntityPotionEffectEvent.Cause previousCause = this.removeEffectNoUpdate$cause.getAndSet(cause);
@@ -415,7 +493,8 @@
 +        }
 +    }
 +
-+        EntityPotionEffectEvent.Cause cause = this.removeEffect$cause.getAndSet(EntityPotionEffectEvent.Cause.UNKNOWN);
++    public boolean removeEffect(final Holder<MobEffect> effect, final EntityPotionEffectEvent.Cause eventCause) {
++        EntityPotionEffectEvent.Cause cause = this.removeEffect$cause.getAndSet(eventCause);
 +        if (this.tickingEffects) {
 +            this.deferredEffectUpdates.offer(() -> this.removeEffect(effect, cause));
 +            return true;
@@ -433,17 +512,69 @@
          if (effectInstance != null) {
              this.onEffectsRemoved(List.of(effectInstance));
              return true;
-@@ -1153,6 +_,10 @@
+@@ -1152,7 +_,30 @@
+         }
      }
  
++    private EntityRegainHealthEvent.RegainReason healReason = EntityRegainHealthEvent.RegainReason.CUSTOM; // CraftBukkit
++
++    public void pushHealReason(EntityRegainHealthEvent.RegainReason reason) {
++        this.healReason = reason;
++    }
++
      public void heal(float heal) {
-+        heal = net.neoforged.neoforge.event.EventHooks.onLivingHeal(this, heal);
++        EntityRegainHealthEvent.RegainReason reason = this.healReason;
++        this.healReason = EntityRegainHealthEvent.RegainReason.CUSTOM;
++        this.heal(heal, reason);
++    }
++
++    public void heal(float heal, EntityRegainHealthEvent.RegainReason reason) {
++        EntityRegainHealthEvent event = new EntityRegainHealthEvent(this.getBukkitEntity(), heal, reason);
++        if (this.valid) {
++            this.level().getCraftServer().getPluginManager().callEvent(event);
++        }
++        if (event.isCancelled()) {
++            return;
++        }
++        heal = net.neoforged.neoforge.event.EventHooks.onLivingHeal(this, (float)event.getAmount());
 +        if (heal <= 0) {
 +            return;
 +        }
          float health = this.getHealth();
          if (health > 0.0F) {
              this.setHealth(health + heal);
+@@ -1161,7 +_,15 @@
+ 
+     public void healNaturally(float heal) {
+         if (heal > 0.0F && this.canHealNaturally()) {
+-            this.setHealth(Math.min(this.getHealth() + heal, this.getMaxHealth()));
++            EntityRegainHealthEvent.RegainReason reason = this.healReason;
++            this.healReason = EntityRegainHealthEvent.RegainReason.CUSTOM;
++            EntityRegainHealthEvent event = new EntityRegainHealthEvent(this.getBukkitEntity(), heal, reason);
++            if (this.valid) {
++                this.level().getCraftServer().getPluginManager().callEvent(event);
++            }
++            if (!event.isCancelled()) {
++                this.setHealth(Math.min(this.getHealth() + (float)event.getAmount(), this.getMaxHealth()));
++            }
+         }
+     }
+ 
+@@ -1173,8 +_,12 @@
+         return this.entityData.get(DATA_HEALTH_ID);
+     }
+ 
+-    public void setHealth(float health) {
+-        this.entityData.set(DATA_HEALTH_ID, Math.clamp(health, 0.0F, this.getMaxHealth()));
++    public void setHealth(final float health) {
++        this.setHealth(health, true);
++    }
++
++    public void setHealth(final float health, final boolean clamp) { // Paper - Fix MC-17876
++        this.entityData.set(DATA_HEALTH_ID, clamp ? Math.clamp(health, 0.0F, this.getMaxHealth()) : health);
+     }
+ 
+     public boolean isDeadOrDying() {
 @@ -1198,12 +_,22 @@
          if (source.is(DamageTypeTags.IS_FIRE) && this.hasEffect(MobEffects.FIRE_RESISTANCE)) {
              return false;
@@ -585,15 +716,6 @@
                  if (damageBlocked.isPresent() && !source.is(DamageTypeTags.IS_PROJECTILE) && source.getDirectEntity() instanceof LivingEntity livingEntity) {
                      this.blockUsingItem(level, livingEntity, source, damage, damageBlocked.get() >= damage);
                  }
-@@ -1363,7 +_,7 @@
-         }
-     }
- 
--    public void playSecondaryHurtSound(DamageSource source) {
-+    private void playSecondaryHurtSound(DamageSource source) {
-         if (!this.isSilent() && source.is(DamageTypes.THORNS)) {
-             SoundSource soundSource = this instanceof Player ? SoundSource.PLAYERS : SoundSource.HOSTILE;
-             this.level().playSound(null, this.position().x, this.position().y, this.position().z, SoundEvents.THORNS_HIT, soundSource);
 @@ -1386,7 +_,7 @@
          Entity sourceEntity = source.getEntity();
          if (sourceEntity instanceof Player playerSource) {
@@ -603,11 +725,16 @@
              if (wolf.getOwnerReference() != null) {
                  this.setLastHurtByPlayer(wolf.getOwnerReference().getUUID(), 100);
              } else {
-@@ -1404,7 +_,19 @@
+@@ -1404,9 +_,22 @@
  
      protected void blockedByItem(LivingEntity defender, DamageSource source, float damage, boolean fullyBlocked) {
          if (!fullyBlocked) {
 -            defender.knockback(0.5, defender.getX() - this.getX(), defender.getZ() - this.getZ(), source, damage);
++
++            defender.knockback(0.5, defender.getX() - this.getX(), defender.getZ() - this.getZ(), source, damage, this, io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.SHIELD_BLOCK); // CraftBukkit // Paper - fix attacker & knockback events
+         }
+     }
++
 +    // Paper start - only call damage event when actuallyHurt will be called - move out amount computation logic
 +    private float computeAmountFromEntityDamageEvent(final EntityDamageEvent event) {
 +        // Taken from hurtServer()'s craftbukkit diff.
@@ -619,11 +746,9 @@
 +        return amount;
 +    }
 +    // Paper end - only call damage event when actuallyHurt will be called - move out amount computation logic
-+
-+            defender.knockback(0.5, defender.getX() - this.getX(), defender.getZ() - this.getZ(), source, damage, this, io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.SHIELD_BLOCK); // CraftBukkit // Paper - fix attacker & knockback events
-         }
-     }
  
+     private boolean checkTotemDeathProtection(DamageSource killingDamage) {
+         if (killingDamage.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
 @@ -1419,7 +_,7 @@
          for (InteractionHand hand : InteractionHand.values()) {
              ItemStack itemStack = this.getItemInHand(hand);
@@ -661,7 +786,7 @@
          boolean playerKilled = this.lastHurtByPlayerMemoryTime > 0;
          if (this.shouldDropLoot(level)) {
              this.dropFromLootTable(level, source, playerKilled);
-@@ -1554,6 +_,11 @@
+@@ -1554,18 +_,33 @@
  
          this.dropEquipment(level);
          this.dropExperience(level, source.getEntity());
@@ -673,7 +798,20 @@
      }
  
      protected void dropEquipment(ServerLevel level) {
-@@ -1565,7 +_,8 @@
+     }
+ 
++    public int getExpReward(ServerLevel level, @Nullable Entity killer) {
++        if (!this.wasExperienceConsumed()
++            && (this.isAlwaysExperienceDropper()
++                || this.lastHurtByPlayerMemoryTime > 0 && this.shouldDropExperience() && level.getGameRules().get(GameRules.MOB_DROPS))) {
++            return net.neoforged.neoforge.event.EventHooks.getExperienceDrop(this, this.getLastHurtByPlayer(), this.getExperienceReward(level, killer));
++        }
++        return 0;
++    }
++
+     protected void dropExperience(ServerLevel level, @Nullable Entity killer) {
+         if (!this.wasExperienceConsumed()
+             && (
                  this.isAlwaysExperienceDropper()
                      || this.lastHurtByPlayerMemoryTime > 0 && this.shouldDropExperience() && level.getGameRules().get(GameRules.MOB_DROPS)
              )) {
@@ -683,7 +821,7 @@
          }
      }
  
-@@ -1665,9 +_,28 @@
+@@ -1665,9 +_,32 @@
      }
  
      public void knockback(double power, double xd, double zd, DamageSource source, float damage, boolean comesFromEffect) {
@@ -702,6 +840,10 @@
 +        this.knockback(power, xd, zd, source, damage, comesFromEffect, null, io.papermc.paper.event.entity.EntityKnockbackEvent.Cause.UNKNOWN); // Paper - knockback events
 +    }
 +
++    public void knockback(double power, double xd, double zd, DamageSource source, float damage, @Nullable Entity attacker, io.papermc.paper.event.entity.EntityKnockbackEvent.Cause eventCause) { // Paper - knockback events
++        this.knockback(power, xd, zd, source, damage, false, attacker, eventCause);
++    }
++
 +    public void knockback(double power, double xd, double zd, final DamageSource source, final float damage, final boolean comesFromEffect, @Nullable Entity attacker, io.papermc.paper.event.entity.EntityKnockbackEvent.Cause eventCause) { // Paper - knockback events
 +        net.neoforged.neoforge.event.entity.living.LivingKnockBackEvent neoforgeEvent = net.neoforged.neoforge.common.CommonHooks.onLivingKnockBack(this, (float) power, xd, zd);
 +        if (neoforgeEvent.isCanceled()) return;
@@ -714,25 +856,6 @@
              Vec3 deltaMovement = this.getDeltaMovement();
  
              while (xd * xd + zd * zd < 1.0E-5F) {
-@@ -1691,15 +_,15 @@
-     public void indicateDamage(double xd, double zd) {
-     }
- 
--    public @Nullable SoundEvent getHurtSound(DamageSource source) {
-+    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.GENERIC_HURT;
-     }
- 
--    public @Nullable SoundEvent getDeathSound() {
-+    protected @Nullable SoundEvent getDeathSound() {
-         return SoundEvents.GENERIC_DEATH;
-     }
- 
--    public SoundEvent getFallDamageSound(int dmg) {
-+    private SoundEvent getFallDamageSound(int dmg) {
-         return dmg > 4 ? this.getFallSounds().big() : this.getFallSounds().small();
-     }
- 
 @@ -1752,11 +_,10 @@
              BlockState state = this.getInBlockState();
              if (this.isFallFlying() && state.is(BlockTags.CAN_GLIDE_THROUGH)) {
@@ -800,11 +923,65 @@
              for (EquipmentSlot slot : slots) {
                  ItemStack itemStack = this.getItemBySlot(slot);
                  Equippable equippable = itemStack.get(DataComponents.EQUIPPABLE);
-@@ -1934,7 +_,19 @@
+@@ -1923,9 +_,11 @@
+         }
+     }
+ 
+-    protected float getDamageAfterArmorAbsorb(DamageSource damageSource, float damage) {
++    public java.util.concurrent.atomic.AtomicBoolean calDamageEvent = new java.util.concurrent.atomic.AtomicBoolean(false); // Youer
++
++    public float getDamageAfterArmorAbsorb(DamageSource damageSource, float damage) {
+         if (!damageSource.is(DamageTypeTags.BYPASSES_ARMOR)) {
+-            this.hurtArmor(damageSource, damage);
++            if (!calDamageEvent.getAndSet(false)) this.hurtArmor(damageSource, damage); // Youer
+             damage = CombatRules.getDamageAfterAbsorb(
+                 this, damage, damageSource, this.getArmorValue(), (float)this.getAttributeValue(Attributes.ARMOR_TOUGHNESS)
+             );
+@@ -1934,7 +_,59 @@
          return damage;
      }
  
 -    protected float getDamageAfterMagicAbsorb(DamageSource damageSource, float damage) {
++    // Paper start - copied from above split by relevant part
++    public boolean canBlockAttack(DamageSource source, float damage) {
++        if (damage <= 0.0F) {
++            if (source.getWeaponItem() == null || !source.getWeaponItem().is(net.minecraft.tags.ItemTags.KNOCKS_BACK_PLAYERS_EVEN_WITH_ZERO_DAMAGE)) return false;
++        }
++
++        ItemStack blockingWith = this.getItemBlockingWith();
++        if (blockingWith == null) {
++            return false;
++        }
++
++        net.minecraft.world.item.component.BlocksAttacks blocksAttacks = blockingWith.get(net.minecraft.core.component.DataComponents.BLOCKS_ATTACKS);
++        if (blocksAttacks != null && !blocksAttacks.bypassedBy().map(t -> t.contains(source.typeHolder())).orElse(false)) {
++            if (source.getDirectEntity() instanceof net.minecraft.world.entity.projectile.arrow.AbstractArrow abstractArrow && abstractArrow.getPierceLevel() > 0) {
++                return false;
++            } else {
++                return true;
++            }
++        } else {
++            return false;
++        }
++    }
++
++    public float resolveBlockedDamage(DamageSource source, float damage) {
++        Vec3 sourcePosition = source.getSourcePosition();
++        double angle;
++        if (sourcePosition != null) {
++            Vec3 viewVector = this.calculateViewVector(0.0F, this.getYHeadRot());
++            Vec3 vectorTo = sourcePosition.subtract(this.position());
++            vectorTo = new Vec3(vectorTo.x, 0.0, vectorTo.z).normalize();
++            angle = Math.acos(vectorTo.dot(viewVector));
++        } else {
++            angle = (float) Math.PI;
++        }
++
++        net.minecraft.world.item.component.BlocksAttacks blocksAttacks = this.getItemBlockingWith().get(net.minecraft.core.component.DataComponents.BLOCKS_ATTACKS);
++        return blocksAttacks.resolveBlockedDamage(source, damage, angle).orElse(0f);
++    }
++    // Paper end - copied from above split by relevant part
++
 +    private float applyBukkitDamageModifier(EntityDamageEvent.DamageModifier modifier, float currentDamage) {
 +        if (bukkitEntityDamageEvent != null && bukkitEntityDamageEvent.isApplicable(modifier)) {
 +            double baseDamage = bukkitEntityDamageEvent.getDamage();
@@ -957,15 +1134,6 @@
      }
  
      public float getArmorCoverPercentage() {
-@@ -2327,7 +_,7 @@
-         }
-     }
- 
--    public float getSoundVolume() {
-+    protected float getSoundVolume() {
-         return 1.0F;
-     }
- 
 @@ -2401,15 +_,21 @@
              }
  
@@ -999,15 +1167,6 @@
          return this.getAttributeValue(Attributes.GRAVITY);
      }
  
-@@ -2446,7 +_,7 @@
-     }
- 
-     protected boolean shouldTravelInFluid(FluidState fluidState) {
--        return this.isInLiquid() && this.isAffectedByFluids() && !this.canStandOnFluid(fluidState);
-+        return (this.isInLiquid() || this.isInFluidType(fluidState)) && this.isAffectedByFluids() && !this.canStandOnFluid(fluidState);
-     }
- 
-     protected void travelFlying(Vec3 input, float speed) {
 @@ -2464,7 +_,8 @@
          BlockPos posBelow = this.getBlockPosBelowThatAffectsMyMovement();
          float blockFriction = this.onGround()
@@ -1018,21 +1177,12 @@
              )
              : 1.0F;
          Vec3 movement = this.handleRelativeFrictionAndCalculateMovement(input, blockFriction);
-@@ -2492,7 +_,16 @@
+@@ -2492,7 +_,7 @@
      }
  
      @Override
 -    protected float getAirDrag() {
 +    public float getAirDrag() {
-+    /**
-+     * @deprecated Neo: use {@link #travelInFluid(Vec3, FluidState)} instead
-+     */
-+    @Deprecated
-+        travelInFluid(input, net.minecraft.world.level.material.Fluids.EMPTY.defaultFluidState());
-+    }
-+
-+    private void travelInFluid(Vec3 input, FluidState fluidState) {
-+        if (!this.getFluidInteraction().isInFluidMatching(this, (entity, type, _) -> !type.isVanilla() && entity.moveInFluid(type, input, baseGravity)))
          return computeModifiedFriction(this.omnidirectionalAirMover() ? 0.91F : 0.98F, (float)this.getAttributeValue(Attributes.AIR_DRAG_MODIFIER));
      }
  
@@ -1076,15 +1226,6 @@
              );
              this.setDeltaMovement(this.getDeltaMovement().multiply(0.6, 1.0, 0.6));
          }
-@@ -2934,7 +_,7 @@
-     public void onAttack() {
-     }
- 
--    public void detectEquipmentUpdates() {
-+    private void detectEquipmentUpdates() {
-         Map<EquipmentSlot, ItemStack> changedItems = this.collectEquipmentChanges(this.lastEquipmentItems);
-         if (changedItems != null) {
-             this.handleHandSwap(changedItems);
 @@ -2951,6 +_,7 @@
              ItemStack previous = lastEquipmentItems.get(slot);
              ItemStack current = this.getItemBySlot(slot);
@@ -1149,18 +1290,20 @@
                  if (maxCramming > 0 && pushableEntities.size() > maxCramming - 1 && this.random.nextInt(4) == 0) {
                      int count = 0;
  
-@@ -3243,7 +_,23 @@
-                     break;
-                 }
-             }
--        } else if (this.horizontalCollision) {
+@@ -3234,16 +_,33 @@
+     protected void checkAutoSpinAttack(AABB old, AABB current) {
+         AABB minmax = old.minmax(current);
+         List<Entity> entities = this.level().getEntities(this, minmax);
 +        int skippedAttackedEntitiesCounter = 0; // Paper - entity attempt spin attack event / hidden entities - count entities that are retroactively not part of the list
+         if (!entities.isEmpty()) {
+             for (Entity entity : entities) {
 +                // Paper start - entity attempt spin attack event / hidden entities - skip hidden entities
 +                if (this instanceof final ServerPlayer serverPlayer && !serverPlayer.getBukkitEntity().canSee(entity.getBukkitEntity())) {
 +                    ++skippedAttackedEntitiesCounter;
 +                    continue;
 +                }
 +                // Paper end - entity attempt spin attack event / hidden entities - skip hidden entities
+                 if (entity instanceof LivingEntity livingEntity) {
 +                    // Paper start - entity attempt spin attack event / hidden entities - skip hidden entities
 +                    if (!new io.papermc.paper.event.entity.EntityAttemptSpinAttackEvent(
 +                        getBukkitLivingEntity(),
@@ -1170,7 +1313,15 @@
 +                        continue;
 +                    }
 +                    // Paper end - entity attempt spin attack event / hidden entities - skip hidden entities
-+        } if (this.horizontalCollision && skippedAttackedEntitiesCounter == entities.size()) { // Paper - entity attempt spin attack event - only check if above list was either empty (size is 0, counter is 0 because of it) or filled completely with skipped entities.
+                     this.doAutoAttackOnTouch(livingEntity);
+                     this.autoSpinAttackTicks = 0;
+                     this.setDeltaMovement(this.getDeltaMovement().scale(-0.2));
+                     break;
+                 }
+             }
+-        } else if (this.horizontalCollision) {
++        }
++        if (this.horizontalCollision && skippedAttackedEntitiesCounter == entities.size()) { // Paper - entity attempt spin attack event - only check if above list was either empty (size is 0, counter is 0 because of it) or filled completely with skipped entities.
              this.autoSpinAttackTicks = 0;
          }
  
@@ -1231,15 +1382,6 @@
              this.completeUsingItem();
          }
      }
-@@ -3473,7 +_,7 @@
-         }
-     }
- 
--    public void setLivingEntityFlag(int flag, boolean value) {
-+    protected void setLivingEntityFlag(int flag, boolean value) {
-         int currentFlags = this.entityData.get(DATA_LIVING_ENTITY_FLAGS);
-         if (value) {
-             currentFlags |= flag;
 @@ -3487,8 +_,12 @@
      public void startUsingItem(InteractionHand hand) {
          ItemStack itemStack = this.getItemInHand(hand);
@@ -1266,15 +1408,7 @@
              }
          }
      }
-@@ -3552,14 +_,15 @@
-         }
-     }
- 
--    public void completeUsingItem() {
-+    protected void completeUsingItem() {
-         if (!this.level().isClientSide() || this.isUsingItem()) {
-             InteractionHand hand = this.getUsedItemHand();
-             if (!this.useItem.equals(this.getItemInHand(hand))) {
+@@ -3559,7 +_,8 @@
                  this.releaseUsingItem();
              } else {
                  if (!this.useItem.isEmpty() && this.isUsingItem()) {
@@ -1321,11 +1455,59 @@
      }
  
      public boolean isBlocking() {
-@@ -3658,6 +_,16 @@
+@@ -3636,6 +_,32 @@
+         return null;
+     }
+ 
++    public net.minecraft.world.phys.@Nullable EntityHitResult getTargetEntity(int maxDistance) { // Paper
++        if (maxDistance < 1 || maxDistance > 120) {
++            throw new IllegalArgumentException("maxDistance must be between 1-120");
++        }
++        Vec3 start = this.getEyePosition(1.0F);
++        Vec3 direction = this.getLookAngle();
++        Vec3 end = start.add(direction.x * maxDistance, direction.y * maxDistance, direction.z * maxDistance);
++        List<Entity> entityList = this.level().getEntities(this, this.getBoundingBox().expandTowards(direction.x * maxDistance, direction.y * maxDistance, direction.z * maxDistance).inflate(1.0), net.minecraft.world.entity.EntitySelector.NO_SPECTATORS.and(Entity::isPickable));
++        double distance = 0.0;
++        net.minecraft.world.phys.EntityHitResult result = null;
++        for (Entity entity : entityList) {
++            final double inflationAmount = entity.getPickRadius();
++            AABB aabb = entity.getBoundingBox().inflate(inflationAmount, inflationAmount, inflationAmount);
++            java.util.Optional<Vec3> rayTraceResult = aabb.clip(start, end);
++            if (rayTraceResult.isPresent()) {
++                Vec3 rayTrace = rayTraceResult.get();
++                double distanceTo = start.distanceToSqr(rayTrace);
++                if (distanceTo < distance || distance == 0.0) {
++                    result = new net.minecraft.world.phys.EntityHitResult(entity, rayTrace);
++                    distance = distanceTo;
++                }
++            }
++        }
++        return result;
++    }
++
+     public boolean isSuppressingSlidingDownLadder() {
+         return this.isShiftKeyDown();
+     }
+@@ -3653,11 +_,53 @@
+         return this.fallFlyTicks;
+     }
+ 
++    public enum RandomTeleportResult {
++        SUCCESS,
++        FAILURE,
++        EVENT_CANCELLED;
++
++        public boolean isSuccess() {
++            return this == SUCCESS;
++        }
++    }
++
+     public boolean randomTeleport(double xx, double yy, double zz, boolean showParticles, TagKey<Block> avoidanceTag) {
+         return this.randomTeleport(xx, yy, zz, showParticles, state -> state.is(avoidanceTag));
      }
  
      public boolean randomTeleport(double xx, double yy, double zz, boolean showParticles, Predicate<BlockState> isInvalidPosition) {
-+        return this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition, ItemStack.EMPTY);
++        return this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN, ItemStack.EMPTY).isSuccess();
 +    }
 +
 +    /// Neo: overload of [#randomTeleport(double, double, double, boolean, TagKey)] providing the consumed item causing the random teleport
@@ -1335,37 +1517,87 @@
 +
 +    /// Neo: overload of [#randomTeleport(double, double, double, boolean, Predicate)] providing the consumed item causing the random teleport
 +    public boolean randomTeleport(double xx, double yy, double zz, boolean showParticles, Predicate<BlockState> isInvalidPosition, ItemStack consumedStack) {
++        return this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN, consumedStack).isSuccess();
++    }
++
++    // Paper start - teleport cause API
++    public RandomTeleportResult randomTeleport(double xx, double yy, double zz, boolean showParticles, TagKey<Block> avoidanceTag, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause) {
++        return this.randomTeleport(xx, yy, zz, showParticles, state -> state.is(avoidanceTag), cause, ItemStack.EMPTY);
++    }
++
++    public RandomTeleportResult randomTeleport(double xx, double yy, double zz, boolean showParticles, Predicate<BlockState> isInvalidPosition, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause) {
++        return this.randomTeleport(xx, yy, zz, showParticles, isInvalidPosition, cause, ItemStack.EMPTY);
++    }
++    // Paper end - teleport cause API
++
++    public RandomTeleportResult randomTeleport(
++        double xx,
++        double yy,
++        double zz,
++        boolean showParticles,
++        Predicate<BlockState> isInvalidPosition,
++        org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause,
++        ItemStack consumedStack
++    ) {
          double y = yy;
          Level level = this.level();
          WorldBorder worldBorder = level.getWorldBorder();
-@@ -3668,7 +_,8 @@
+@@ -3668,46 +_,99 @@
                  pos.move(Direction.DOWN);
                  BlockState state = level.getBlockState(pos);
                  if (state.is(BlockTags.ENTITIES_CAN_TELEPORT_TO)) {
 -                    return this.checkPositionAndTeleport(clamped.x, y, clamped.z, showParticles, isInvalidPosition, state, level);
-+                    // Neo: Pass in the consumed item causing the random teleport
-+                    return this.checkPositionAndTeleport(clamped.x, y, clamped.z, showParticles, isInvalidPosition, state, level, consumedStack);
++                    return this.checkPositionAndTeleport(clamped.x, y, clamped.z, showParticles, isInvalidPosition, state, level, cause, consumedStack);
                  }
  
                  y--;
-@@ -3681,6 +_,13 @@
-     private boolean checkPositionAndTeleport(
+             }
+         }
+ 
+-        return false;
++        return RandomTeleportResult.FAILURE;
+     }
+ 
+-    private boolean checkPositionAndTeleport(
++    private RandomTeleportResult checkPositionAndTeleport(
          double x, double y, double z, boolean showParticles, Predicate<BlockState> isInvalidPosition, BlockState state, Level level
      ) {
-+        return checkPositionAndTeleport(x, y, z, showParticles, isInvalidPosition, state, level, ItemStack.EMPTY);
++        return this.checkPositionAndTeleport(x, y, z, showParticles, isInvalidPosition, state, level, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN, ItemStack.EMPTY);
 +    }
 +
 +    /// Neo: overload of [#checkPositionAndTeleport(double, double, double, boolean, Predicate, BlockState, Level)] providing the consumed item causing the random teleport
-+    private boolean checkPositionAndTeleport(
++    private RandomTeleportResult checkPositionAndTeleport(
 +        double x, double y, double z, boolean showParticles, Predicate<BlockState> isInvalidPosition, BlockState state, Level level, ItemStack consumedStack
 +    ) {
++        return this.checkPositionAndTeleport(x, y, z, showParticles, isInvalidPosition, state, level, org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.UNKNOWN, consumedStack);
++    }
++
++    private RandomTeleportResult checkPositionAndTeleport(
++        double x,
++        double y,
++        double z,
++        boolean showParticles,
++        Predicate<BlockState> isInvalidPosition,
++        BlockState state,
++        Level level,
++        org.bukkit.event.player.PlayerTeleportEvent.TeleportCause cause,
++        ItemStack consumedStack
++    ) {
          if (isInvalidPosition.test(state)) {
-             return false;
+-            return false;
++            return RandomTeleportResult.FAILURE;
          }
-@@ -3693,6 +_,22 @@
+ 
+         AABB aabb = this.makeBoundingBox(new Vec3(x, y, z));
+         if (level.noCollision(x, z, aabb) && !level.containsAnyLiquid(aabb)) {
+             boolean hasInvalidPosition = level.findBlocksIn(aabb).filterState(isInvalidPosition).anyMatched();
+             if (hasInvalidPosition) {
+-                return false;
++                return RandomTeleportResult.FAILURE;
              }
  
              if (this.canRandomlyTeleportTo(x, y, z)) {
+-                this.teleportTo(x, y, z);
 +                // Neo: Fire event for either item consumption or EnderMan teleport, to get the actual final position being teleported to
 +                net.neoforged.neoforge.event.entity.EntityTeleportEvent event = null;
 +                if (!consumedStack.isEmpty()) {
@@ -1375,16 +1607,51 @@
 +                }
 +                if (event != null) {
 +                    if (event.isCanceled()) {
-+                        return false;
++                        return RandomTeleportResult.EVENT_CANCELLED;
 +                    }
 +                    x = event.getTargetX();
 +                    y = event.getTargetY();
 +                    z = event.getTargetZ();
 +                }
 +
-                 this.teleportTo(x, y, z);
++                // Paper start - teleport event
++                if (this instanceof net.minecraft.server.level.ServerPlayer player) {
++                    if (!player.connection.teleport(x, y, z, this.getYRot(), this.getXRot(), cause)) {
++                        return RandomTeleportResult.EVENT_CANCELLED;
++                    }
++                } else {
++                    org.bukkit.event.entity.EntityTeleportEvent teleport = new org.bukkit.event.entity.EntityTeleportEvent(this.getBukkitEntity(), org.bukkit.craftbukkit.util.CraftLocation.toBukkit(this.oldPosition(), this.level()), new org.bukkit.Location(this.level().getWorld(), x, y, z));
++                    this.level().getCraftServer().getPluginManager().callEvent(teleport);
++                    if (!teleport.isCancelled() && teleport.getTo() != null) {
++                        org.bukkit.Location to = teleport.getTo();
++                        this.teleportTo(to.getX(), to.getY(), to.getZ());
++                    } else {
++                        return RandomTeleportResult.EVENT_CANCELLED;
++                    }
++                }
++                // Paper end - teleport event
++
                  if (showParticles) {
-                     level.broadcastEntityEvent(this, (byte)46);
+-                    level.broadcastEntityEvent(this, (byte)46);
++                    level.broadcastEntityEvent(this, EntityEvent.TELEPORT);
+                 }
+ 
+                 if (this instanceof PathfinderMob pathfinderMob) {
+                     pathfinderMob.getNavigation().stop();
+                 }
+ 
+-                return true;
++                return RandomTeleportResult.SUCCESS;
+             } else {
+-                return false;
++                return RandomTeleportResult.FAILURE;
+             }
+         } else {
+-            return false;
++            return RandomTeleportResult.FAILURE;
+         }
+     }
+ 
 @@ -3819,10 +_,12 @@
      }
  
@@ -1399,7 +1666,7 @@
      }
  
      public void stopSleeping() {
-@@ -3860,10 +_,10 @@
+@@ -3860,7 +_,7 @@
      }
  
      public ItemStack getProjectile(ItemStack heldWeapon) {
@@ -1407,11 +1674,7 @@
 +        return net.neoforged.neoforge.common.CommonHooks.getProjectile(this, heldWeapon, ItemStack.EMPTY);
      }
  
--    public static @EntityEvent.Value byte entityEventForEquipmentBreak(EquipmentSlot equipmentSlot) {
-+    private static @EntityEvent.Value byte entityEventForEquipmentBreak(EquipmentSlot equipmentSlot) {
-         return switch (equipmentSlot) {
-             case MAINHAND -> 47;
-             case OFFHAND -> 48;
+     public static @EntityEvent.Value byte entityEventForEquipmentBreak(EquipmentSlot equipmentSlot) {
 @@ -3912,6 +_,11 @@
      }
  
@@ -1435,3 +1698,36 @@
          if (!itemStack.has(DataComponents.GLIDER)) {
              return false;
          }
+@@ -4140,4 +_,32 @@
+             return this.currentSwing != null;
+         }
+     }
++    public org.bukkit.craftbukkit.entity.CraftLivingEntity getBukkitEntity() {
++        return (org.bukkit.craftbukkit.entity.CraftLivingEntity) super.getBukkitEntity();
++    }
++
++    public org.bukkit.craftbukkit.entity.CraftLivingEntity getBukkitLivingEntity() {
++        return this.getBukkitEntity();
++    }
++
++    // Paper start - Properly cancel usable items
++    public void resyncUsingItem(ServerPlayer serverPlayer) {
++        this.resendPossiblyDesyncedDataValues(java.util.List.of(DATA_LIVING_ENTITY_FLAGS), serverPlayer);
++    }
++    // Paper end - Properly cancel usable items
++
++    // Paper start
++    public net.minecraft.world.phys.HitResult getRayTrace(int maxDistance, net.minecraft.world.level.ClipContext.Fluid fluidCollisionOption) {
++        if (maxDistance < 1 || maxDistance > 120) {
++            throw new IllegalArgumentException("maxDistance must be between 1-120");
++        }
++
++        net.minecraft.world.phys.Vec3 start = new net.minecraft.world.phys.Vec3(this.getX(), this.getY() + this.getEyeHeight(), this.getZ());
++        org.bukkit.util.Vector dir = this.getBukkitEntity().getLocation().getDirection().multiply(maxDistance);
++        net.minecraft.world.phys.Vec3 end = new net.minecraft.world.phys.Vec3(start.x + dir.getX(), start.y + dir.getY(), start.z + dir.getZ());
++        net.minecraft.world.level.ClipContext raytrace = new net.minecraft.world.level.ClipContext(start, end, net.minecraft.world.level.ClipContext.Block.OUTLINE, fluidCollisionOption, this);
++        return this.level().clip(raytrace);
++    }
++    // Paper end
++
+ }

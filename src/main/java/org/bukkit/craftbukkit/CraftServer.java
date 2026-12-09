@@ -289,6 +289,7 @@ public final class CraftServer implements Server {
     final DedicatedServer console;
     private final DedicatedPlayerList playerList;
     private final Map<String, World> worlds = new LinkedHashMap<>();
+    private YamlConfiguration configuration; // CraftBukkit
     private YamlConfiguration commandsConfiguration;
     private final Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
     private final Map<UUID, OfflinePlayer> offlinePlayers = new MapMaker().weakValues().makeMap();
@@ -507,6 +508,18 @@ public final class CraftServer implements Server {
 
     public boolean getCommandBlockOverride(String command) {
         return this.overrideAllCommandBlockCommands || this.commandsConfiguration.getStringList("command-block-overrides").contains(command);
+    }
+
+    private File getConfigFile() { // CraftBukkit
+        return new File(this.getWorldContainer(), "bukkit.yml");
+    }
+
+    private void saveConfig() { // CraftBukkit
+        try {
+            this.configuration.save(this.getConfigFile());
+        } catch (IOException ex) {
+            Logger.getLogger(CraftServer.class.getName()).log(Level.SEVERE, "Could not save " + this.getConfigFile(), ex);
+        }
     }
 
     private File getCommandsConfigFile() {
@@ -917,11 +930,11 @@ public final class CraftServer implements Server {
         final Command target = this.commandMap.getCommand(args[0].toLowerCase(java.util.Locale.ENGLISH));
 
         try {
-            if (result.parseResults.getContext().getNodes().isEmpty()) {
+            if (result.getParseResults().getContext().getNodes().isEmpty()) {
                 return false;
             }
-            Commands.validateParseResults(result.parseResults);
-            Commands.performCommand(sourceStack, result, command, true);
+            Commands.validateParseResults(result.getParseResults());
+            Commands.performCommand(sourceStack, result, command);
             return true;
         } catch (CommandException ex) {
             new com.destroystokyo.paper.event.server.ServerExceptionEvent(new com.destroystokyo.paper.exception.ServerCommandException(ex, target, sender, args)).callEvent(); // Paper
@@ -944,7 +957,6 @@ public final class CraftServer implements Server {
         this.reloadCount++;
         this.commandsConfiguration = YamlConfiguration.loadConfiguration(this.getCommandsConfigFile());
 
-        this.console.settings = new DedicatedServerSettings(this.console.options);
         DedicatedServerProperties config = this.console.settings.getProperties();
 
         this.console.setMotd(config.motd.get());
@@ -1063,7 +1075,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void reloadData() {
-        ReloadCommand.reload(this.console);
+        this.console.reloadResources(this.console.getPackRepository().getSelectedIds(), io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause.PLUGIN);
     }
 
     // Paper start - API for updating recipes on clients

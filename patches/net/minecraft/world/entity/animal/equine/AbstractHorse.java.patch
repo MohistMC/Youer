@@ -9,32 +9,29 @@
  import org.jspecify.annotations.Nullable;
  
  public abstract class AbstractHorse extends Animal implements PlayerRideableJumping, HasCustomInventoryScreen, OwnableEntity, Saddleable {
-@@ -113,7 +_,7 @@
-     private int mouthCounter;
-     private int standCounter;
-     public int tailCounter;
--    public SimpleContainer inventory;
-+    protected SimpleContainer inventory;
-     protected int temper = 0;
-     protected float playerJumpPendingScale;
-     protected boolean allowStandSliding;
-@@ -125,7 +_,7 @@
-     private float mouthAnimO;
-     protected boolean canGallop = true;
-     protected int gallopSoundCounter;
--    public @Nullable EntityReference<LivingEntity> owner;
-+    private @Nullable EntityReference<LivingEntity> owner;
+@@ -132,9 +_,13 @@
+         this.createInventory();
+     }
  
-     protected AbstractHorse(EntityType<? extends AbstractHorse> type, Level level) {
-         super(type, level);
-@@ -134,7 +_,57 @@
- 
++    public int maxDomestication = 100; // CraftBukkit - store max domestication value
      @Override
      protected void registerGoals() {
 -        this.goalSelector.addGoal(1, new RunAroundLikeCrazyGoal(this, 1.2));
-+    public int maxDomestication = 100; // CraftBukkit - store max domestication value
 +        this.moveControl = new net.minecraft.world.entity.ai.control.MoveControl(this); // Purpur - use vanilla controller
-+        this.lookControl = new net.minecraft.world.entity.ai.control.LookControl(this); // Purpur - use vanilla controller
++        this.lookControl = new net.minecraft.world.entity.ai.control.StandardLookControl(this); // Purpur - use vanilla controller
++
++        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HorseHasRider(this)); // Purpur - Ridables
+         this.goalSelector.addGoal(2, new BreedGoal(this, 1.0, AbstractHorse.class));
+         this.goalSelector.addGoal(4, new FollowParentGoal(this, 1.0));
+         this.goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 0.7));
+@@ -143,9 +_,56 @@
+         if (this.canPerformRearing()) {
+             this.goalSelector.addGoal(9, new RandomStandGoal(this));
+         }
++        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HorseHasRider(this)); // Purpur - Ridables
+ 
+         this.addBehaviourGoals();
+     }
 +    // Purpur start - Ridables
 +    @Override
 +    public boolean isRidable() {
@@ -81,19 +78,9 @@
 +        return (0.45F + random.nextDouble() * 0.3 + random.nextDouble() * 0.3 + random.nextDouble() * 0.3) * 0.25;
 +    }
 +    // Purpur end - Configurable entity base attributes
-+
-+        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HorseHasRider(this)); // Purpur - Ridables
-         this.goalSelector.addGoal(2, new BreedGoal(this, 1.0, AbstractHorse.class));
-         this.goalSelector.addGoal(4, new FollowParentGoal(this, 1.0));
-         this.goalSelector.addGoal(6, new WaterAvoidingRandomStrollGoal(this, 0.7));
-@@ -143,6 +_,7 @@
-         if (this.canPerformRearing()) {
-             this.goalSelector.addGoal(9, new RandomStandGoal(this));
-         }
-+        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HorseHasRider(this)); // Purpur - Ridables
  
-         this.addBehaviourGoals();
-     }
+     protected void addBehaviourGoals() {
+         this.goalSelector.addGoal(0, new FloatGoal(this));
 @@ -254,7 +_,7 @@
      }
  
@@ -103,12 +90,9 @@
          return !this.isVehicle();
      }
  
-@@ -299,9 +_,9 @@
-         return AbstractMountInventoryMenu.getInventorySize(this.getInventoryColumns());
-     }
+@@ -301,7 +_,7 @@
  
--    public void createInventory() {
-+    protected void createInventory() {
+     public void createInventory() {
          SimpleContainer old = this.inventory;
 -        this.inventory = new SimpleContainer(this.getInventorySize());
 +        this.inventory = new SimpleContainer(this.getInventorySize(), (org.bukkit.entity.AbstractHorse) this.getBukkitEntity()); // CraftBukkit
@@ -130,7 +114,7 @@
              BlockSoundSet blockSoundSet = blockSoundSetHolder.map(Holder::value).orElse(BlockSoundSet.EMPTY);
              if (this.isVehicle() && this.canGallop) {
                  this.gallopSoundCounter++;
-@@ -383,11 +_,11 @@
+@@ -383,7 +_,7 @@
      }
  
      public int getMaxTemper() {
@@ -139,11 +123,6 @@
      }
  
      @Override
--    public float getSoundVolume() {
-+    protected float getSoundVolume() {
-         return 0.8F;
-     }
- 
 @@ -446,7 +_,7 @@
              temper = 5;
              if (!this.level().isClientSide() && this.isTamed() && this.getAge() == 0 && !this.isInLove()) {

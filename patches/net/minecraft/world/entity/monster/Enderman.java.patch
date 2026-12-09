@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/monster/Enderman.java
 +++ b/net/minecraft/world/entity/monster/Enderman.java
-@@ -89,8 +_,26 @@
+@@ -89,11 +_,29 @@
  
      public Enderman(EntityType<? extends Enderman> type, Level level) {
          super(type, level);
@@ -25,10 +25,13 @@
 +        return level().purpurConfig.endermanControllable;
 +    }
 +    // Purpur end - Ridables
-+        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
  
      @Override
      protected void registerGoals() {
++        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
+         this.goalSelector.addGoal(0, new FloatGoal(this));
+         this.goalSelector.addGoal(1, new Enderman.EndermanFreezeWhenLookedAt(this));
+         this.goalSelector.addGoal(2, new MeleeAttackGoal(this, 1.0, false));
 @@ -104,7 +_,8 @@
          this.goalSelector.addGoal(11, new Enderman.EndermanTakeBlockGoal(this));
          this.targetSelector.addGoal(1, new Enderman.EndermanLookForPlayerGoal(this, this::isAngryAt));
@@ -76,17 +79,14 @@
              this.entityData.set(DATA_STARED_AT, false);
              movementSpeed.removeModifier(SPEED_MODIFIER_ATTACKING_ID);
          } else {
-@@ -138,7 +_,10 @@
+@@ -138,6 +_,7 @@
                  movementSpeed.addTransientModifier(SPEED_MODIFIER_ATTACKING);
              }
          }
 +        return super.setTarget(target, reason); //Forge: Moved down to allow event handlers to write data manager values.
      }
-+
-+    @Override
  
      @Override
-     protected void defineSynchedData(SynchedEntityData.Builder entityData) {
 @@ -210,7 +_,16 @@
      }
  
@@ -123,45 +123,6 @@
                  this.setTarget(null);
                  this.teleport();
              }
-@@ -256,7 +_,7 @@
-         super.customServerAiStep(level);
-     }
- 
--    public boolean teleport() {
-+    protected boolean teleport() {
-         if (!this.level().isClientSide() && this.isAlive()) {
-             double xx = this.getX() + (this.random.nextDouble() - 0.5) * 64.0;
-             double yy = this.getY() + (this.random.nextInt(64) - 32);
-@@ -267,7 +_,7 @@
-         }
-     }
- 
--    public boolean teleportTowards(Entity entity) {
-+    private boolean teleportTowards(Entity entity) {
-         Vec3 dir = new Vec3(this.getX() - entity.getX(), this.getY(0.5) - entity.getEyeY(), this.getZ() - entity.getZ());
-         dir = dir.normalize();
-         double d = 16.0;
-@@ -318,17 +_,17 @@
-     }
- 
-     @Override
--    public SoundEvent getAmbientSound() {
-+    protected SoundEvent getAmbientSound() {
-         return this.isCreepy() ? SoundEvents.ENDERMAN_SCREAM : SoundEvents.ENDERMAN_AMBIENT;
-     }
- 
-     @Override
--    public SoundEvent getHurtSound(DamageSource source) {
-+    protected SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.ENDERMAN_HURT;
-     }
- 
-     @Override
--    public SoundEvent getDeathSound() {
-+    protected SoundEvent getDeathSound() {
-         return SoundEvents.ENDERMAN_DEATH;
-     }
- 
 @@ -368,23 +_,26 @@
      public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
          if (this.isInvulnerableTo(level, source)) {
@@ -194,11 +155,10 @@
          }
  
          return result;
-@@ -415,7 +_,17 @@
+@@ -413,9 +_,19 @@
+         this.entityData.set(DATA_STARED_AT, true);
+     }
  
-     @Override
-     public boolean requiresCustomPersistence() {
--        return super.requiresCustomPersistence() || this.getCarriedBlock() != null;
 +    // Paper start
 +    public void setCreepy(boolean creepy) {
 +        this.entityData.set(DATA_CREEPY, creepy);
@@ -209,6 +169,9 @@
 +    }
 +    // Paper end
 +
+     @Override
+     public boolean requiresCustomPersistence() {
+-        return super.requiresCustomPersistence() || this.getCarriedBlock() != null;
 +        return super.requiresCustomPersistence() || (!this.level().purpurConfig.endermanDespawnEvenWithBlock && this.getCarriedBlock() != null); // Purpur - Add config for allowing Endermen to despawn even while holding a block
      }
  

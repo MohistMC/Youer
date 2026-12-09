@@ -6,13 +6,23 @@
      private @Nullable MultipleTestTracker testTracker;
 +    // Neo: disable mob spawning and weather cycling when running game tests, same as for the ephemeral test server
 +    private static final GameRules TEST_GAME_RULES = Util.make(new GameRules(ENABLED_FEATURES), rules -> {
-+        rules.set(GameRules.SPAWN_MOBS, false, null);
-+        rules.set(GameRules.ADVANCE_WEATHER, false, null);
++        rules.set(GameRules.SPAWN_MOBS, false, (net.minecraft.server.MinecraftServer) null);
++        rules.set(GameRules.ADVANCE_WEATHER, false, (net.minecraft.server.MinecraftServer) null);
 +    });
  
      public static GameTestServer create(
          Thread serverThread,
-@@ -159,7 +_,7 @@
+@@ -152,14 +_,16 @@
+         WorldStem worldStem,
+         Optional<String> testSelection,
+         boolean verify,
+-        int repeatCount
++        final int repeatCount
+     ) {
+         super(
++            null, // Paper
++            null, // Paper
+             serverThread,
              levelStorageSource,
              packRepository,
              worldStem,
@@ -21,27 +31,27 @@
              Proxy.NO_PROXY,
              DataFixers.getDataFixer(),
              NO_SERVICES,
-@@ -177,9 +_,11 @@
+@@ -175,11 +_,18 @@
+ 
+     @Override
      protected boolean initServer() {
-         this.setPlayerList(new PlayerList(this, this.registries(), this.playerDataStorage, new EmptyNotificationService()) {});
+-        this.setPlayerList(new PlayerList(this, this.registries(), this.playerDataStorage, new EmptyNotificationService()) {});
++        this.setPlayerList(new PlayerList(this, this.registries(), this.playerDataStorage, new EmptyNotificationService()) {
++            @Override
++            public void loadAndSaveFiles() {
++                throw new UnsupportedOperationException("Should not be called in a GameTestServer");
++            }
++        });
          Gizmos.withCollector(GizmoCollector.NOOP);
+-        this.loadLevel();
 +        net.neoforged.neoforge.server.ServerLifecycleHooks.handleServerAboutToStart(this);
-         this.loadLevel();
++        this.loadLevel("blah"); // CraftBukkit
          this.testBatches = this.evaluateTestsToRun(this);
          LOGGER.info("Started game test server");
 +        net.neoforged.neoforge.server.ServerLifecycleHooks.handleServerStarting(this);
          return true;
      }
  
-@@ -211,7 +_,7 @@
-             decorator = GameTestBatchFactory.DIRECT;
-         }
- 
--        return GameTestBatchFactory.divideIntoBatches(tests, decorator, server);
-+        return GameTestBatchFactory.divideIntoBatches(tests, decorator, level.getServer());
-     }
- 
-     private static Stream<GameTestInfo> rotateAndMultiply(Holder.Reference<GameTestInstance> test, ServerLevel level) {
 @@ -258,8 +_,15 @@
              GlobalTestReporter.finish();
              LOGGER.info("========= {} GAME TESTS COMPLETE IN {} ======================", this.testTracker.getTotalCount(), this.stopwatch.stop());
@@ -75,3 +85,38 @@
          }
      }
  
+@@ -392,8 +_,15 @@
+         return false;
+     }
+ 
+-    @Override
+-    public boolean isSingleplayerOwner(NameAndId nameAndId) {
++    // Paper start
++    @Override
++    public org.bukkit.command.CommandSender getBukkitSender(final net.minecraft.commands.CommandSourceStack wrapper) {
++        throw new UnsupportedOperationException("Not supported.");
++    }
++    // Paper end
++
++    @Override
++    public boolean isSingleplayerOwner(final NameAndId nameAndId) {
+         return false;
+     }
+ 
+@@ -439,5 +_,16 @@
+         @Override
+         public void save() {
+         }
++
++        // Paper start
++        @Override
++        public void save(final boolean async) {
++        }
++
++        @Override
++        public @Nullable NameAndId getIfCached(final String name) {
++            return this.get(name).orElse(null);
++        }
++        // Paper end
+     }
+ }

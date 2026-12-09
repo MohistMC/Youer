@@ -1,11 +1,29 @@
 --- a/net/minecraft/world/entity/animal/chicken/Chicken.java
 +++ b/net/minecraft/world/entity/animal/chicken/Chicken.java
-@@ -83,7 +_,85 @@
+@@ -83,7 +_,18 @@
      @Override
      protected void registerGoals() {
          this.goalSelector.addGoal(0, new FloatGoal(this));
 -        this.goalSelector.addGoal(1, new PanicGoal(this, 1.4));
 +
++
++        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
++        //this.goalSelector.addGoal(1, new PanicGoal(this, 1.4)); // Purpur - Chickens can retaliate - moved down
++        // Purpur start - Chickens can retaliate
++        if (level().purpurConfig.chickenRetaliate) {
++            this.goalSelector.addGoal(1, new net.minecraft.world.entity.ai.goal.MeleeAttackGoal(this, 1.0D, false));
++            this.targetSelector.addGoal(1, new net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal(this));
++        } else {
++            this.goalSelector.addGoal(1, new PanicGoal(this, 1.4D));
++        }
++        // Purpur end - Chickens can retaliate
+         this.goalSelector.addGoal(2, new BreedGoal(this, 1.0));
+         this.goalSelector.addGoal(3, new TemptGoal(this, 1.0, i -> i.is(ItemTags.CHICKEN_FOOD), false));
+         this.goalSelector.addGoal(4, new FollowParentGoal(this, 1.1));
+@@ -91,6 +_,73 @@
+         this.goalSelector.addGoal(6, new LookAtPlayerGoal(this, Player.class, 6.0F));
+         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
+     }
 +    // Purpur start - Ridables
 +    @Override
 +    public boolean isRidable() {
@@ -73,34 +91,9 @@
 +        return this.level().purpurConfig.chickenBreedingMaxOffspring;
 +    }
 +    // Purpur end - Breedable mobs can have multiple babies
-+
-+        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
-+        //this.goalSelector.addGoal(1, new PanicGoal(this, 1.4)); // Purpur - Chickens can retaliate - moved down
-+        // Purpur start - Chickens can retaliate
-+        if (level().purpurConfig.chickenRetaliate) {
-+            this.goalSelector.addGoal(1, new net.minecraft.world.entity.ai.goal.MeleeAttackGoal(this, 1.0D, false));
-+            this.targetSelector.addGoal(1, new net.minecraft.world.entity.ai.goal.target.HurtByTargetGoal(this));
-+        } else {
-+            this.goalSelector.addGoal(1, new PanicGoal(this, 1.4D));
-+        }
-+        // Purpur end - Chickens can retaliate
-         this.goalSelector.addGoal(2, new BreedGoal(this, 1.0));
-         this.goalSelector.addGoal(3, new TemptGoal(this, 1.0, i -> i.is(ItemTags.CHICKEN_FOOD), false));
-         this.goalSelector.addGoal(4, new FollowParentGoal(this, 1.1));
-@@ -92,11 +_,11 @@
-         this.goalSelector.addGoal(7, new RandomLookAroundGoal(this));
-     }
  
--    public Holder<ChickenSoundVariant> getSoundVariant() {
-+    private Holder<ChickenSoundVariant> getSoundVariant() {
+     public Holder<ChickenSoundVariant> getSoundVariant() {
          return this.entityData.get(DATA_SOUND_VARIANT_ID);
-     }
- 
--    public void setSoundVariant(Holder<ChickenSoundVariant> soundVariant) {
-+    private void setSoundVariant(Holder<ChickenSoundVariant> soundVariant) {
-         this.entityData.set(DATA_SOUND_VARIANT_ID, soundVariant);
-     }
- 
 @@ -110,7 +_,7 @@
      }
  
@@ -110,24 +103,3 @@
      }
  
      @Override
-@@ -152,17 +_,17 @@
-     }
- 
-     @Override
--    public @Nullable SoundEvent getAmbientSound() {
-+    protected @Nullable SoundEvent getAmbientSound() {
-         return this.getSoundSet().ambientSound().map(Holder::value).orElse(null);
-     }
- 
-     @Override
--    public @Nullable SoundEvent getHurtSound(DamageSource source) {
-+    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
-         return this.getSoundSet().hurtSound().map(Holder::value).orElse(null);
-     }
- 
-     @Override
--    public @Nullable SoundEvent getDeathSound() {
-+    protected @Nullable SoundEvent getDeathSound() {
-         return this.getSoundSet().deathSound().map(Holder::value).orElse(null);
-     }
- 

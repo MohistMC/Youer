@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/DispenserBlock.java
 +++ b/net/minecraft/world/level/block/DispenserBlock.java
-@@ -51,15 +_,14 @@
+@@ -51,8 +_,7 @@
  
      @Override
      protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
@@ -10,16 +10,12 @@
              player.awardStat(dispenser instanceof DropperBlockEntity ? Stats.INSPECT_DROPPER : Stats.INSPECT_DISPENSER);
          }
  
-         return InteractionResult.SUCCESS;
-     }
- 
--    public void dispenseFrom(ServerLevel level, BlockState state, BlockPos pos) {
-+    private void dispenseFrom(ServerLevel level, BlockState state, BlockPos pos) {
-         BlockEntityType<? extends DispenserBlockEntity> blockEntityType = this.getBlockEntityType();
-         DispenserBlockEntity blockEntity = level.getBlockEntity(pos, blockEntityType).orElse(null);
-         if (blockEntity == null) {
-@@ -70,8 +_,17 @@
-             BlockSource source = new BlockSource(level, pos, state, blockEntity);
+@@ -67,18 +_,22 @@
+                 "Ignoring dispensing attempt for {} without matching block entity at {}", blockEntityType.builtInRegistryHolder().getRegisteredName(), pos
+             );
+         } else {
+-            BlockSource source = new BlockSource(level, pos, state, blockEntity);
++            BlockSource source = new BlockSource(level, pos, state, blockEntity, l -> this.getDispenseMethods(level, l)); // Paper - Dispense events
              int slot = blockEntity.getRandomSlot(level.getRandom());
              if (slot < 0) {
 -                level.levelEvent(1001, pos, 0);
@@ -28,13 +24,15 @@
 +                    level.levelEvent(LevelEvent.SOUND_DISPENSER_FAIL, pos, 0);
 +                    level.gameEvent(GameEvent.BLOCK_ACTIVATE, pos, GameEvent.Context.of(blockEntity.getBlockState()));
 +                } // Paper - Add BlockFailedDispenseEvent
-+                    if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockPreDispenseEvent(level, pos, itemStack, slot)) return; // Paper - Add BlockPreDispenseEvent
-+
-+    // Paper start - Fix NPE with equippable and items without behavior
-+    public static DispenseItemBehavior getDispenseBehavior(BlockSource pointer, ItemStack stack) {
-+        return ((DispenserBlock) pointer.state().getBlock()).getDispenseMethod(pointer.level(), stack);
-+    }
-+    // Paper end - Fix NPE with equippable and items without behavior
              } else {
                  ItemStack itemStack = blockEntity.getItem(slot);
                  List<DispenseBehavior> behaviors = this.getDispenseMethods(level, itemStack);
++                if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockPreDispenseEvent(level, pos, itemStack, slot)) return; // Paper - Add BlockPreDispenseEvent
+                 blockEntity.setItem(slot, DispenseBehavior.dispense(behaviors, source, itemStack));
+             }
+         }
+     }
++
+ 
+     protected List<DispenseBehavior> getDispenseMethods(ServerLevel level, ItemStack itemStack) {
+         if (!itemStack.isItemEnabled(level.enabledFeatures())) {

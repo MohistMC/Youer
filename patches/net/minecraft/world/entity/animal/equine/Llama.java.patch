@@ -1,35 +1,40 @@
 --- a/net/minecraft/world/entity/animal/equine/Llama.java
 +++ b/net/minecraft/world/entity/animal/equine/Llama.java
-@@ -143,7 +_,7 @@
-         return Llama.Variant.byId(this.entityData.get(DATA_VARIANT_ID));
+@@ -73,7 +_,8 @@
+         .scale(0.5F);
+     private boolean didSpit;
+     private @Nullable Llama caravanHead;
+-    private @Nullable Llama caravanTail;
++    public @Nullable Llama caravanTail;
++    public boolean shouldJoinCaravan = true; // Purpur - Llama API
+ 
+     public Llama(EntityType<? extends Llama> type, Level level) {
+         super(type, level);
+@@ -84,7 +_,7 @@
+         return false;
      }
  
--    public void setVariant(Llama.Variant variant) {
-+    private void setVariant(Llama.Variant variant) {
-         this.entityData.set(DATA_VARIANT_ID, variant.id);
+-    private void setStrength(int strength) {
++    public void setStrength(int strength) {
+         this.entityData.set(DATA_STRENGTH_ID, Math.max(1, Math.min(5, strength)));
      }
  
-@@ -265,17 +_,17 @@
+@@ -102,6 +_,7 @@
+         super.addAdditionalSaveData(output);
+         output.store("Variant", Llama.Variant.LEGACY_CODEC, this.getVariant());
+         output.putInt("Strength", this.getStrength());
++        output.putBoolean("Purpur.ShouldJoinCaravan", shouldJoinCaravan); // Purpur - Llama API
      }
  
      @Override
--    public SoundEvent getAmbientSound() {
-+    protected SoundEvent getAmbientSound() {
-         return SoundEvents.LLAMA_AMBIENT;
+@@ -109,6 +_,7 @@
+         this.setStrength(input.getIntOr("Strength", 0));
+         super.readAdditionalSaveData(input);
+         this.setVariant(input.read("Variant", Llama.Variant.LEGACY_CODEC).orElse(Llama.Variant.DEFAULT));
++        this.shouldJoinCaravan = input.getBooleanOr("Purpur.ShouldJoinCaravan", true); // Purpur - Llama API
      }
  
      @Override
--    public SoundEvent getHurtSound(DamageSource source) {
-+    protected SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.LLAMA_HURT;
-     }
- 
-     @Override
--    public SoundEvent getDeathSound() {
-+    protected SoundEvent getDeathSound() {
-         return SoundEvents.LLAMA_DEATH;
-     }
- 
 @@ -306,7 +_,7 @@
  
      @Override
@@ -39,3 +44,14 @@
      }
  
      @Override
+@@ -523,5 +_,10 @@
+         public String getSerializedName() {
+             return this.name;
+         }
++    }
++
++    @Override
++    public int getPurpurBreedTime() { // Purpur - Make entity breeding times configurable
++        return this.level().purpurConfig.llamaBreedingTicks;
+     }
+ }

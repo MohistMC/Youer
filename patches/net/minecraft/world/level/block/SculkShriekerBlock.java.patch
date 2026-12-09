@@ -1,35 +1,16 @@
 --- a/net/minecraft/world/level/block/SculkShriekerBlock.java
 +++ b/net/minecraft/world/level/block/SculkShriekerBlock.java
-@@ -5,8 +_,9 @@
+@@ -5,8 +_,10 @@
  import net.minecraft.server.level.ServerLevel;
  import net.minecraft.server.level.ServerPlayer;
  import net.minecraft.util.RandomSource;
--import net.minecraft.util.valueproviders.IntProvider;
 +import net.minecraft.util.valueproviders.ConstantInt;
+ import net.minecraft.util.valueproviders.IntProvider;
  import net.minecraft.world.entity.Entity;
 +import net.minecraft.world.item.ItemStack;
  import net.minecraft.world.item.context.BlockPlaceContext;
  import net.minecraft.world.level.BlockGetter;
  import net.minecraft.world.level.Level;
-@@ -29,15 +_,15 @@
- import net.minecraft.world.phys.shapes.VoxelShape;
- import org.jspecify.annotations.Nullable;
- 
--public class SculkShriekerBlock extends DropExperienceEntityBlock implements SimpleWaterloggedBlock {
-+public class SculkShriekerBlock extends BaseEntityBlock implements SimpleWaterloggedBlock {
-     public static final BooleanProperty SHRIEKING = BlockStateProperties.SHRIEKING;
-     public static final BooleanProperty WATERLOGGED = BlockStateProperties.WATERLOGGED;
-     public static final BooleanProperty CAN_SUMMON = BlockStateProperties.CAN_SUMMON;
-     private static final VoxelShape SHAPE_COLLISION = Block.column(16.0, 0.0, 8.0);
-     public static final double TOP_Y = SHAPE_COLLISION.max(Direction.Axis.Y);
- 
--    public SculkShriekerBlock(IntProvider xpRange, BlockBehaviour.Properties properties) {
--        super(xpRange, properties);
-+    public SculkShriekerBlock(BlockBehaviour.Properties properties) {
-+        super(properties);
-         this.registerDefaultState(this.stateDefinition.any().setValue(SHRIEKING, false).setValue(WATERLOGGED, false).setValue(CAN_SUMMON, false));
-     }
- 
 @@ -53,6 +_,7 @@
          if (level instanceof ServerLevel serverLevel) {
              ServerPlayer player = SculkShriekerBlockEntity.tryGetPlayer(entity);
@@ -38,31 +19,12 @@
                  serverLevel.getBlockEntity(pos, BlockEntityTypes.SCULK_SHRIEKER).ifPresent(shrieker -> shrieker.tryShriek(serverLevel, player));
              }
          }
-@@ -108,12 +_,25 @@
+@@ -108,7 +_,7 @@
  
      @Override
      public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
 -        return this.defaultBlockState().setValue(WATERLOGGED, context.getClickedFluidState().isSourceOfType(Fluids.WATER));
 +        return this.defaultBlockState().setValue(WATERLOGGED, context.getLevel().getFluidState(context.getClickedPos()).is(Fluids.WATER)).setValue(SculkShriekerBlock.CAN_SUMMON, context.getLevel().purpurConfig.sculkShriekerCanSummonDefault); // Purpur - Config for sculk shrieker can_summon state;
-     }
- 
-     @Override
-     protected FluidState getFluidState(BlockState state) {
--        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource() : super.getFluidState(state);
-+        return state.getValue(WATERLOGGED) ? Fluids.WATER.getSource(false) : super.getFluidState(state);
-+    }
-+
-+    @Override
-+    protected void spawnAfterBreak(BlockState state, ServerLevel level, BlockPos pos, ItemStack tool, boolean dropExperience) {
-+        super.spawnAfterBreak(state, level, pos, tool, dropExperience);
-+    }
-+
-+    // Neo: Patch-in override for getExpDrop. Original vanilla logic passes ConstantInt.of(5) to tryDropExperience.
-+    @Override
-+    public int getExpDrop(BlockState state, net.minecraft.world.level.LevelAccessor level, BlockPos pos,
-+            net.minecraft.world.level.block.entity.@Nullable BlockEntity blockEntity,
-+            net.minecraft.world.entity.@Nullable Entity breaker, ItemStack tool) {
-+        return 5;
      }
  
      @Override

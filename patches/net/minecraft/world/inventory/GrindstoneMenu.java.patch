@@ -22,7 +22,7 @@
      public static final int MAX_NAME_LENGTH = 35;
      public static final int INPUT_SLOT = 0;
      public static final int ADDITIONAL_SLOT = 1;
-@@ -28,15 +_,12 @@
+@@ -28,14 +_,9 @@
      private static final int INV_SLOT_END = 30;
      private static final int USE_ROW_SLOT_START = 30;
      private static final int USE_ROW_SLOT_END = 39;
@@ -38,12 +38,9 @@
 +    final Container repairSlots; // Paper - Add missing InventoryHolders - move down
 +    private int xp = -1;
      private final ContainerLevelAccess access;
-+    /// Neo: holds the amount of XP to award
-+    private int xp = -1;
  
      public GrindstoneMenu(int containerId, Inventory inventory) {
-         this(containerId, inventory, ContainerLevelAccess.NULL);
-@@ -44,18 +_,36 @@
+@@ -44,17 +_,33 @@
  
      public GrindstoneMenu(int containerId, Inventory inventory, ContainerLevelAccess access) {
          super(MenuType.GRINDSTONE, containerId);
@@ -64,34 +61,22 @@
 +        };
 +        // Paper end - Add missing InventoryHolders
          this.access = access;
--        this.addSlot(new Slot(this.repairSlots, 0, 49, 19, Slot.Section.INPUT) {
--            @Override
--            public boolean mayPlace(ItemStack itemStack) {
+         this.addSlot(new Slot(this.repairSlots, 0, 49, 19, Slot.Section.INPUT) {
+             @Override
+             public boolean mayPlace(ItemStack itemStack) {
 -                return itemStack.isDamageableItem() || EnchantmentHelper.hasAnyEnchantments(itemStack);
--            }
--        });
--        this.addSlot(new Slot(this.repairSlots, 1, 49, 40, Slot.Section.INPUT) {
--            @Override
--            public boolean mayPlace(ItemStack itemStack) {
++                return itemStack.isDamageableItem() || EnchantmentHelper.hasAnyEnchantments(itemStack) || itemStack.canGrindstoneRepair();
+             }
+         });
+         this.addSlot(new Slot(this.repairSlots, 1, 49, 40, Slot.Section.INPUT) {
+             @Override
+             public boolean mayPlace(ItemStack itemStack) {
 -                return itemStack.isDamageableItem() || EnchantmentHelper.hasAnyEnchantments(itemStack);
--            }
-+        this.addSlot(new Slot(this.repairSlots, 0, 49, 19) {
-+            @Override
-+            public boolean mayPlace(ItemStack itemStack) {
 +                return itemStack.isDamageableItem() || EnchantmentHelper.hasAnyEnchantments(itemStack) || itemStack.canGrindstoneRepair();
-+            }
-+        });
-+        this.addSlot(new Slot(this.repairSlots, 1, 49, 40) {
-+            @Override
-+            public boolean mayPlace(ItemStack itemStack) {
-+                return itemStack.isDamageableItem() || EnchantmentHelper.hasAnyEnchantments(itemStack) || itemStack.canGrindstoneRepair();
-+            }
-+        });
-+        this.addSlot(new Slot(this.resultSlots, 2, 129, 34) {
+             }
          });
          this.addSlot(new Slot(this.resultSlots, 2, 129, 34, Slot.Section.RESULT) {
-             @Override
-@@ -65,9 +_,19 @@
+@@ -65,9 +_,18 @@
  
              @Override
              public void onTake(Player player, ItemStack carried) {
@@ -101,7 +86,6 @@
                  access.execute((level, pos) -> {
                      if (level instanceof ServerLevel serverLevel) {
 -                        ExperienceOrb.award(serverLevel, Vec3.atCenterOf(pos), this.getExperienceAmount(level));
-+                if (net.neoforged.neoforge.common.CommonHooks.onGrindstoneTake(GrindstoneMenu.this.repairSlots, access, player, this::getExperienceAmount)) return;
 +                    ItemStack itemstack = activeQuickItem == null ? carried : activeQuickItem; // Purpur - Grindstone API
 +                        // Paper start - Fire BlockExpEvent on grindstone use
 +                        org.bukkit.event.block.BlockExpEvent event = new org.bukkit.event.block.BlockExpEvent(org.bukkit.craftbukkit.block.CraftBlock.at(level, pos), this.getExperienceAmount(level));

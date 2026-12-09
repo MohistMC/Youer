@@ -335,10 +335,6 @@ public class CraftEventFactory {
         } else if (sleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.TOO_FAR_AWAY) {
             failReason = PlayerBedFailEnterEvent.FailReason.TOO_FAR_AWAY;
             enterProblem = io.papermc.paper.block.bed.BedEnterProblem.TOO_FAR_AWAY;
-        } else if (sleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.EXPLOSION) {
-            failReason = PlayerBedFailEnterEvent.FailReason.EXPLOSION;
-            enterProblem = io.papermc.paper.block.bed.BedEnterProblem.EXPLOSION;
-            errorMessage = bedRule.errorMessage().orElse(null);
         } else if (bedRule.canSleep() == net.minecraft.world.attribute.BedRule.Rule.NEVER) {
             failReason = PlayerBedFailEnterEvent.FailReason.NOT_POSSIBLE_HERE;
         } else if (bedRule.canSleep() == net.minecraft.world.attribute.BedRule.Rule.WHEN_DARK) {
@@ -385,7 +381,7 @@ public class CraftEventFactory {
             (org.bukkit.entity.Player) player.getBukkitEntity(),
             actionPair.getFirst(),
             CraftBlock.at(player.level(), bed),
-            bedSleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.EXPLOSION,
+            false,
             actionPair.getSecond().errorMessage(),
             actionPair.getSecond());
         event.callEvent();
@@ -411,10 +407,6 @@ public class CraftEventFactory {
             } else if (sleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.TOO_FAR_AWAY) {
                 enterResult = BedEnterResult.TOO_FAR_AWAY;
                 enterProblem = io.papermc.paper.block.bed.BedEnterProblem.TOO_FAR_AWAY;
-            } else if (sleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.EXPLOSION) {
-                enterResult = BedEnterResult.EXPLOSION;
-                enterProblem = io.papermc.paper.block.bed.BedEnterProblem.EXPLOSION;
-                errorMessage = bedRule.errorMessage().orElse(null);
             } else if (bedRule.canSleep() == net.minecraft.world.attribute.BedRule.Rule.NEVER) {
                 enterResult = BedEnterResult.NOT_POSSIBLE_HERE;
             } else if (bedRule.canSleep() == net.minecraft.world.attribute.BedRule.Rule.WHEN_DARK) {

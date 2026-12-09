@@ -1,17 +1,19 @@
 --- a/net/minecraft/world/entity/monster/Strider.java
 +++ b/net/minecraft/world/entity/monster/Strider.java
-@@ -88,20 +_,77 @@
-     private static final EntityDimensions BABY_DIMENSIONS = EntityDimensions.scalable(0.45F, 0.85F)
-         .withEyeHeight(0.4375F)
-         .withAttachments(EntityAttachments.builder().attach(EntityAttachment.PASSENGER, 0.0F, 0.65625F, 0.0F));
--    public final ItemBasedSteering steering = new ItemBasedSteering(this.entityData, DATA_BOOST_TIME);
-+    private final ItemBasedSteering steering = new ItemBasedSteering(this.entityData, DATA_BOOST_TIME);
-     private @Nullable TemptGoal temptGoal;
- 
+@@ -94,14 +_,72 @@
      public Strider(EntityType<? extends Strider> strider, Level level) {
          super(strider, level);
          this.blocksBuilding = true;
 -        this.setPathfindingMalus(PathType.WATER, -1.0F);
++
+         this.setPathfindingMalus(PathType.LAVA, 0.0F);
+         this.setPathfindingMalus(PathType.FIRE_IN_NEIGHBOR, 0.0F);
+         this.setPathfindingMalus(PathType.FIRE, 0.0F);
+-    }
+-
++        if (this.isSensitiveToWater()) this.setPathfindingMalus(PathType.WATER, -1.0F); // Purpur - Toggle for water sensitive mob damage
++    }
++
 +    // Purpur start - Make entity breeding times configurable
 +    @Override
 +    public int getPurpurBreedTime() {
@@ -19,7 +21,6 @@
 +    }
 +    // Purpur end - Make entity breeding times configurable
 +
-+        if (this.isSensitiveToWater()) this.setPathfindingMalus(PathType.WATER, -1.0F);
 +    // Purpur start - Mobs always drop experience
 +    @Override
 +    protected boolean isAlwaysExperienceDropper() {
@@ -69,11 +70,6 @@
 +    }
 +    // Purpur end - Ridables
 +
-         this.setPathfindingMalus(PathType.LAVA, 0.0F);
-         this.setPathfindingMalus(PathType.FIRE_IN_NEIGHBOR, 0.0F);
-         this.setPathfindingMalus(PathType.FIRE, 0.0F);
-     }
- 
 +    // Neo: widen generic to support subclasses
      public static boolean checkStriderSpawnRules(
 -        EntityType<Strider> ignoredType, LevelAccessor level, EntitySpawnReason ignoredSpawnType, BlockPos pos, RandomSource ignoredRandom
@@ -106,27 +102,6 @@
      }
  
      private void floatStrider() {
-@@ -357,17 +_,17 @@
-     }
- 
-     @Override
--    public @Nullable SoundEvent getAmbientSound() {
-+    protected @Nullable SoundEvent getAmbientSound() {
-         return !this.isPanicking() && !this.isBeingTempted() ? SoundEvents.STRIDER_AMBIENT : null;
-     }
- 
-     @Override
--    public SoundEvent getHurtSound(DamageSource source) {
-+    protected SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.STRIDER_HURT;
-     }
- 
-     @Override
--    public SoundEvent getDeathSound() {
-+    protected SoundEvent getDeathSound() {
-         return SoundEvents.STRIDER_DEATH;
-     }
- 
 @@ -422,7 +_,7 @@
              InteractionResult interactionResult = super.mobInteract(player, hand);
              if (!interactionResult.consumesAction()) {

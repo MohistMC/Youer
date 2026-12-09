@@ -33,6 +33,21 @@
      protected @Nullable Holder<SoundEvent> getPlaceSound(BlockSoundSet blockSoundSet) {
          return blockSoundSet.placeSound().orElse(null);
      }
+@@ -122,7 +_,13 @@
+         }
+     }
+ 
+-    protected @Nullable BlockState getPlacementState(BlockPlaceContext context) {
++    // Purpur start - Silk touch spawners - TODO: redo implementation
++    protected boolean updateCustomBlockEntityTag(final BlockPos pos, final Level level, final @Nullable Player player, final ItemStack itemStack, final BlockState placedState) {
++        return updateCustomBlockEntityTag(level, player, pos, itemStack);
++    }
++    // Purpur end - Silk touch spawners - TODO: redo implementation
++
++    protected @Nullable BlockState getPlacementState(final BlockPlaceContext context) {
+         BlockState stateForPlacement = this.getBlock().getStateForPlacement(context);
+         return stateForPlacement != null && this.canPlace(context, stateForPlacement) ? stateForPlacement : null;
+     }
 @@ -143,8 +_,20 @@
  
      protected boolean canPlace(BlockPlaceContext context, BlockState stateForPlacement) {
@@ -71,3 +86,15 @@
  
                  return false;
              }
+@@ -206,9 +_,10 @@
+     }
+ 
+     @Override
+-    public void onDestroyed(ItemEntity entity) {
++    public void onDestroyed(final ItemEntity entity) {
+         ItemContainerContents container = entity.getItem().set(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
+         if (container != null) {
++            if (entity.level().purpurConfig.shulkerBoxItemDropContentsWhenDestroyed && this.getBlock() instanceof ShulkerBoxBlock) // Purpur - option to disable shulker box items from dropping contents when destroyed
+             ItemUtils.onContainerDestroyed(entity, container.nonEmptyItemCopyStream());
+         }
+     }

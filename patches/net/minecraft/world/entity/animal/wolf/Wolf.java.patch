@@ -47,15 +47,6 @@
      private static final float START_HEALTH = 8.0F;
      private static final float TAME_HEALTH = 40.0F;
      private static final float ARMOR_REPAIR_UNIT = 0.125F;
-@@ -112,7 +_,7 @@
-     private static final DyeColor DEFAULT_COLLAR_COLOR = DyeColor.RED;
-     private float interestedAngle;
-     private float interestedAngleO;
--    public boolean isWet;
-+    private boolean isWet;
-     private boolean isShaking;
-     private float shakeAnim;
-     private float shakeAnimO;
 @@ -126,12 +_,116 @@
          this.setPathfindingMalus(PathType.ON_TOP_OF_POWDER_SNOW, -1.0F);
      }
@@ -183,34 +174,6 @@
          this.targetSelector.addGoal(6, new NonTameRandomTargetGoal<>(this, Turtle.class, false, Turtle.BABY_ON_LAND_SELECTOR));
          this.targetSelector.addGoal(7, new NearestAttackableTargetGoal<>(this, AbstractSkeleton.class, false));
          this.targetSelector.addGoal(8, new ResetUniversalAngerTargetGoal<>(this, true));
-@@ -160,15 +_,15 @@
-         }
-     }
- 
--    public Holder<WolfVariant> getVariant() {
-+    private Holder<WolfVariant> getVariant() {
-         return this.entityData.get(DATA_VARIANT_ID);
-     }
- 
--    public void setVariant(Holder<WolfVariant> variant) {
-+    private void setVariant(Holder<WolfVariant> variant) {
-         this.entityData.set(DATA_VARIANT_ID, variant);
-     }
- 
--    public Holder<WolfSoundVariant> getSoundVariant() {
-+    private Holder<WolfSoundVariant> getSoundVariant() {
-         return this.entityData.get(DATA_SOUND_VARIANT_ID);
-     }
- 
-@@ -176,7 +_,7 @@
-         return this.isBaby() ? this.getSoundVariant().value().babySounds() : this.getSoundVariant().value().adultSounds();
-     }
- 
--    public void setSoundVariant(Holder<WolfSoundVariant> soundVariant) {
-+    private void setSoundVariant(Holder<WolfSoundVariant> soundVariant) {
-         this.entityData.set(DATA_SOUND_VARIANT_ID, soundVariant);
-     }
- 
 @@ -239,6 +_,7 @@
      protected void addAdditionalSaveData(ValueOutput output) {
          super.addAdditionalSaveData(output);
@@ -230,7 +193,7 @@
          this.readPersistentAngerSaveData(this.level(), input);
          input.read("sound_variant", ResourceKey.codec(Registries.WOLF_SOUND_VARIANT))
              .flatMap(soundVariant -> this.registryAccess().lookupOrThrow(Registries.WOLF_SOUND_VARIANT).get((ResourceKey<WolfSoundVariant>)soundVariant))
-@@ -276,11 +_,15 @@
+@@ -276,6 +_,10 @@
          }
  
          this.setSoundVariant(WolfSoundVariants.pickRandomSoundVariant(this.registryAccess(), level.getRandom()));
@@ -239,33 +202,6 @@
 +        this.updatePathfinders(false);
 +        // Purpur end - Configurable chance for wolves to spawn rabid
          return super.finalizeSpawn(level, difficulty, spawnReason, groupData);
-     }
- 
-     @Override
--    public @Nullable SoundEvent getAmbientSound() {
-+    protected @Nullable SoundEvent getAmbientSound() {
-         if (this.isAngry()) {
-             return this.getSoundSet().growlSound().map(Holder::value).orElse(null);
-         } else if (this.random.nextInt(3) == 0) {
-@@ -293,17 +_,17 @@
-     }
- 
-     @Override
--    public @Nullable SoundEvent getHurtSound(DamageSource source) {
-+    protected @Nullable SoundEvent getHurtSound(DamageSource source) {
-         return this.canArmorAbsorb(source) ? SoundEvents.WOLF_ARMOR_DAMAGE : this.getSoundSet().hurtSound().map(Holder::value).orElse(null);
-     }
- 
-     @Override
--    public @Nullable SoundEvent getDeathSound() {
-+    protected @Nullable SoundEvent getDeathSound() {
-         return this.getSoundSet().deathSound().map(Holder::value).orElse(null);
-     }
- 
-     @Override
--    public float getSoundVolume() {
-+    protected float getSoundVolume() {
-         return 0.4F;
      }
  
 @@ -326,6 +_,11 @@
@@ -340,15 +276,6 @@
              this.tame(player);
              this.navigation.stop();
              this.setTarget(null);
-@@ -586,7 +_,7 @@
-         return DyeColor.byId(this.entityData.get(DATA_COLLAR_COLOR));
-     }
- 
--    public void setCollarColor(DyeColor color) {
-+    private void setCollarColor(DyeColor color) {
-         this.entityData.set(DATA_COLLAR_COLOR, color.getId());
-     }
- 
 @@ -664,7 +_,8 @@
          return new Vec3(0.0, 0.6F * this.getEyeHeight(), this.getBbWidth() * 0.4F);
      }

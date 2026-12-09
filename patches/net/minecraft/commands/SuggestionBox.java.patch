@@ -9,8 +9,9 @@
      public static final PermissionCheck RESTRICTED_COMMAND_CHECK = new PermissionCheck.Require(RESTRICTED_COMMAND);
      public static final PermissionSet ALLOW_RESTRICTED_COMMANDS = permission -> permission.equals(RESTRICTED_COMMAND);
      public static final SuggestionBox EMPTY = new SuggestionBox(new CommandDispatcher<>());
-     private static final ClientboundCommandsPacket.NodeInspector<PermissionSetSupplier> COMMAND_NODE_INSPECTOR = new ClientboundCommandsPacket.NodeInspector<PermissionSetSupplier>() {
+-    private static final ClientboundCommandsPacket.NodeInspector<PermissionSetSupplier> COMMAND_NODE_INSPECTOR = new ClientboundCommandsPacket.NodeInspector<PermissionSetSupplier>() {
 -        private final PermissionSetSupplier noPermissionSource = () -> PermissionSet.NO_PERMISSIONS;
++    public static final ClientboundCommandsPacket.NodeInspector<PermissionSetSupplier> COMMAND_NODE_INSPECTOR = new ClientboundCommandsPacket.NodeInspector<PermissionSetSupplier>() {
 +        // Paper start - brigadier API - yield back command source stack for too wide suggestions and requirement blocks
 +        private final PermissionSetSupplier noPermissionSource = new net.minecraft.server.permissions.PermissionSetSupplier() {
 +            @Override
@@ -48,7 +49,7 @@
          @Override
          public ArgumentBuilder<SuggestionContext, ?> createLiteral(String id) {
              return LiteralArgumentBuilder.literal(id);
-@@ -82,30 +_,96 @@
+@@ -82,30 +_,104 @@
          }
      };
  
@@ -74,6 +75,14 @@
      }
  
 -    public ClientboundCommandsPacket toPacket(ServerPlayer player) {
++    public static SuggestionBox fromDispatcher(final CommandDispatcher<SuggestionContext> dispatcher) {
++        return new SuggestionBox(dispatcher);
++    }
++
++    public CommandDispatcher<SuggestionContext> dispatcher() {
++        return this.dispatcher;
++    }
++
 +    public RootCommandNode<SuggestionContext> buildUsableCommandRoot(final ServerPlayer player) { // Paper - Perf: Async command map building
          Map<CommandNode<SuggestionContext>, CommandNode<SuggestionContext>> playerCommands = new HashMap<>();
          RootCommandNode<SuggestionContext> root = new RootCommandNode<>();

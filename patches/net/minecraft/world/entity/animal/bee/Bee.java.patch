@@ -13,21 +13,6 @@
  public class Bee extends Animal implements NeutralMob {
      public static final float FLAP_DEGREES_PER_TICK = 120.32113F;
      public static final int TICKS_PER_FLAP = Mth.ceil(1.4959966F);
-@@ -131,10 +_,10 @@
-     private @Nullable EntityReference<LivingEntity> persistentAngerTarget;
-     private float rollAmount;
-     private float rollAmountO;
--    public int timeSinceSting;
--    public int ticksWithoutNectarSinceExitingHive = 0;
--    public int stayOutOfHiveCountdown = 0;
--    public int numCropsGrownSincePollination = 0;
-+    private int timeSinceSting;
-+    private int ticksWithoutNectarSinceExitingHive = 0;
-+    private int stayOutOfHiveCountdown = 0;
-+    private int numCropsGrownSincePollination = 0;
-     private static final int COOLDOWN_BEFORE_LOCATING_NEW_HIVE = 200;
-     private int remainingCooldownBeforeLocatingNewHive;
-     private static final int COOLDOWN_BEFORE_LOCATING_NEW_FLOWER = 200;
 @@ -142,23 +_,133 @@
      private static final int MAX_FIND_FLOWER_RETRY_COOLDOWN = 60;
      private int remainingCooldownBeforeLocatingNewFlower = Mth.nextInt(this.random, 20, 60);
@@ -109,8 +94,7 @@
 -        this.setPathfindingMalus(PathType.WATER, -1.0F);
 +        if (this.level().purpurConfig.beeCanInstantlyStartDrowning || isSensitiveToWater()) this.setPathfindingMalus(PathType.WATER, -1.0F); // Purpur - bee can instantly start drowning in water option // Purpur - Toggle for water sensitive mob damage
          this.setPathfindingMalus(PathType.WATER_BORDER, 16.0F);
--        this.setPathfindingMalus(PathType.AVOID_IN_AIR, -1.0F);
-+        this.setPathfindingMalus(PathType.COCOA, -1.0F);
+         this.setPathfindingMalus(PathType.AVOID_IN_AIR, -1.0F);
          this.setPathfindingMalus(PathType.FENCE, -1.0F);
      }
  
@@ -217,18 +201,22 @@
                  }
              }
  
-@@ -333,7 +_,13 @@
-         if (this.stayOutOfHiveCountdown <= 0 && !this.beePollinateGoal.isPollinating() && !this.hasStung() && this.getTarget() == null) {
-             boolean wantsToEnterHive = this.hasNectar()
-                 || this.isTiredOfLookingForNectar()
--                || this.level().environmentAttributes().getValue(EnvironmentAttributes.BEES_STAY_IN_HIVE, this.position());
-+                || this.level().environmentAttributes().getValue(EnvironmentAttributes.BEES_STAY_IN_HIVE, this.position()) || isNightOrRaining(this.level()); // Purpur - Bee can work when raining or at night
+@@ -329,11 +_,17 @@
+         this.remainingCooldownBeforeLocatingNewFlower = Mth.nextInt(this.random, 20, 60);
+     }
+ 
 +    // Purpur start - Bee can work when raining or at night
 +    public static boolean isNightOrRaining(Level level) {
 +        return level.dimensionType().hasSkyLight() && (level.isDarkOutside() && !level.purpurConfig.beeCanWorkAtNight || level.isRaining() && !level.purpurConfig.beeCanWorkInRain); // Purpur - Bee can work when raining or at night
 +    }
 +    // Purpur end - Bee can work when raining or at night
 +
+     private boolean wantsToEnterHive() {
+         if (this.stayOutOfHiveCountdown <= 0 && !this.beePollinateGoal.isPollinating() && !this.hasStung() && this.getTarget() == null) {
+             boolean wantsToEnterHive = this.hasNectar()
+                 || this.isTiredOfLookingForNectar()
+-                || this.level().environmentAttributes().getValue(EnvironmentAttributes.BEES_STAY_IN_HIVE, this.position());
++                || this.level().environmentAttributes().getValue(EnvironmentAttributes.BEES_STAY_IN_HIVE, this.position()) || isNightOrRaining(this.level()); // Purpur - Bee can work when raining or at night
              return wantsToEnterHive && !this.isHiveNearFire();
          } else {
              return false;
@@ -269,26 +257,7 @@
  
      private boolean isHiveValid() {
          return this.getBeehiveBlockEntity() != null;
-@@ -484,7 +_,7 @@
-         return this.getFlag(8);
-     }
- 
--    public void setHasNectar(boolean hasNectar) {
-+    private void setHasNectar(boolean hasNectar) {
-         if (hasNectar) {
-             this.resetTicksWithoutNectarSinceExitingHive();
-         }
-@@ -496,15 +_,16 @@
-         return this.getFlag(4);
-     }
- 
--    public void setHasStung(boolean hasStung) {
-+    private void setHasStung(boolean hasStung) {
-         this.setFlag(4, hasStung);
-     }
- 
--    public boolean isRolling() {
-+    private boolean isRolling() {
+@@ -504,7 +_,8 @@
          return this.getFlag(2);
      }
  
@@ -307,40 +276,13 @@
                  }
  
                  return InteractionResult.SUCCESS;
-@@ -581,22 +_,22 @@
-     }
- 
-     @Override
--    public SoundEvent getAmbientSound() {
-+    protected SoundEvent getAmbientSound() {
-         return null;
-     }
- 
-     @Override
--    public SoundEvent getHurtSound(DamageSource source) {
-+    protected SoundEvent getHurtSound(DamageSource source) {
-         return SoundEvents.BEE_HURT;
-     }
- 
-     @Override
--    public SoundEvent getDeathSound() {
-+    protected SoundEvent getDeathSound() {
-         return SoundEvents.BEE_DEATH;
-     }
- 
-     @Override
--    public float getSoundVolume() {
-+    protected float getSoundVolume() {
-         return 0.4F;
-     }
- 
-@@ -633,13 +_,32 @@
+@@ -633,13 +_,20 @@
              return false;
          }
  
 -        this.beePollinateGoal.stopPollinating();
 -        return super.hurtServer(level, source, damage);
-+        } else {
+-    }
 +            // CraftBukkit start - Only stop pollinating if entity was damaged
 +            boolean result = super.hurtServer(level, source, damage);
 +            if (!result) {
@@ -349,18 +291,7 @@
 +            // CraftBukkit end
 +            this.beePollinateGoal.stopPollinating();
 +            return result; // CraftBukkit
-+    /// @deprecated Neo: use [#jumpInFluid] instead
-+    @Deprecated
-+        this.jumpInLiquidInternal();
-+    }
-+
-+    @Override
-+    public void jumpInFluid(net.neoforged.neoforge.fluids.FluidType type) {
-+        this.jumpInLiquidInternal();
-+    }
-+
-+    private void jumpInLiquidInternal() {
-     }
++        }
  
      @Override
      protected void jumpInLiquid(List<Holder<Fluid>> fluidTypes) {
@@ -388,7 +319,7 @@
              }
          }
      }
-@@ -1098,12 +_,13 @@
+@@ -1098,18 +_,20 @@
                  return false;
              } else if (Bee.this.level().isRaining()) {
                  return false;
@@ -403,6 +334,13 @@
                      return true;
                  } else {
                      Bee.this.remainingCooldownBeforeLocatingNewFlower = Mth.nextInt(Bee.this.random, 20, 60);
+                     return false;
+                 }
+             }
++            return false;
+         }
+ 
+         @Override
 @@ -1155,6 +_,7 @@
              this.pollinating = false;
              Bee.this.navigation.stop();

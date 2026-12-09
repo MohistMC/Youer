@@ -17,40 +17,45 @@
      public static final int MAX_AGE = 3;
      public static final IntegerProperty AGE = BlockStateProperties.AGE_3;
      private static final VoxelShape[] SHAPES = Block.boxes(3, age -> Block.column(16.0, 0.0, 5 + age * 3));
-@@ -27,14 +_,15 @@
+@@ -27,28 +_,21 @@
      }
  
      @Override
 -    protected VoxelShape getShape(BlockState state, BlockGetter level, BlockPos pos, CollisionContext context) {
 -        return SHAPES[state.getValue(AGE)];
-+    protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-+        int age = state.getValue(AGE);
-+        if (age < 3 && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextFloat() < (level.spigotConfig.wartModifier / (100.0F * 10)))) { // Spigot - SPIGOT-7159: Better modifier resolution
-+            state = state.setValue(AGE, age + 1);
-+            org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockGrowEvent(level, pos, state, Block.UPDATE_CLIENTS); // CraftBukkit
-+            net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, pos, state);
-+        }
-     }
- 
+-    }
+-
 -    @Override
 -    protected boolean mayPlaceOn(BlockState state, BlockGetter level, BlockPos pos) {
 -        return state.is(BlockTags.SUPPORTS_NETHER_WART);
 -    }
- 
-     @Override
-     protected boolean isRandomlyTicking(BlockState state) {
-@@ -44,9 +_,10 @@
-     @Override
+-
+-    @Override
+-    protected boolean isRandomlyTicking(BlockState state) {
+-        return state.getValue(AGE) < 3;
+-    }
+-
+-    @Override
      protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
          int age = state.getValue(AGE);
 -        if (age < 3 && random.nextInt(10) == 0) {
-+        if (age < 3 && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextInt(10) == 0)) {
++        if (age < 3 && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, random.nextFloat() < (level.spigotConfig.wartModifier / (100.0F * 10)))) { // Spigot - SPIGOT-7159: Better modifier resolution
              state = state.setValue(AGE, age + 1);
-             level.setBlock(pos, state, 2);
+-            level.setBlock(pos, state, 2);
++            org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockGrowEvent(level, pos, state, Block.UPDATE_CLIENTS); // CraftBukkit
 +            net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, pos, state);
          }
      }
++
++
++    @Override
++    protected boolean isRandomlyTicking(BlockState state) {
++        return state.getValue(AGE) < 3;
++    }
++
  
+     @Override
+     protected ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state, boolean includeData) {
 @@ -59,4 +_,34 @@
      protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
          builder.add(AGE);

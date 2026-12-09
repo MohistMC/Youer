@@ -95,21 +95,6 @@
                  return true;
              } else {
                  return super.hurtServer(level, source, damage);
-@@ -225,7 +_,13 @@
-                     this.spawnAtLocation(level, this.getFrameItemStackWithData(), yItemOffset);
-                 }
- 
--                if (!itemStack.isEmpty()) {
-+        // CraftBukkit start
-+        this.setItem(itemStack, updateNeighbours, true);
-+    }
-+
-+    public void setItem(ItemStack itemStack, boolean updateNeighbours, boolean playSound) {
-+        // CraftBukkit end
-+        if (!itemStack.isEmpty() && updateNeighbours && playSound) { // CraftBukkit // Paper - only play sound when update flag is set
-                     itemStack = itemStack.copy();
-                     this.removeFramedMap(itemStack);
-                     if (this.random.nextFloat() < this.dropChance) {
 @@ -239,7 +_,8 @@
      private void removeFramedMap(ItemStack itemStack) {
          MapId mapId = this.getFramedMapId(itemStack);
@@ -134,6 +119,27 @@
      public @Nullable MapId getFramedMapId(ItemStack itemStack) {
          return itemStack.get(DataComponents.MAP_ID);
      }
+@@ -263,13 +_,19 @@
+     }
+ 
+     public void setItem(ItemStack itemStack, boolean updateNeighbours) {
++        // CraftBukkit start
++        this.setItem(itemStack, updateNeighbours, true);
++    }
++
++    public void setItem(ItemStack itemStack, boolean updateNeighbours, boolean playSound) {
++        // CraftBukkit end
+         if (!itemStack.isEmpty()) {
+             itemStack = itemStack.copyWithCount(1);
+         }
+ 
+         this.onItemChanged(itemStack);
+         this.getEntityData().set(DATA_ITEM, itemStack);
+-        if (!itemStack.isEmpty()) {
++        if (!itemStack.isEmpty() && updateNeighbours && playSound) { // CraftBukkit // Paper - only play sound when update flag is set
+             this.playSound(this.getAddItemSound());
+         }
+ 
 @@ -296,6 +_,7 @@
      }
  

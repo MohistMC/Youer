@@ -10,7 +10,7 @@
  import net.minecraft.world.level.block.Blocks;
  import net.minecraft.world.level.block.NetherPortalBlock;
  import net.minecraft.world.level.block.state.BlockState;
-@@ -38,17 +_,63 @@
+@@ -38,17 +_,55 @@
      }
  
      public Optional<BlockPos> findClosestPortalPosition(BlockPos approximateExitPos, boolean toNether, WorldBorder worldBorder) {
@@ -39,20 +39,12 @@
 +                        return false;
 +                    }
 +                    // Paper start - Configurable nether ceiling damage
-+                    if (this.level.getTypeKey() == net.minecraft.world.level.dimension.LevelStem.NETHER && this.level.paperConfig().environment.netherCeilingVoidDamageHeight.test(v -> pos.getY() >= v)) {
++                    if (this.level.dimension() == net.minecraft.world.level.Level.NETHER && this.level.paperConfig().environment.netherCeilingVoidDamageHeight.test(v -> pos.getY() >= v)) {
 +                        return false;
 +                    }
 +                    // Paper end - Configurable nether ceiling damage
 +
-+                    net.minecraft.world.level.chunk.ChunkAccess lowest = this.level.getChunk(pos.getX() >> 4, pos.getZ() >> 4, net.minecraft.world.level.chunk.status.ChunkStatus.EMPTY);
-+                    net.minecraft.world.level.levelgen.BelowZeroRetrogen belowZeroRetrogen;
-+                    if (!lowest.getPersistedStatus().isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FULL)
-+                            // check below zero retrogen so that pre 1.17 worlds still load portals (JMP)
-+                            && ((belowZeroRetrogen = lowest.getBelowZeroRetrogen()) == null || !belowZeroRetrogen.targetStatus().isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.SPAWN))) {
-+                        // why would we generate the chunk?
-+                        return false;
-+                    }
-+                    return lowest.getBlockState(pos).hasProperty(BlockStateProperties.HORIZONTAL_AXIS);
++                    return this.level.getBlockState(pos).hasProperty(BlockStateProperties.HORIZONTAL_AXIS);
 +                },
 +                approximateExitPos, radius, Double.MAX_VALUE, PoiManager.Occupancy.ANY, true, records
 +        );
@@ -86,7 +78,7 @@
          WorldBorder worldBorder = this.level.getWorldBorder();
          int maxPlaceableY = Math.min(this.level.getMaxY(), this.level.getMinY() + this.level.getLogicalHeight() - 1);
 +        // Paper start - Configurable nether ceiling damage; make sure the max height doesn't exceed the void damage height
-+        if (this.level.getTypeKey() == net.minecraft.world.level.dimension.LevelStem.NETHER && this.level.paperConfig().environment.netherCeilingVoidDamageHeight.enabled()) {
++        if (this.level.dimension() == net.minecraft.world.level.Level.NETHER && this.level.paperConfig().environment.netherCeilingVoidDamageHeight.enabled()) {
 +            maxPlaceableY = Math.min(maxPlaceableY, this.level.paperConfig().environment.netherCeilingVoidDamageHeight.intValue() - 1);
 +        }
 +        // Paper end - Configurable nether ceiling damage

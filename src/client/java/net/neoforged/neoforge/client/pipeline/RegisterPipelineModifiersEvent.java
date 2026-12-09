@@ -5,14 +5,13 @@
 
 package net.neoforged.neoforge.client.pipeline;
 
-import com.mojang.renderpearl.api.pipeline.RenderPipeline;
 import net.minecraft.resources.ResourceKey;
 import net.neoforged.bus.api.Event;
 import net.neoforged.fml.LogicalSide;
 import net.neoforged.fml.event.IModBusEvent;
 
 /**
- * Fired to register {@link PipelineModifiers} to modify {@link RenderPipeline}s in arbitrary render paths.
+ * Fired to register {@link PipelineModifiers} to modify render pipelines in arbitrary render paths.
  * <p>
  * This event is fired on the mod-specific event bus, only on the {@linkplain LogicalSide#CLIENT logical client}.
  */

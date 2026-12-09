@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/levelgen/structure/StructureCheck.java
 +++ b/net/minecraft/world/level/levelgen/structure/StructureCheck.java
-@@ -24,6 +_,7 @@
+@@ -24,12 +_,14 @@
  import net.minecraft.world.level.chunk.storage.ChunkScanAccess;
  import net.minecraft.world.level.chunk.storage.ChunkStructureScanner;
  import net.minecraft.world.level.chunk.storage.SerializableChunkData;
@@ -8,7 +8,14 @@
  import net.minecraft.world.level.levelgen.RandomState;
  import net.minecraft.world.level.levelgen.densityfunction.SamplerContext;
  import net.minecraft.world.level.levelgen.structure.placement.StructurePlacement;
-@@ -41,18 +_,27 @@
+ import net.minecraft.world.level.levelgen.structure.templatesystem.StructureTemplateManager;
+ import org.jspecify.annotations.Nullable;
+ import org.slf4j.Logger;
++import net.minecraft.core.RegistryAccess;
+ 
+ public class StructureCheck {
+     private static final Logger LOGGER = LogUtils.getLogger();
+@@ -41,14 +_,24 @@
      private final ChunkGenerator chunkGenerator;
      private final RandomState randomState;
      private final LevelHeightAccessor heightAccessor;
@@ -35,13 +42,61 @@
 +        ResourceKey<net.minecraft.world.level.dimension.LevelStem> levelStem,
 +        // Paper end - also store level stem
          ChunkScanAccess storageAccess,
--        HolderGetter.Provider registryAccess,
-+        RegistryAccess registryAccess,
+         HolderGetter.Provider registryAccess,
          StructureTemplateManager structureTemplateManager,
--        ResourceKey<Level> dimension,
-         ChunkGenerator chunkGenerator,
-         RandomState randomState,
-         LevelHeightAccessor heightAccessor,
+@@ -67,13 +_,29 @@
+         this.randomState = randomState;
+         this.heightAccessor = heightAccessor;
+         this.biomeSource = biomeSource;
+-        this.climateSampler = randomState.createClimateSampler(SamplerContext.builder().enableCaches().build());
++        this.moonrise$climateSampler = ThreadLocal.withInitial(() -> randomState.createClimateSampler(SamplerContext.builder().enableCaches().build()));
+         this.seed = seed;
+-    }
+-
+-    public StructureCheckResult checkStart(ChunkPos pos, Structure structure, StructurePlacement placement, boolean requireUnreferenced) {
++        this.fixerUpper = fixerUpper;
++        this.levelStem = levelStem; // Paper - also store level stem
++    }
++
++    // Paper start - add missing structure salt configs
++    @Nullable
++    private Integer getSaltOverride(Structure type) {
++        if (this.heightAccessor instanceof net.minecraft.server.level.ServerLevel serverLevel) {
++            if (type instanceof net.minecraft.world.level.levelgen.structure.structures.MineshaftStructure) {
++                return serverLevel.paperConfig().structureSeeds.intSeed(net.minecraft.world.level.levelgen.structure.BuiltinStructureSets.MINESHAFTS); // Paper - Configurable structure set seeds
++            } else if (type instanceof net.minecraft.world.level.levelgen.structure.structures.BuriedTreasureStructure) {
++                return serverLevel.paperConfig().structureSeeds.intSeed(net.minecraft.world.level.levelgen.structure.BuiltinStructureSets.BURIED_TREASURES); // Paper - Configurable structure set seeds
++            }
++        }
++        return null;
++    }
++    // Paper end - add missing structure seed configs
++
++    public StructureCheckResult checkStart(final ChunkPos pos, final Structure structure, final StructurePlacement placement, final boolean requireUnreferenced) {
+         long posKey = pos.pack();
+-        Object2IntMap<Structure> cachedResult = this.loadedChunks.get(posKey);
++        Object2IntMap<Structure> cachedResult = this.loadedChunksSafe.get(posKey);
+         if (cachedResult != null) {
+             return this.checkStructureInfo(cachedResult, structure, requireUnreferenced);
+         }
+@@ -91,13 +_,13 @@
+             this.chunksWithoutStartsInStorage.add(posKey);
+         }
+ 
+-        if (!placement.applyAdditionalChunkRestrictions(pos.x(), pos.z(), this.seed)) {
++        if (!placement.applyAdditionalChunkRestrictions(pos.x(), pos.z(), this.seed, this.getSaltOverride(structure))) { // Paper - add missing structure seed configs
+             return StructureCheckResult.START_NOT_PRESENT;
+         }
+ 
+-        boolean isFeatureChunk = this.featureChecks
+-            .computeIfAbsent(structure, k -> new Long2BooleanOpenHashMap())
+-            .computeIfAbsent(posKey, k -> this.canCreateStructure(pos, structure));
++        boolean isFeatureChunk = this.featureChecksSafe
++            .computeIfAbsent(structure, k -> new ca.spottedleaf.moonrise.common.map.SynchronisedLong2BooleanMap(PER_FEATURE_CHECK_LIMIT))
++            .getOrCompute(posKey, k -> this.canCreateStructure(pos, structure));
+         return !isFeatureChunk ? StructureCheckResult.START_NOT_PRESENT : StructureCheckResult.CHUNK_LOAD_NEEDED;
+     }
+ 
 @@ -107,7 +_,7 @@
                      this.registryAccess,
                      this.chunkGenerator,
@@ -51,24 +106,6 @@
                      this.randomState,
                      this.structureTemplateManager,
                      this.seed,
-@@ -119,7 +_,7 @@
-             .isPresent();
-     }
- 
--    private @Nullable StructureCheckResult tryLoadFromStorage(ChunkPos pos, Structure structure, boolean requireUnreferenced) {
-+    private @Nullable StructureCheckResult tryLoadFromStorage(ChunkPos pos, Structure structure, boolean requireUnreferenced, long posKey) {
-         SerializableChunkData.StructureData structureData;
-         try {
-             structureData = this.storageScanner.scanStructures(pos).join();
-@@ -137,7 +_,7 @@
-             return null;
-         }
- 
--        this.storeFullResults(pos.pack(), knownStarts);
-+            this.storeFullResults(posKey, knownStarts);
-         return this.checkStructureInfo(knownStarts, structure, requireUnreferenced);
-     }
- 
 @@ -158,17 +_,27 @@
      }
  

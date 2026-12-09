@@ -1,16 +1,23 @@
 --- a/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate.java
 +++ b/net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate.java
-@@ -80,8 +_,8 @@
-     public static final String ENTITY_TAG_BLOCKPOS = "blockPos";
-     public static final String ENTITY_TAG_NBT = "nbt";
-     public static final String SIZE_TAG = "size";
--    public final List<StructureTemplate.Palette> palettes = new ArrayList<>();
--    public final List<StructureTemplate.StructureEntityInfo> entityInfoList = new ArrayList<>();
-+    private final List<StructureTemplate.Palette> palettes = new ArrayList<>();
-+    private final List<StructureTemplate.StructureEntityInfo> entityInfoList = new ArrayList<>();
+@@ -84,6 +_,8 @@
+     public final List<StructureTemplate.StructureEntityInfo> entityInfoList = new ArrayList<>();
      private Vec3i size = Vec3i.ZERO;
      private String author = "?";
++    private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
++    public org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.CraftPersistentDataContainer(StructureTemplate.DATA_TYPE_REGISTRY); // CraftBukkit
  
+     public StructureTemplate() {
+     }
+@@ -105,7 +_,7 @@
+         return template;
+     }
+ 
+-    private void fillFromWorld(Level level, BlockPos position, Vec3i size, boolean includeEntities, List<Block> ignoreBlocks) {
++    public void fillFromWorld(Level level, BlockPos position, Vec3i size, boolean includeEntities, List<Block> ignoreBlocks) {
+         if (size.getX() >= 1 && size.getY() >= 1 && size.getZ() >= 1) {
+             BlockPos corner2 = position.offset(size).offset(-1, -1, -1);
+             List<StructureTemplate.StructureBlockInfo> fullBlockList = new ArrayList<>();
 @@ -228,7 +_,7 @@
          for (StructureTemplate.StructureBlockInfo blockInfo : settings.getRandomPalette(this.palettes, position).blocks(block)) {
              BlockPos blockPos = absolute ? calculateRelativePosition(settings, blockInfo.pos).offset(position) : blockInfo.pos;
@@ -20,7 +27,7 @@
              }
          }
  
-@@ -245,6 +_,11 @@
+@@ -245,11 +_,16 @@
          return transform(pos, settings.getMirror(), settings.getRotation(), settings.getRotationPivot());
      }
  
@@ -30,8 +37,37 @@
 +    }
 +
      public boolean placeInWorld(
-         ServerLevelAccessor level,
-         BlockPos position,
+-        ServerLevelAccessor level,
+-        BlockPos position,
+-        BlockPos referencePos,
+-        StructurePlaceSettings settings,
++        ServerLevelAccessor level, // Paper - make non-final
++        final BlockPos position,
++        final BlockPos referencePos,
++        final StructurePlaceSettings settings,
+         RandomSource random,
+         @Block.UpdateFlags int updateMode
+     ) {
+@@ -257,6 +_,19 @@
+             return false;
+         }
+ 
++        // CraftBukkit start
++        // We only want the TransformerLevelAccessor at certain locations because in here are many "block update" calls that shouldn't be transformed
++        ServerLevelAccessor wrappedAccessor = level;
++        org.bukkit.craftbukkit.util.CraftStructureTransformer structureTransformer = null;
++        if (wrappedAccessor instanceof org.bukkit.craftbukkit.util.TransformerLevelAccessor transformerAccessor) {
++            level = transformerAccessor.getDelegate();
++            structureTransformer = transformerAccessor.getStructureTransformer();
++            // The structureTransformer is not needed if we can not transform blocks therefore we can save a little bit of performance doing this
++            if (structureTransformer != null && !structureTransformer.canTransformBlocks()) {
++                structureTransformer = null;
++            }
++        }
++        // CraftBukkit end
+         List<StructureTemplate.StructureBlockInfo> blockInfoList = settings.getRandomPalette(this.palettes, position).blocks();
+         if ((!blockInfoList.isEmpty() || !settings.isIgnoreEntities() && !this.entityInfoList.isEmpty())
+             && this.size.getX() >= 1
 @@ -272,7 +_,8 @@
              int maxX = Integer.MIN_VALUE;
              int maxY = Integer.MIN_VALUE;
@@ -59,6 +95,25 @@
                                  }
                              }
  
+@@ -379,7 +_,9 @@
+                         if (blockInfo.getSecond() != null) {
+                             BlockEntity blockEntity = level.getBlockEntity(blockPos);
+                             if (blockEntity != null) {
++                                if (!(level instanceof net.minecraft.world.level.WorldGenLevel)) { // Paper - Fix NBT pieces overriding a block entity during worldgen deadlock
+                                 blockEntity.setChanged();
++                                } // Paper - Fix NBT pieces overriding a block entity during worldgen deadlock
+                             }
+                         }
+                     }
+@@ -387,7 +_,7 @@
+ 
+                 if (!settings.isIgnoreEntities()) {
+                     this.placeEntities(
+-                        level,
++                        wrappedAccessor, // CraftBukkit
+                         position,
+                         settings.getMirror(),
+                         settings.getRotation(),
 @@ -395,6 +_,8 @@
                          boundingBox,
                          settings.shouldFinalizeEntities(),
@@ -117,3 +172,65 @@
                  ListTag posTag = new ListTag();
                  posTag.add(DoubleTag.valueOf(pos.x));
                  posTag.add(DoubleTag.valueOf(pos.y));
+@@ -515,19 +_,20 @@
+                 });
+             }
+         }
+-    }
+-
+-    private static Optional<Entity> createEntityIgnoreException(ProblemReporter reporter, ServerLevelAccessor level, CompoundTag tag) {
+-        try {
+-            return EntityType.create(
+-                TagValueInput.create(reporter, level.registryAccess(), tag), level.getLevel(), new EntitySpawnRequest(EntitySpawnReason.STRUCTURE, false)
+-            );
+-        } catch (Exception ignored) {
+-            return Optional.empty();
+-        }
+-    }
+-
+-    public Vec3i getSize(Rotation rotation) {
++
++    }
++
++    private static Optional<Entity> createEntityIgnoreException(final ProblemReporter reporter, final ServerLevelAccessor level, final CompoundTag tag) {
++        // CraftBukkit start
++        // try {
++            return EntityType.create(TagValueInput.create(reporter, level.registryAccess(), tag), level.getLevel(), new EntitySpawnRequest(EntitySpawnReason.STRUCTURE, false), true); // Paper - Don't fire sync event during generation
++        // } catch (Exception ignored) {
++        //     return Optional.empty();
++        // }
++        // CraftBukkit end
++    }
++
++    public Vec3i getSize(final Rotation rotation) {
+         return switch (rotation) {
+             case COUNTERCLOCKWISE_90, CLOCKWISE_90 -> new Vec3i(this.size.getZ(), this.size.getY(), this.size.getX());
+             default -> this.size;
+@@ -697,6 +_,11 @@
+ 
+         tag.put("entities", entityList);
+         tag.put("size", this.newIntegerList(this.size.getX(), this.size.getY(), this.size.getZ()));
++        // CraftBukkit start - PDC
++        if (!this.persistentDataContainer.isEmpty()) {
++            tag.put("BukkitValues", this.persistentDataContainer.toTagCompound());
++        }
++        // CraftBukkit end
+         return NbtUtils.addCurrentDataVersion(tag);
+     }
+ 
+@@ -728,9 +_,14 @@
+             BlockPos blockPos = new BlockPos(blockPosTag.getIntOr(0, 0), blockPosTag.getIntOr(1, 0), blockPosTag.getIntOr(2, 0));
+             entityTag.getCompound("nbt").ifPresent(nbt -> this.entityInfoList.add(new StructureTemplate.StructureEntityInfo(pos, blockPos, nbt)));
+         });
++        // CraftBukkit start - PDC
++        if (tag.get("BukkitValues") instanceof CompoundTag compoundTag) {
++            this.persistentDataContainer.putAll(compoundTag);
++        }
++        // CraftBukkit end
+     }
+ 
+-    private void loadPalette(HolderGetter<Block> blockLookup, ListTag paletteList, ListTag blockList) {
++    private void loadPalette(final HolderGetter<Block> blockLookup, final ListTag paletteList, final ListTag blockList) {
+         StructureTemplate.SimplePalette palette = new StructureTemplate.SimplePalette();
+ 
+         for (int i = 0; i < paletteList.size(); i++) {

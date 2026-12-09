@@ -112,7 +112,7 @@
 +        for (int sectionY = minY; sectionY <= maxY; ++sectionY) {
 +            final PoiSection section = poiChunk.getSection(sectionY);
 +            if (section != null && !((ca.spottedleaf.moonrise.patches.chunk_system.level.poi.ChunkSystemPoiSection)section).moonrise$isEmpty()) {
-+                this.onSectionLoad(SectionPos.asLong(chunkX, sectionY, chunkZ));
++                this.onSectionLoad(section, SectionPos.asLong(chunkX, sectionY, chunkZ));
 +            }
 +        }
 +    }
@@ -134,15 +134,11 @@
      public static final int MAX_VILLAGE_DISTANCE = 6;
      public static final int VILLAGE_SECTION_SIZE = 1;
      private final PoiManager.DistanceTracker distanceTracker;
-@@ -55,9 +_,10 @@
-             PoiSection::new,
-             registryAccess,
-             level.getServer(),
--            level
-+            levelHeightAccessor
+@@ -58,6 +_,7 @@
+             level
          );
          this.distanceTracker = new PoiManager.DistanceTracker();
-+        this.world = (net.minecraft.server.level.ServerLevel)levelHeightAccessor; // Paper - rewrite chunk system
++        this.world = (net.minecraft.server.level.ServerLevel)level; // Paper - rewrite chunk system
      }
  
      public @Nullable PoiRecord add(BlockPos pos, Holder<PoiType> type) {
@@ -343,6 +339,15 @@
      }
  
      private boolean isVillageCenter(long sectionPos) {
+@@ -198,7 +_,7 @@
+     }
+ 
+     @Override
+-    protected void setDirty(long sectionPos) {
++    public void setDirty(long sectionPos) {
+         super.setDirty(sectionPos);
+         this.distanceTracker.update(sectionPos, this.distanceTracker.getLevelFromSource(sectionPos), false);
+     }
 @@ -243,7 +_,7 @@
              .map(pos -> Pair.of(pos, this.getOrLoad(pos.asLong())))
              .filter(poiSection -> !poiSection.getSecond().map(PoiSection::isValid).orElse(false))
@@ -352,3 +357,12 @@
              .forEach(pos -> reader.getChunk(pos.x(), pos.z(), ChunkStatus.EMPTY));
      }
  
+@@ -266,7 +_,7 @@
+         }
+ 
+         @Override
+-        protected void setLevel(long node, int level) {
++        public void setLevel(long node, int level) {
+             if (level > 6) {
+                 this.levels.remove(node);
+             } else {

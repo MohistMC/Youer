@@ -1546,6 +1546,11 @@ public class CommonHooks {
      * @return True if the mob effect can be applied, otherwise false.
      */
     public static boolean canMobEffectBeApplied(LivingEntity entity, MobEffectInstance effect, @Nullable Entity source) {
+        if (entity instanceof net.minecraft.world.entity.boss.wither.WitherBoss && effect.is(net.minecraft.world.effect.MobEffects.WITHER)
+            && entity.level() instanceof net.minecraft.server.level.ServerLevel serverLevel
+            && serverLevel.paperConfig().entities.mobEffects.immuneToWitherEffect.wither) {
+            return false;
+        }
         var event = new MobEffectEvent.Applicable(entity, effect, source);
         return NeoForge.EVENT_BUS.post(event).getApplicationResult();
     }

@@ -1,16 +1,20 @@
 --- a/net/minecraft/world/level/block/CauldronBlock.java
 +++ b/net/minecraft/world/level/block/CauldronBlock.java
-@@ -25,7 +_,8 @@
+@@ -24,21 +_,27 @@
+     }
  
      protected static boolean shouldHandlePrecipitation(Level level, Biome.Precipitation precipitation) {
-         if (precipitation == Biome.Precipitation.RAIN) {
+-        if (precipitation == Biome.Precipitation.RAIN) {
 -            return level.getRandom().nextFloat() < 0.05F;
-+            return level.getRandom().nextFloat() < level.purpurConfig.cauldronRainChance;
-+            return precipitation == Biome.Precipitation.SNOW ? level.getRandom().nextFloat() <level.purpurConfig.cauldronPowderSnowChance : false;
-         } else {
-             return precipitation == Biome.Precipitation.SNOW ? level.getRandom().nextFloat() < 0.1F : false;
-         }
-@@ -35,7 +_,16 @@
+-        } else {
+-            return precipitation == Biome.Precipitation.SNOW ? level.getRandom().nextFloat() < 0.1F : false;
+-        }
++        return precipitation == Biome.Precipitation.RAIN
++            ? level.getRandom().nextFloat() < level.purpurConfig.cauldronRainChance
++            : precipitation == Biome.Precipitation.SNOW && level.getRandom().nextFloat() < level.purpurConfig.cauldronPowderSnowChance;
+     }
+ 
+     @Override
      public void handlePrecipitation(BlockState state, Level level, BlockPos pos, Biome.Precipitation precipitation) {
          if (shouldHandlePrecipitation(level, precipitation)) {
              if (precipitation == Biome.Precipitation.RAIN) {
@@ -20,15 +24,18 @@
 +                    return;
 +                }
 +                // Paper end - Call CauldronLevelChangeEvent
+                 level.gameEvent(null, GameEvent.BLOCK_CHANGE, pos);
+             } else if (precipitation == Biome.Precipitation.SNOW) {
+-                level.setBlockAndUpdate(pos, Blocks.POWDER_SNOW_CAULDRON.defaultBlockState());
 +                // Paper start - Call CauldronLevelChangeEvent
 +                if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleCauldronLevelChangeEvent(level, pos, Blocks.POWDER_SNOW_CAULDRON.defaultBlockState(), null, org.bukkit.event.block.CauldronLevelChangeEvent.ChangeReason.NATURAL_FILL)) { // avoid duplicate game event
 +                    return;
 +                }
 +                // Paper end - Call CauldronLevelChangeEvent
                  level.gameEvent(null, GameEvent.BLOCK_CHANGE, pos);
-             } else if (precipitation == Biome.Precipitation.SNOW) {
-                 level.setBlockAndUpdate(pos, Blocks.POWDER_SNOW_CAULDRON.defaultBlockState());
-@@ -51,9 +_,23 @@
+             }
+         }
+@@ -51,14 +_,26 @@
  
      @Override
      protected void receiveStalactiteDrip(BlockState state, Level level, BlockPos pos, Fluid fluid) {
@@ -39,12 +46,6 @@
          if (fluid == Fluids.WATER) {
              BlockState newState = Blocks.WATER_CAULDRON.defaultBlockState();
 -            level.setBlockAndUpdate(pos, newState);
-+        if (fluid.getFluidType().handleCauldronDrip(fluid, level, pos)) return;
-+            // Paper start - Call CauldronLevelChangeEvent; don't send level event or game event if cancelled
-+            if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleCauldronLevelChangeEvent(level, pos, newState, null, org.bukkit.event.block.CauldronLevelChangeEvent.ChangeReason.NATURAL_FILL)) { // CraftBukkit
-+                return;
-+            }
-+            // Paper end - Call CauldronLevelChangeEvent
 +            // Paper start - Call CauldronLevelChangeEvent; don't send level event or game event if cancelled
 +            if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleCauldronLevelChangeEvent(level, pos, newState, null, org.bukkit.event.block.CauldronLevelChangeEvent.ChangeReason.NATURAL_FILL)) { // CraftBukkit
 +                return;
@@ -53,3 +54,13 @@
              level.gameEvent(GameEvent.BLOCK_CHANGE, pos, GameEvent.Context.of(newState));
              level.levelEvent(1047, pos, 0);
          } else if (fluid == Fluids.LAVA) {
+             BlockState newState = Blocks.LAVA_CAULDRON.defaultBlockState();
+-            level.setBlockAndUpdate(pos, newState);
++            // Paper start - Call CauldronLevelChangeEvent; don't send level event or game event if cancelled
++            if (!org.bukkit.craftbukkit.event.CraftEventFactory.handleCauldronLevelChangeEvent(level, pos, newState, null, org.bukkit.event.block.CauldronLevelChangeEvent.ChangeReason.NATURAL_FILL)) { // CraftBukkit
++                return;
++            }
++            // Paper end - Call CauldronLevelChangeEvent
+             level.gameEvent(GameEvent.BLOCK_CHANGE, pos, GameEvent.Context.of(newState));
+             level.levelEvent(1046, pos, 0);
+         }

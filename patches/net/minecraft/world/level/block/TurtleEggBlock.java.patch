@@ -13,7 +13,7 @@
  public class TurtleEggBlock extends Block {
      public static final IntegerProperty HATCH = BlockStateProperties.HATCH;
      public static final IntegerProperty EGGS = BlockStateProperties.EGGS;
-@@ -69,11 +_,24 @@
+@@ -69,6 +_,19 @@
              && level instanceof ServerLevel serverLevel
              && this.canDestroyEgg(serverLevel, pos, entity)
              && level.getRandom().nextInt(randomness) == 0) {
@@ -33,12 +33,6 @@
              this.decreaseEggs(serverLevel, pos, state);
          }
      }
- 
--    public void decreaseEggs(Level level, BlockPos pos, BlockState state) {
-+    private void decreaseEggs(Level level, BlockPos pos, BlockState state) {
-         level.playSound(null, pos, SoundEvents.TURTLE_EGG_BREAK, SoundSource.BLOCKS, 0.7F, 0.9F + level.getRandom().nextFloat() * 0.2F);
-         int numberOfEggs = state.getValue(EGGS);
-         if (numberOfEggs <= 1) {
 @@ -90,22 +_,42 @@
          if (this.shouldUpdateHatchLevel(level, pos) && onSand(level, pos)) {
              int hatch = state.getValue(HATCH);
@@ -109,6 +103,15 @@
          this.decreaseEggs(level, pos, state);
      }
  
+@@ -149,7 +_,7 @@
+ 
+     @Override
+     public @Nullable BlockState getStateForPlacement(BlockPlaceContext context) {
+-        BlockState state = context.getClickedBlockState();
++        BlockState state = context.getLevel().getBlockState(context.getClickedPos());
+         return state.is(this) ? state.setValue(EGGS, Math.min(4, state.getValue(EGGS) + 1)) : super.getStateForPlacement(context);
+     }
+ 
 @@ -166,10 +_,31 @@
      private boolean canDestroyEgg(ServerLevel level, BlockPos pos, Entity entity) {
          if (entity instanceof Turtle || entity instanceof Bat) {
@@ -141,7 +144,7 @@
 +        if (level.purpurConfig.turtleEggsTramplingFeatherFalling) {
 +            net.minecraft.world.item.ItemStack bootsItem = ((net.minecraft.world.entity.LivingEntity) entity).getItemBySlot(net.minecraft.world.entity.EquipmentSlot.FEET);
 +
-+            return bootsItem != net.minecraft.world.item.ItemStack.EMPTY || net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(net.minecraft.world.item.enchantment.Enchantments.FEATHER_FALLING, bootsItem) < (int) entity.fallDistance;
++            return bootsItem != net.minecraft.world.item.ItemStack.EMPTY || net.minecraft.world.item.enchantment.EnchantmentHelper.getItemEnchantmentLevel(level.registryAccess().lookupOrThrow(net.minecraft.core.registries.Registries.ENCHANTMENT).getOrThrow(net.minecraft.world.item.enchantment.Enchantments.FEATHER_FALLING), bootsItem) < (int) entity.fallDistance;
 +        }
 +        return false;
 +    }

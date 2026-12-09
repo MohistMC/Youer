@@ -1,12 +1,44 @@
 --- a/net/minecraft/world/item/component/CustomData.java
 +++ b/net/minecraft/world/item/component/CustomData.java
-@@ -81,4 +_,9 @@
+@@ -14,7 +_,17 @@
+ 
+ public final class CustomData {
+     public static final CustomData EMPTY = new CustomData(new CompoundTag());
+-    public static final Codec<CompoundTag> COMPOUND_TAG_CODEC = Codec.withAlternative(CompoundTag.CODEC, TagParser.FLATTENED_CODEC);
++    // Paper start - Item serialization as json
++    public static ThreadLocal<Boolean> SERIALIZE_CUSTOM_AS_SNBT = ThreadLocal.withInitial(() -> false);
++    public static final Codec<CompoundTag> COMPOUND_TAG_CODEC = Codec.either(CompoundTag.CODEC, TagParser.FLATTENED_CODEC)
++        .xmap(com.mojang.datafixers.util.Either::unwrap, data -> { // Both will be used for deserialization, but we decide which one to use for serialization
++            if (!SERIALIZE_CUSTOM_AS_SNBT.get()) {
++                return com.mojang.datafixers.util.Either.left(data); // First codec
++            } else {
++                return com.mojang.datafixers.util.Either.right(data); // Second codec
++            }
++        });
++    // Paper end - Item serialization as json
+     public static final Codec<CustomData> CODEC = COMPOUND_TAG_CODEC.xmap(CustomData::new, data -> data.tag);
+     @Deprecated
+     public static final StreamCodec<ByteBuf, CustomData> STREAM_CODEC = ByteBufCodecs.COMPOUND_TAG.map(CustomData::new, data -> data.tag);
+@@ -59,6 +_,11 @@
+         return this.tag.isEmpty();
+     }
+ 
++    @Deprecated
++    public CompoundTag getUnsafe() { // Paper - read-only internal tag access
++        return this.tag;
++    }
++
+     public CompoundTag copyTag() {
+         return this.tag.copy();
+     }
+@@ -80,5 +_,10 @@
+     @Override
      public String toString() {
          return this.tag.toString();
-     }
++    }
 +
 +    /// Neo: {@return whether this component contains the given key}
 +    public boolean contains(String key) {
 +        return this.tag.contains(key);
-+    }
+     }
  }

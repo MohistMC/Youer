@@ -1,6 +1,6 @@
 --- a/net/minecraft/resources/RegistryOps.java
 +++ b/net/minecraft/resources/RegistryOps.java
-@@ -5,45 +_,56 @@
+@@ -5,45 +_,75 @@
  import com.mojang.serialization.DynamicOps;
  import com.mojang.serialization.Lifecycle;
  import com.mojang.serialization.codecs.RecordCodecBuilder;
@@ -16,14 +16,16 @@
 -import org.jspecify.annotations.Nullable;
  
  public class RegistryOps<T> extends DelegatingOps<T> {
--    public final HolderGetter.Provider getterProvider;
--
--    public static <T> RegistryOps<T> create(DynamicOps<T> parent, HolderGetter.Provider getterProvider) {
++    public final RegistryOps.RegistryInfoLookup lookupProvider;
+     public final HolderGetter.Provider getterProvider;
+ 
+     public static <T> RegistryOps<T> create(DynamicOps<T> parent, HolderGetter.Provider getterProvider) {
 -        return new RegistryOps<>(parent, getterProvider);
 -    }
 -
 -    public static <T> Dynamic<T> injectRegistryContext(Dynamic<T> dynamic, HolderGetter.Provider lookupProvider) {
-+    public final RegistryOps.RegistryInfoLookup lookupProvider;
++        return create(parent, new RegistryOps.HolderGetterAdapter(getterProvider));
++    }
 +
 +    public static <T> RegistryOps<T> create(DynamicOps<T> parent, HolderLookup.Provider lookupProvider) {
 +        return create(parent, new RegistryOps.HolderLookupAdapter(lookupProvider));
@@ -33,23 +35,35 @@
 +        return new RegistryOps<>(parent, lookupProvider);
 +    }
 +
++    public static <T> Dynamic<T> injectRegistryContext(Dynamic<T> dynamic, HolderGetter.Provider getterProvider) {
++        return new Dynamic<>(getterProvider.createSerializationContext(dynamic.getOps()), dynamic.getValue());
++    }
++
 +    public static <T> Dynamic<T> injectRegistryContext(Dynamic<T> dynamic, HolderLookup.Provider lookupProvider) {
          return new Dynamic<>(lookupProvider.createSerializationContext(dynamic.getOps()), dynamic.getValue());
      }
  
--    protected RegistryOps(DynamicOps<T> parent, HolderGetter.Provider getterProvider) {
-+    protected RegistryOps(DynamicOps<T> parent, RegistryOps.RegistryInfoLookup lookupProvider) {
-         super(parent);
--        this.getterProvider = getterProvider;
-+        this.lookupProvider = lookupProvider;
+     protected RegistryOps(DynamicOps<T> parent, HolderGetter.Provider getterProvider) {
++        this(parent, new RegistryOps.HolderGetterAdapter(getterProvider), getterProvider);
 +    }
 +
++    protected RegistryOps(DynamicOps<T> parent, RegistryOps.RegistryInfoLookup lookupProvider) {
++        this(parent, lookupProvider, lookupProvider instanceof RegistryOps.HolderGetterAdapter adapter ? adapter.provider : null);
++    }
++
++    private RegistryOps(DynamicOps<T> parent, RegistryOps.RegistryInfoLookup lookupProvider, HolderGetter.Provider getterProvider) {
+         super(parent);
++        this.lookupProvider = lookupProvider;
+         this.getterProvider = getterProvider;
+     }
+ 
 +    /// Neo: add copy constructor for wrapping an incoming [RegistryOps] in a custom subclass
 +    protected RegistryOps(RegistryOps<T> other) {
 +        super(other);
 +        this.lookupProvider = other.lookupProvider;
-     }
- 
++        this.getterProvider = other.getterProvider;
++    }
++
      public <U> RegistryOps<U> withParent(DynamicOps<U> parent) {
 -        return (RegistryOps<U>)(parent == this.delegate ? this : new RegistryOps<>(parent, this.getterProvider));
 +        return (RegistryOps<U>)(parent == this.delegate ? this : new RegistryOps<>(parent, this.lookupProvider));
@@ -73,7 +87,7 @@
          } else {
              return false;
          }
-@@ -51,37 +_,101 @@
+@@ -51,37 +_,128 @@
  
      @Override
      public int hashCode() {
@@ -187,7 +201,34 @@
 +        // Paper end - add method to get the value for pre-filling builders in the reg mod API
 +    }
 +
-+    public interface RegistryInfoLookup {
++    public static final class HolderGetterAdapter implements RegistryOps.RegistryInfoLookup {
++        public final HolderGetter.Provider provider;
++        private final Map<ResourceKey<? extends Registry<?>>, Optional<? extends HolderGetter<?>>> lookups = new ConcurrentHashMap<>();
++
++        public HolderGetterAdapter(HolderGetter.Provider provider) {
++            this.provider = provider;
++        }
++
++        @Override
++        public <E> Optional<HolderGetter<E>> lookup(ResourceKey<? extends Registry<? extends E>> registryKey) {
++            return (Optional<HolderGetter<E>>)(Optional<?>)this.lookups.computeIfAbsent(registryKey, this.provider::lookup);
++        }
++
++        @Override
++        public <E> Optional<HolderLookup<E>> fullLookup(ResourceKey<? extends Registry<? extends E>> registryKey) {
++            return (Optional<HolderLookup<E>>)(Optional<?>)this.lookups.computeIfAbsent(registryKey, this.provider::lookup);
++        }
++
++        @Override
++        public HolderLookup.Provider lookupForValueCopyViaBuilders() {
++            return HolderLookup.Provider.create(this.lookups.values().stream()
++                .flatMap(Optional::stream)
++                .filter(lookup -> lookup instanceof HolderLookup.RegistryLookup<?>)
++                .map(lookup -> (HolderLookup.RegistryLookup<?>)lookup));
++        }
++    }
++
++    public interface RegistryInfoLookup extends net.minecraft.core.HolderGetter.Provider {
 +        <T> Optional<HolderGetter<T>> lookup(ResourceKey<? extends Registry<? extends T>> registryKey);
 +
 +        /// Neo: Returns the registry backing the [HolderGetter] returned by [#lookup(ResourceKey)], if available.

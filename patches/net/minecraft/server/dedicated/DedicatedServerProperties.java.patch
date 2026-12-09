@@ -8,11 +8,10 @@
  import net.minecraft.core.Holder;
  import net.minecraft.core.HolderGetter;
  import net.minecraft.core.HolderLookup;
-@@ -50,15 +_,18 @@
-     private static final Logger LOGGER = LogUtils.getLogger();
+@@ -51,16 +_,18 @@
      private static final Pattern SHA1 = Pattern.compile("^[a-fA-F0-9]{40}$");
      private static final Splitter COMMA_SPLITTER = Splitter.on(',').trimResults();
--    private static final Splitter COMMA_SPLITTER_NO_EMPTY = COMMA_SPLITTER.omitEmptyStrings();
+     private static final Splitter COMMA_SPLITTER_NO_EMPTY = COMMA_SPLITTER.omitEmptyStrings();
 +    public final boolean debug = this.get("debug", false); // CraftBukkit
      public static final String MANAGEMENT_SERVER_TLS_ENABLED_KEY = "management-server-tls-enabled";
      public static final String MANAGEMENT_SERVER_TLS_KEYSTORE_KEY = "management-server-tls-keystore";
@@ -24,11 +23,12 @@
 +    public final String serverName = this.get("server-name", "Unknown Server"); // Purpur - Bring back server name
      public final Settings<DedicatedServerProperties>.MutableValue<Boolean> allowFlight = this.getMutable("allow-flight", false);
      public final Settings<DedicatedServerProperties>.MutableValue<String> motd = this.getMutable("motd", "A Minecraft Server");
-+    public final boolean codeOfConduct = this.get("enable-code-of-conduct", false);
-+    public final Settings<DedicatedServerProperties>.MutableValue<String> motd = this.getMutable("motd", "A Minecraft Server");
-     public final String statusContactDetails = this.get("status-contact-details", "");
+-    public final String statusContactDetails = this.get("status-contact-details", "");
      public final boolean codeOfConduct = this.get("enable-code-of-conduct", false);
++    public final String statusContactDetails = this.get("status-contact-details", "");
      public final String bugReportLink = this.get("bug-report-link", "");
+     public final Settings<DedicatedServerProperties>.MutableValue<Boolean> forceGameMode = this.getMutable("force-gamemode", false);
+     public final Settings<DedicatedServerProperties>.MutableValue<Boolean> enforceWhitelist = this.getMutable("enforce-whitelist", false);
 @@ -110,7 +_,7 @@
      public final boolean broadcastRconToOps = this.get("broadcast-rcon-to-ops", true);
      public final boolean broadcastConsoleToOps = this.get("broadcast-console-to-ops", true);
@@ -38,7 +38,7 @@
      public final String regionFileComression = this.get("region-file-compression", "deflate");
      public final boolean enableJmxMonitoring = this.get("enable-jmx-monitoring", false);
      public final Settings<DedicatedServerProperties>.MutableValue<Boolean> enableStatus = this.getMutable("enable-status", true);
-@@ -125,21 +_,24 @@
+@@ -125,18 +_,21 @@
      public final DataPackConfig initialDataPackConfiguration;
      public final Settings<DedicatedServerProperties>.MutableValue<Integer> playerIdleTimeout = this.getMutable("player-idle-timeout", 0);
      public final Settings<DedicatedServerProperties>.MutableValue<Integer> statusHeartbeatInterval = this.getMutable("status-heartbeat-interval", 0);
@@ -49,6 +49,8 @@
 -    public final Settings<DedicatedServerProperties>.MutableValue<Integer> pauseWhenEmptySeconds = this.getMutable("pause-when-empty-seconds", 60);
 -    public final String allowedConnectionIds = this.get("allowed-connection-ids", "");
 -    public final int keyRotationPeriodSeconds = this.get("key-rotation-period-seconds", 60);
++    public final String allowedConnectionIds = this.get("allowed-connection-ids", ""); // NeoForge
++    public final int keyRotationPeriodSeconds = this.get("key-rotation-period-seconds", 60); // NeoForge
 +    public final Settings<DedicatedServerProperties>.MutableValue<Integer> pauseWhenEmptySeconds = this.getMutable("pause-when-empty-seconds", -1); // Paper - disable tick sleeping by default
      private final DedicatedServerProperties.WorldDimensionData worldDimensionData;
      public final WorldOptions worldOptions;
@@ -64,11 +66,6 @@
          String levelSeed = this.get("level-seed", "");
          boolean generateStructures = this.get("generate-structures", true);
          long seed = WorldOptions.parseSeed(levelSeed).orElse(WorldOptions.randomSeed());
-+        boolean generateStructures = this.get("generate-structures", true);
-+        long seed = WorldOptions.parseSeed(levelSeed).orElse(WorldOptions.randomSeed());
-         this.worldOptions = new WorldOptions(seed, generateStructures, false);
-         this.worldDimensionData = new DedicatedServerProperties.WorldDimensionData(
-             this.get("generator-settings", s -> GsonHelper.parse(!s.isEmpty() ? s : "{}"), new JsonObject()),
 @@ -157,14 +_,21 @@
              this.get("initial-enabled-packs", String.join(",", WorldDataConfiguration.DEFAULT.dataPacks().getEnabled())),
              this.get("initial-disabled-packs", String.join(",", WorldDataConfiguration.DEFAULT.dataPacks().getDisabled()))
@@ -99,12 +96,3 @@
      }
  
      private static @Nullable Component parseResourcePackPrompt(String prompt) {
-@@ -261,7 +_,7 @@
-         return false;
-     }
- 
--    public record WorldDimensionData(JsonObject generatorSettings, String levelType) {
-+    private record WorldDimensionData(JsonObject generatorSettings, String levelType) {
-         private static final Map<String, ResourceKey<WorldPreset>> LEGACY_PRESET_NAMES = Map.of(
-             "default", WorldPresets.NORMAL, "largebiomes", WorldPresets.LARGE_BIOMES
-         );

@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/projectile/hurtingprojectile/LargeFireball.java
 +++ b/net/minecraft/world/entity/projectile/hurtingprojectile/LargeFireball.java
-@@ -14,31 +_,44 @@
+@@ -14,31 +_,46 @@
  import net.minecraft.world.phys.EntityHitResult;
  import net.minecraft.world.phys.HitResult;
  import net.minecraft.world.phys.Vec3;
@@ -8,9 +8,11 @@
 +import org.bukkit.event.entity.ExplosionPrimeEvent;
  
  public class LargeFireball extends Fireball {
-     private static final byte DEFAULT_EXPLOSION_POWER = 1;
--    public int explosionPower = 1;
+-    private static final byte DEFAULT_EXPLOSION_POWER = 1;
+     public int explosionPower = 1;
  
++    private static final byte DEFAULT_EXPLOSION_POWER = 1;
++
      public LargeFireball(EntityType<? extends LargeFireball> type, Level level) {
          super(type, level);
 +        isIncendiary = (level instanceof ServerLevel serverlevel) && serverlevel.getGameRules().get(GameRules.MOB_GRIEFING, serverlevel.purpurConfig.fireballsMobGriefingOverride); // CraftBukkit // Purpur - Add mobGriefing override to everything affected
@@ -42,8 +44,9 @@
          }
      }
  
-     private void explode(ServerLevel serverLevel) {
+-    private void explode(ServerLevel serverLevel) {
 -        boolean grief = serverLevel.getGameRules().get(GameRules.MOB_GRIEFING);
++    public void explode(ServerLevel serverLevel) {
 +        // TODO 1.19.3: The creation of Level.ExplosionInteraction means this code path will fire EntityMobGriefingEvent twice. Should we try and fix it? -SS
 +        boolean grief = net.neoforged.neoforge.event.EventHooks.canEntityGrief(serverLevel, this.getOwner());
          this.level().explode(this, this.getX(), this.getY(), this.getZ(), this.explosionPower, grief, Level.ExplosionInteraction.MOB);
