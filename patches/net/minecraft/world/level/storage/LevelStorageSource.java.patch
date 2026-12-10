@@ -153,7 +153,36 @@
              this.saveLevelData(root);
          }
  
-@@ -602,6 +_,11 @@
+@@ -588,20 +_,38 @@
+ 
+         private void saveLevelData(CompoundTag root) {
+             Path worldDir = this.levelDirectory.path();
++            Path dataFile = null;
+ 
+             try {
+-                Path dataFile = Files.createTempFile(worldDir, "level", ".dat");
++                dataFile = Files.createTempFile(worldDir, "level", ".dat");
+                 NbtIo.writeCompressed(root, dataFile);
+                 Path oldDataFile = this.levelDirectory.oldDataFile();
+                 Path currentFile = this.levelDirectory.dataFile();
+-                Util.safeReplaceFile(currentFile, dataFile, oldDataFile);
++                // Youer start - safeReplaceFile swallows failures, which turns a broken save into an infinite per-tick retry
++                if (!Util.safeReplaceOrMoveFile(currentFile, dataFile, oldDataFile, false)) {
++                    throw new IOException("Failed to replace " + currentFile + " with " + dataFile);
++                }
++                dataFile = null;
+             } catch (Exception e) {
+                 LevelStorageSource.LOGGER.error("Failed to save level {}", worldDir, e);
++            } finally {
++                if (dataFile != null) {
++                    try {
++                        Files.deleteIfExists(dataFile);
++                    } catch (IOException ignored) {
++                    }
++                }
+             }
++            // Youer end
+         }
  
          public Optional<Path> getIconFile() {
              return !this.lock.isValid() ? Optional.empty() : Optional.of(this.levelDirectory.iconFile());

@@ -1,19 +1,77 @@
 --- a/net/minecraft/core/dispenser/IgniteDispenseBehavior.java
 +++ b/net/minecraft/core/dispenser/IgniteDispenseBehavior.java
-@@ -53,11 +_,14 @@
+@@ -33,7 +_,12 @@
+         Direction facing = source.state().getValue(DispenserBlock.FACING);
+         BlockPos targetPos = source.pos().relative(facing);
+         BlockState target = level.getBlockState(targetPos);
+-        if (tryIgnite(dispensed, level, targetPos, facing, target)) {
++        // Paper start - Call BlockDispenseEvent
++        final DispenseBehavior.DispenseResult[] res = new DispenseBehavior.DispenseResult[]{null};
++        final boolean ignitionResult = tryIgnite(dispensed, level, targetPos, facing, target, source, this, res);
++        if (res[0] != null) return res[0];
++        if (ignitionResult) {
++        // Paper end - Call BlockDispenseEvent
+             dispensed.hurtAndBreak(1, level, null, var0 -> {});
+             return DispenseBehavior.DispenseResult.success(dispensed);
+         } else {
+@@ -46,18 +_,37 @@
+         FlintAndSteelItem.playSound(source.level(), source.pos().relative(source.state().getValue(DispenserBlock.FACING)), SoundSource.BLOCKS);
+     }
+ 
+-    private static boolean tryIgnite(ItemStack dispensed, ServerLevel level, BlockPos targetPos, Direction facing, BlockState target) {
+-        if (tryIgniteExplosiveEntities(level, targetPos)) {
++    private static boolean tryIgnite(ItemStack dispensed, ServerLevel level, BlockPos targetPos, Direction facing, BlockState target,
++            BlockSource source, DispenseBehavior dispenseBehavior, DispenseBehavior.DispenseResult[] res) {
++        if (tryIgniteExplosiveEntities(level, targetPos, () -> (res[0] = org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockDispenseEvent(source, targetPos, dispensed, dispenseBehavior)) == null)) {
+             return true;
+         } else if (BaseFireBlock.canBePlacedAt(level, targetPos, facing)) {
++            // Paper start - Call BlockDispenseEvent
++            res[0] = org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockDispenseEvent(source, targetPos, dispensed, dispenseBehavior);
++            if (res[0] != null) return false;
++            // Paper end - Call BlockDispenseEvent
++            if (!org.bukkit.craftbukkit.event.CraftEventFactory.callBlockIgniteEvent(level, targetPos, source.pos()).isCancelled()) { // Paper - Ignition by dispensing flint and steel
              level.setBlockAndUpdate(targetPos, BaseFireBlock.getState(level, targetPos));
              level.gameEvent(null, GameEvent.BLOCK_PLACE, targetPos);
++            } // Paper - Ignition by dispensing flint and steel
              return true;
 -        } else if (CampfireBlock.canLight(target) || CandleBlock.canLight(target) || CandleCakeBlock.canLight(target)) {
 +        }
 +        BlockState modifiedState = target.getToolModifiedState(new net.minecraft.world.item.context.UseOnContext(level, null, net.minecraft.world.InteractionHand.MAIN_HAND, dispensed, new net.minecraft.world.phys.BlockHitResult(net.minecraft.world.phys.Vec3.atCenterOf(targetPos), facing.getOpposite(), targetPos, false)), net.neoforged.neoforge.common.ItemAbilities.FIRESTARTER_LIGHT, false);
 +        if (modifiedState != null) {
++            // Paper start - Call BlockDispenseEvent
++            res[0] = org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockDispenseEvent(source, targetPos, dispensed, dispenseBehavior);
++            if (res[0] != null) return false;
++            // Paper end - Call BlockDispenseEvent
              level.setBlockAndUpdate(targetPos, target.setValue(BlockStateProperties.LIT, true));
              level.gameEvent(null, GameEvent.BLOCK_CHANGE, targetPos);
              return true;
 -        } else if (target.getBlock() instanceof TntBlock && TntBlock.prime(level, targetPos, null, dispensed)) {
 +        } else if (target.isFlammable(level, targetPos, facing.getOpposite()) && target.onCaughtFire(level, targetPos, facing.getOpposite(), null, dispensed)) { // Neo: allow any flammable block to be triggered
++            // Paper start - Call BlockDispenseEvent / TNTPrimeEvent
++            if (target.getBlock() instanceof TntBlock && !org.bukkit.craftbukkit.event.CraftEventFactory.callTNTPrimeEvent(level, targetPos, org.bukkit.event.block.TNTPrimeEvent.PrimeCause.DISPENSER, null, source.pos())) {
++                return false;
++            }
++            // Paper end - Call BlockDispenseEvent / TNTPrimeEvent
 +            if (target.getBlock() instanceof TntBlock)
              level.removeBlock(targetPos, false);
              return true;
          } else {
+@@ -65,9 +_,16 @@
+         }
+     }
+ 
+-    private static boolean tryIgniteExplosiveEntities(ServerLevel level, BlockPos pos) {
++    private static boolean tryIgniteExplosiveEntities(ServerLevel level, BlockPos pos, java.util.function.BooleanSupplier eventSupplier) {
+         List<SulfurCube> entities = level.getEntitiesOfClass(SulfurCube.class, new AABB(pos), SulfurCube::canExplode);
+-        return entities.isEmpty() ? false : entities.getFirst().primeTime(false);
++        // Paper start - call BlockDispenseEvent
++        if (entities.isEmpty()) return false;
++        // If the event was canceled, we return true and stop further event calls.
++        // Vanilla would only consider other flint and steel dispense behaviors if no sulfur cube was in the AABB
++        // that could explode, which was not the case.
++        if (!eventSupplier.getAsBoolean()) return true;
++        // Paper end - call BlockDispenseEvent
++        return entities.getFirst().primeTime(false);
+     }
+ 
+     @Override

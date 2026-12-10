@@ -68,6 +68,20 @@
          this.setLightCorrect(protoChunk.isLightCorrect());
          this.markUnsaved();
      }
+@@ -173,6 +_,13 @@
+         }
+     }
+ 
++    // Paper start
++    @Override
++    public long getInhabitedTime() {
++        return this.level.paperConfig().chunks.fixedChunkInhabitedTime < 0 ? super.getInhabitedTime() : this.level.paperConfig().chunks.fixedChunkInhabitedTime;
++    }
++    // Paper end
++
+     @Override
+     public void markUnsaved() {
+         boolean wasUnsaved = this.isUnsaved();
 @@ -207,10 +_,50 @@
  
      @Override
@@ -123,7 +137,7 @@
          try {
              int sectionIndex = this.getSectionIndex(y);
              if (sectionIndex >= 0 && sectionIndex < this.sections.length) {
-@@ -281,7 +_,8 @@
+@@ -281,10 +_,11 @@
              this.level.getChunkSource().onSectionEmptinessChanged(this.chunkPos.x(), SectionPos.blockToSectionCoord(y), this.chunkPos.z(), isEmpty);
          }
  
@@ -132,7 +146,11 @@
 +        if (LightEngine.hasDifferentLightProperties(this, pos, oldState, state)) {
              ProfilerFiller profiler = Profiler.get();
              profiler.push("updateSkyLightSources");
-             this.skyLightSources.update(this, localX, y, localZ);
+-            this.skyLightSources.update(this, localX, y, localZ);
++            // Paper - rewrite chunk system
+             profiler.popPush("queueCheckLight");
+             this.level.getChunkSource().getLightEngine().checkBlock(pos);
+             profiler.pop();
 @@ -312,7 +_,8 @@
              return null;
          }

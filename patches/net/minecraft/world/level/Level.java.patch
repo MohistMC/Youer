@@ -26,7 +26,7 @@
      private long subTickCount;
  
 +    // CraftBukkit start
-+    private final org.bukkit.craftbukkit.CraftWorld world = null;
++    private org.bukkit.craftbukkit.CraftWorld world;
 +    public org.bukkit.generator.@org.jspecify.annotations.Nullable ChunkGenerator generator;
 +    public boolean captureBlockStates = false;
 +    public boolean captureTreeGeneration = false;
@@ -37,14 +37,14 @@
 +    public boolean populating;
 +    public int currentPrimedTnt = 0;
 +    // Paper start - add paper world config
-+    private final io.papermc.paper.configuration.WorldConfiguration paperConfig = io.papermc.paper.configuration.PaperConfigurations.createWorldDefaultsForTesting();
++    private final io.papermc.paper.configuration.WorldConfiguration paperConfig;
 +    public final io.papermc.paper.antixray.ChunkPacketBlockController chunkPacketBlockController; // Paper - Anti-Xray
 +    public io.papermc.paper.configuration.WorldConfiguration paperConfig() {
 +        return this.paperConfig;
 +    }
 +    // Paper end - add paper world config
 +    // Purpur start - Purpur config files
-+    public final org.purpurmc.purpur.PurpurWorldConfig purpurConfig = new org.purpurmc.purpur.PurpurWorldConfig("world", org.bukkit.World.Environment.NORMAL, net.kyori.adventure.key.Key.key("minecraft", "overworld")); // Purpur
++    public final org.purpurmc.purpur.PurpurWorldConfig purpurConfig;
 +    public final org.spigotmc.SpigotWorldConfig spigotConfig;
 +    private com.google.common.cache.Cache<BreedingCooldownPair, Object> playerBreedingCooldowns; // Purpur
 +    public int wakeupInactiveRemainingVillagers;
@@ -112,9 +112,29 @@
      protected Level(
          WritableLevelData levelData,
          ResourceKey<Level> dimension,
-@@ -139,6 +_,11 @@
+@@ -138,7 +_,31 @@
+         boolean isClientSide,
          int maxChainedNeighborUpdates
      ) {
++        this(levelData, dimension, registryAccess, dimensionTypeRegistration, isClientSide, maxChainedNeighborUpdates,
++            io.papermc.paper.configuration.PaperConfigurations::createWorldDefaultsForTesting, "world",
++            org.bukkit.World.Environment.NORMAL, net.kyori.adventure.key.Key.key("minecraft", "overworld"));
++    }
++
++    protected Level(
++        WritableLevelData levelData,
++        ResourceKey<Level> dimension,
++        RegistryAccess registryAccess,
++        Holder<DimensionType> dimensionTypeRegistration,
++        boolean isClientSide,
++        int maxChainedNeighborUpdates,
++        java.util.function.Supplier<io.papermc.paper.configuration.WorldConfiguration> paperWorldConfigCreator, // Paper - create per world config
++        String bukkitName, // Purpur - Purpur config files
++        org.bukkit.World.Environment environment, // Purpur - Purpur config files
++        net.kyori.adventure.key.Key worldKey // Purpur - Purpur config files
++    ) {
++        this.paperConfig = paperWorldConfigCreator.get(); // Paper - create per world config
++        this.purpurConfig = new org.purpurmc.purpur.PurpurWorldConfig(bukkitName, environment, worldKey); // Purpur - Purpur config files
          this.levelData = levelData;
 +        this.spigotConfig = new org.spigotmc.SpigotWorldConfig(
 +            ((net.minecraft.world.level.storage.ServerLevelData) levelData).getLevelName(),
@@ -124,7 +144,7 @@
          this.dimensionTypeRegistration = dimensionTypeRegistration;
          this.dimension = dimension;
          this.isClientSide = isClientSide;
-@@ -147,6 +_,59 @@
+@@ -147,6 +_,63 @@
          this.registryAccess = registryAccess;
          this.palettedContainerFactory = PalettedContainerFactory.create(registryAccess);
          this.damageSources = new DamageSources(registryAccess);
@@ -152,6 +172,10 @@
 +
 +    public org.bukkit.craftbukkit.CraftWorld getWorld() {
 +        return this.world;
++    }
++
++    protected final void initCraftWorld(final org.bukkit.craftbukkit.CraftWorld world) {
++        this.world = world;
 +    }
 +
 +    public org.bukkit.craftbukkit.CraftServer getCraftServer() {
@@ -334,6 +358,48 @@
      }
  
      public void updatePOIOnBlockStateChange(BlockPos pos, BlockState oldState, BlockState newState) {
+@@ -268,13 +_,37 @@
+             return false;
+         }
+ 
+-        blockState.getBlock().spawnDestroyParticles(this, pos, blockState);
++        // Paper start - BlockDestroyEvent
++        FluidState fluidState = this.getFluidState(pos);
++        boolean playEffect = true;
++        BlockState effectType = blockState;
++        BlockEntity blockEntity = blockState.hasBlockEntity() ? this.getBlockEntity(pos) : null;
++        boolean hasListeners = com.destroystokyo.paper.event.block.BlockDestroyEvent.getHandlerList().getRegisteredListeners().length > 0;
++        int xp = 0;
++        if (hasListeners) {
++            xp = blockState.getExpDrop(this, pos, blockEntity, breaker, ItemStack.EMPTY);
++            com.destroystokyo.paper.event.block.BlockDestroyEvent event = new com.destroystokyo.paper.event.block.BlockDestroyEvent(org.bukkit.craftbukkit.block.CraftBlock.at(this, pos), fluidState.createLegacyBlock().asBlockData(), effectType.asBlockData(), xp, dropResources);
++            if (!event.callEvent()) {
++                return false;
++            }
++            effectType = ((org.bukkit.craftbukkit.block.data.CraftBlockData) event.getEffectBlock()).getState();
++            playEffect = event.playEffect();
++            dropResources = event.willDrop();
++            xp = event.getExpToDrop();
++        }
++        // Paper end - BlockDestroyEvent
++        if (playEffect) { // Paper - BlockDestroyEvent
++            effectType.getBlock().spawnDestroyParticles(this, pos, effectType); // Paper - BlockDestroyEvent
++        }
++
+         if (dropResources) {
+-            BlockEntity blockEntity = blockState.hasBlockEntity() ? this.getBlockEntity(pos) : null;
+-            Block.dropResources(blockState, this, pos, blockEntity, breaker, ItemStack.EMPTY);
++            if (hasListeners) {
++                Block.dropResources(blockState, this, pos, blockEntity, breaker, ItemStack.EMPTY, xp); // Paper - Properly handle xp dropping
++            } else {
++                Block.dropResources(blockState, this, pos, blockEntity, breaker, ItemStack.EMPTY);
++            }
+         }
+ 
+-        FluidState fluidState = this.getFluidState(pos);
+         boolean destroyed = this.setBlock(pos, fluidState.createLegacyBlock(), 3, updateLimit);
+         if (destroyed) {
+             this.gameEvent(GameEvent.BLOCK_DESTROY, pos, GameEvent.Context.of(breaker, blockState));
 @@ -288,10 +_,15 @@
  
      public abstract void sendBlockUpdated(BlockPos pos, BlockState old, BlockState current, @Block.UpdateFlags int updateFlags);

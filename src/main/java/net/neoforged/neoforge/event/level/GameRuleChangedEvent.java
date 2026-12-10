@@ -36,7 +36,7 @@ public final class GameRuleChangedEvent extends Event {
     }
 
     public GameRules getGameRules() {
-        return server.getGameRules();
+        return server.getGlobalGameRules(); // Paper - per-level GameRules
     }
 
     public GameRule<?> getGameRule() {

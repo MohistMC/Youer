@@ -1,5 +1,23 @@
 --- a/net/minecraft/commands/SuggestionBox.java
 +++ b/net/minecraft/commands/SuggestionBox.java
+@@ -10,13 +_,17 @@
+ import com.mojang.brigadier.builder.ArgumentBuilder;
+ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
+ import com.mojang.brigadier.builder.RequiredArgumentBuilder;
++import com.mojang.brigadier.context.CommandContext;
+ import com.mojang.brigadier.context.CommandContextBuilder;
+ import com.mojang.brigadier.context.ParsedArgument;
++import com.mojang.brigadier.exceptions.CommandSyntaxException;
+ import com.mojang.brigadier.suggestion.SuggestionProvider;
+ import com.mojang.brigadier.suggestion.Suggestions;
++import com.mojang.brigadier.suggestion.SuggestionsBuilder;
+ import com.mojang.brigadier.tree.ArgumentCommandNode;
+ import com.mojang.brigadier.tree.CommandNode;
+ import com.mojang.brigadier.tree.RootCommandNode;
++import java.util.Collection;
+ import java.util.HashMap;
+ import java.util.Map;
+ import java.util.concurrent.CompletableFuture;
 @@ -35,12 +_,33 @@
  import org.jspecify.annotations.Nullable;
  
@@ -160,3 +178,46 @@
                  if (builder.getRedirect() != null) {
                      builder.redirect(converted.get(builder.getRedirect()));
                  }
+@@ -230,7 +_,41 @@
+ 
+         @Override
+         protected ArgumentType<?> convert(ArgumentType<?> type) {
+-            return SerializableArgument.castOrThrow(type);
++            if (type instanceof SerializableArgument.BrigadierWrapper<?>) {
++                return SerializableArgument.castOrThrow(type);
++            }
++            // Youer: command classes that NeoForge keeps on the plain brigadier argument types are not serializable
++            // arguments, so wrap them instead of failing the whole command tree build.
++            return new DelegatingArgumentType<>(type);
++        }
++    }
++
++    /// Youer: adapter allowing plain brigadier argument types to take part in the suggestion tree.
++    private static final class DelegatingArgumentType<T> implements ArgumentType<T> {
++        private final ArgumentType<T> original;
++
++        private DelegatingArgumentType(ArgumentType<T> original) {
++            this.original = original;
++        }
++
++        @Override
++        public T parse(StringReader reader) throws CommandSyntaxException {
++            return this.original.parse(reader);
++        }
++
++        @Override
++        public <S> T parse(StringReader reader, S source) throws CommandSyntaxException {
++            return this.original.parse(reader);
++        }
++
++        @Override
++        public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
++            return this.original.listSuggestions(context, builder);
++        }
++
++        @Override
++        public Collection<String> getExamples() {
++            return this.original.getExamples();
+         }
+     }
+ }

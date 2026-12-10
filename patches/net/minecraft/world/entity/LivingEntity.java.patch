@@ -598,7 +598,7 @@
          if (damage < 0.0F) {
              damage = 0.0F;
          }
-@@ -1228,27 +_,38 @@
+@@ -1228,27 +_,45 @@
          if (Float.isNaN(damage) || Float.isInfinite(damage)) {
              damage = Float.MAX_VALUE;
          }
@@ -635,6 +635,13 @@
              this.hurtTime = this.hurtDuration;
          }
 +        performSideEffects = this.damageContainers.peek().shouldCauseSideEffects();
++
++        // Paper start - skip vanilla damage tick when shield-blocked
++        if (!this.level().isClientSide() && !io.papermc.paper.configuration.GlobalConfiguration.get().unsupportedSettings.skipVanillaDamageTickWhenShieldBlocked && blocked) {
++            this.damageCooldownTime = 0;
++            this.invulnerableTime = 0;
++        }
++        // Paper end - skip vanilla damage tick when shield-blocked
  
          this.resolveMobResponsibleForDamage(source);
          this.resolvePlayerResponsibleForDamage(source);
@@ -749,16 +756,65 @@
  
      private boolean checkTotemDeathProtection(DamageSource killingDamage) {
          if (killingDamage.is(DamageTypeTags.BYPASSES_INVULNERABILITY)) {
-@@ -1419,7 +_,7 @@
+@@ -1416,26 +_,47 @@
+         ItemStack protectionItem = null;
+         DeathProtection protection = null;
+ 
++        // CraftBukkit start
++        InteractionHand usedHand = null;
++        ItemStack itemStack = ItemStack.EMPTY;
          for (InteractionHand hand : InteractionHand.values()) {
-             ItemStack itemStack = this.getItemInHand(hand);
+-            ItemStack itemStack = this.getItemInHand(hand);
++            itemStack = this.getItemInHand(hand);
              protection = itemStack.get(DataComponents.DEATH_PROTECTION);
 -            if (protection != null) {
 +            if (protection != null && net.neoforged.neoforge.common.CommonHooks.onLivingUseTotem(this, killingDamage, itemStack, hand)) {
++                usedHand = hand;
                  protectionItem = itemStack.copy();
++                break;
++            }
++        }
++
++        final org.bukkit.inventory.EquipmentSlot handSlot = (usedHand != null) ? org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(usedHand) : null;
++        final org.bukkit.event.entity.EntityResurrectEvent event = new org.bukkit.event.entity.EntityResurrectEvent(this.getBukkitEntity(), handSlot);
++        event.setCancelled(protectionItem == null);
++        this.level().getCraftServer().getPluginManager().callEvent(event);
++        if (event.isCancelled()) {
++            // Set death protection to null as the event was cancelled. Prevent any attempt at resurrection.
++            protection = null;
++        } else {
++            if (!itemStack.isEmpty() && protectionItem != null) {
                  itemStack.shrink(1);
-                 break;
-@@ -1490,6 +_,10 @@
+-                break;
+-            }
+-        }
+-
+-        if (protectionItem != null) {
+-            if (this instanceof ServerPlayer player) {
++            }
++            // Paper start - fix NPE when pre-cancelled EntityResurrectEvent is uncancelled
++            if (protection == null) {
++                protection = DeathProtection.TOTEM_OF_UNDYING;
++            }
++            // Paper end - fix NPE when pre-cancelled EntityResurrectEvent is uncancelled
++            if (protectionItem != null && this instanceof final ServerPlayer player) {
++                // CraftBukkit end
+                 player.awardStat(Stats.ITEM_USED.get(protectionItem.getItem()));
+                 CriteriaTriggers.USED_TOTEM.trigger(player, protectionItem);
+                 protectionItem.causeUseVibration(this, GameEvent.ITEM_INTERACT_FINISH);
+             }
+ 
+             this.setHealth(1.0F);
+-            protection.applyEffects(protectionItem, this);
+-            this.level().broadcastEntityEvent(this, (byte)35);
++            if (protectionItem != null) {
++                protection.applyEffects(protectionItem, this);
++                this.level().broadcastEntityEvent(this, (byte)35);
++            }
+         }
+ 
+         return protection != null;
+@@ -1490,30 +_,57 @@
  
      public void die(DamageSource source) {
          if (!this.isRemoved() && !this.dead) {
@@ -768,7 +824,69 @@
 +            }
              Entity sourceEntity = source.getEntity();
              LivingEntity killer = this.getKillCredit();
-             if (killer != null) {
+-            if (killer != null) {
+-                killer.awardKillScore(this, source);
+-            }
+-
+-            if (this.isSleeping()) {
+-                this.stopSleeping();
+-            }
+-
+-            this.stopUsingItem();
+-            if (!this.level().isClientSide() && this.hasCustomName()) {
+-                LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
+-            }
+-
+-            this.handleKillingBlow();
++            Runnable afterEvent = () -> { // Paper
++                if (killer != null) {
++                    killer.awardKillScore(this, source);
++                }
++
++                if (this.isSleeping()) {
++                    this.stopSleeping();
++                }
++
++                this.stopUsingItem();
++                if (!this.level().isClientSide() && this.hasCustomName()) {
++                    if (io.papermc.paper.configuration.GlobalConfiguration.get().logging.namedLivingEntityDeaths) LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
++                }
++
++                this.handleKillingBlow();
++            }; // Paper
+             if (this.level() instanceof ServerLevel serverLevel) {
++                // Paper start
++                this.deathDropItems = new java.util.ArrayList<>();
++                if (sourceEntity != null) {
++                    sourceEntity.killedEntityPreEvent(serverLevel, this, source); // safe to ignore the boolean if always true
++                }
++                this.dropAllDeathLoot(serverLevel, source);
++                org.bukkit.event.entity.EntityDeathEvent deathEvent = org.bukkit.craftbukkit.event.CraftEventFactory.callEntityDeathEvent(serverLevel, this, source, this.deathDropItems, true);
++                this.deathDropItems = null;
++                if (deathEvent.isCancelled()) {
++                    this.dead = false;
++                    this.postDeathEventTasks.clear();
++                    this.setHealth((float) deathEvent.getReviveHealth());
++                    return;
++                }
++
++                afterEvent.run();
++                // Paper end
++
+                 if (sourceEntity == null || sourceEntity.killedEntity(serverLevel, this, source)) {
+                     this.gameEvent(GameEvent.ENTITY_DIE);
+-                    this.dropAllDeathLoot(serverLevel, source);
++                    this.postDeathEventTasks.forEach(Runnable::run); // Paper
+                     this.createWitherRose(killer);
+                 }
+ 
++                this.postDeathEventTasks.clear(); // Paper
+                 this.level().broadcastEntityEvent(this, (byte)3);
++            } else {
++                afterEvent.run();
+             }
+ 
+             this.setPose(Pose.DYING);
 @@ -1528,7 +_,7 @@
          if (this.level() instanceof ServerLevel serverLevel) {
              boolean var6 = false;
@@ -1226,14 +1344,75 @@
              );
              this.setDeltaMovement(this.getDeltaMovement().multiply(0.6, 1.0, 0.6));
          }
-@@ -2951,6 +_,7 @@
+@@ -2946,21 +_,47 @@
+ 
+     protected @Nullable Map<EquipmentSlot, ItemStack> collectEquipmentChanges(Map<EquipmentSlot, ItemStack> lastEquipmentItems) {
+         Map<EquipmentSlot, ItemStack> changedItems = null;
++        // Paper start - EntityEquipmentChangedEvent
++        record EquipmentChangeImpl(org.bukkit.inventory.ItemStack oldItem, org.bukkit.inventory.ItemStack newItem) implements io.papermc.paper.event.entity.EntityEquipmentChangedEvent.EquipmentChange {
++            @Override
++            public org.bukkit.inventory.ItemStack oldItem() {
++                return this.oldItem.clone();
++            }
++
++            @Override
++            public org.bukkit.inventory.ItemStack newItem() {
++                return this.newItem.clone();
++            }
++        }
++        Map<org.bukkit.inventory.EquipmentSlot, io.papermc.paper.event.entity.EntityEquipmentChangedEvent.EquipmentChange> equipmentChanges = null;
++        // Paper end - EntityEquipmentChangedEvent
+ 
+         for (EquipmentSlot slot : EquipmentSlot.VALUES) {
              ItemStack previous = lastEquipmentItems.get(slot);
              ItemStack current = this.getItemBySlot(slot);
              if (this.equipmentHasChanged(previous, current)) {
 +                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.living.LivingEquipmentChangeEvent(this, slot, previous, current));
++                // Paper start - EntityEquipmentChangedEvent, PlayerArmorChangeEvent
++                final org.bukkit.inventory.ItemStack oldItem = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(previous);
++                final org.bukkit.inventory.ItemStack newItem = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(current);
++                if (this instanceof ServerPlayer && slot.getType() == EquipmentSlot.Type.HUMANOID_ARMOR) {
++                    new com.destroystokyo.paper.event.player.PlayerArmorChangeEvent((org.bukkit.entity.Player)this.getBukkitEntity(), com.destroystokyo.paper.event.player.PlayerArmorChangeEvent.SlotType.valueOf(slot.name()), oldItem, newItem).callEvent();
++                }
++                // Paper end - EntityEquipmentChangedEvent, PlayerArmorChangeEvent
                  if (changedItems == null) {
                      changedItems = new EnumMap<>(EquipmentSlot.class);
++                    equipmentChanges = new EnumMap<>(org.bukkit.inventory.EquipmentSlot.class); // Paper - EntityEquipmentChangedEvent
                  }
+ 
+                 changedItems.put(slot, current);
++                equipmentChanges.put(org.bukkit.craftbukkit.CraftEquipmentSlot.getSlot(slot), new EquipmentChangeImpl(oldItem, newItem)); // Paper - EntityEquipmentChangedEvent
+                 AttributeMap attributes = this.getAttributes();
+                 if (!previous.isEmpty()) {
+                     this.stopLocationBasedEffects(previous, slot, attributes);
+                 }
+             }
++
++            new io.papermc.paper.event.entity.EntityEquipmentChangedEvent(this.getBukkitEntity(), equipmentChanges).callEvent(); // Paper - EntityEquipmentChangedEvent
+         }
+ 
+         if (changedItems != null) {
+@@ -3148,6 +_,20 @@
+ 
+         this.pushEntities();
+         profiler.pop();
++        // Paper start - Add EntityMoveEvent
++        if (((ServerLevel) this.level()).hasEntityMoveEvent && !(this instanceof Player)) {
++            if (this.xo != this.getX() || this.yo != this.getY() || this.zo != this.getZ() || this.yRotO != this.getYRot() || this.xRotO != this.getXRot()) {
++                org.bukkit.Location from = new org.bukkit.Location(this.level().getWorld(), this.xo, this.yo, this.zo, this.yRotO, this.xRotO);
++                org.bukkit.Location to = new org.bukkit.Location(this.level().getWorld(), this.getX(), this.getY(), this.getZ(), this.getYRot(), this.getXRot());
++                io.papermc.paper.event.entity.EntityMoveEvent event = new io.papermc.paper.event.entity.EntityMoveEvent(this.getBukkitEntity(), from, to.clone());
++                if (!event.callEvent()) {
++                    this.absSnapTo(from.getX(), from.getY(), from.getZ(), from.getYaw(), from.getPitch());
++                } else if (!to.equals(event.getTo())) {
++                    this.absSnapTo(event.getTo().getX(), event.getTo().getY(), event.getTo().getZ(), event.getTo().getYaw(), event.getTo().getPitch());
++                }
++            }
++        }
++        // Paper end - Add EntityMoveEvent
+         if (this.level() instanceof ServerLevel serverLevel && this.isSensitiveToWater() && this.isInWaterOrRain()) {
+             this.hurtServer(serverLevel, this.damageSources().drown(), 1.0F);
+         }
 @@ -3179,8 +_,12 @@
                  int freeFallInterval = checkFallFlyTicks / 10;
                  if (freeFallInterval % 2 == 0) {
@@ -1353,6 +1532,24 @@
              ? false
              : this.level().clip(new ClipContext(from, to, blockCollidingContext, fluidCollidingContext, this)).getType() == HitResult.Type.MISS;
      }
+@@ -3351,9 +_,16 @@
+ 
+     @Override
+     public boolean isPushable() {
++        // Paper start - Climbing should not bypass cramming gamerule
++        return this.isCollidable(this.level().paperConfig().collisions.fixClimbingBypassingCrammingRule);
++    }
++
++    @Override
++    public boolean isCollidable(boolean ignoreClimbing) {
++        // Paper end - Climbing should not bypass cramming gamerule
+         return !this.isAlwaysTicking() && this.level() instanceof ServerLevel level && !level.isPositionEntityTicking(this.blockPosition())
+             ? false
+-            : this.isAlive() && !this.isSpectator() && !this.onClimbable();
++            : this.isAlive() && !this.isSpectator() && (ignoreClimbing || !this.onClimbable());
+     }
+ 
+     @Override
 @@ -3414,8 +_,11 @@
  
      private void updatingUsingItem() {
@@ -1408,20 +1605,54 @@
              }
          }
      }
-@@ -3559,7 +_,8 @@
+@@ -3559,9 +_,41 @@
                  this.releaseUsingItem();
              } else {
                  if (!this.useItem.isEmpty() && this.isUsingItem()) {
 -                    ItemStack result = this.useItem.finishUsingItem(this.level(), this);
 +                    ItemStack copy = this.useItem.copy();
-+                    ItemStack result = net.neoforged.neoforge.event.EventHooks.onItemUseFinish(this, copy, this.getUseItemRemainingTicks(), this.useItem.finishUsingItem(this.level(), this));
++                    // CraftBukkit start - fire PlayerItemConsumeEvent
++                    ItemStack result;
++                    org.bukkit.event.player.PlayerItemConsumeEvent event = null; // Paper
++                    if (this instanceof ServerPlayer serverPlayer) {
++                        org.bukkit.inventory.ItemStack craftItem = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(this.useItem);
++                        org.bukkit.inventory.EquipmentSlot handSlot = org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(hand);
++                        event = new org.bukkit.event.player.PlayerItemConsumeEvent((org.bukkit.entity.Player)this.getBukkitEntity(), craftItem, handSlot); // Paper
++                        this.level().getCraftServer().getPluginManager().callEvent(event);
++
++                        if (event.isCancelled()) {
++                            net.minecraft.world.item.component.Consumable consumable = this.useItem.get(DataComponents.CONSUMABLE);
++                            if (consumable != null) {
++                                consumable.cancelUsingItem(serverPlayer, this.useItem);
++                            }
++                            serverPlayer.containerMenu.forceHeldSlot(hand);
++                            serverPlayer.getBukkitEntity().updateScaledHealth();
++                            this.stopUsingItem(); // Paper - event is using an item, clear active item to reset its use
++                            return;
++                        }
++
++                        result = (craftItem.equals(event.getItem())) ? this.useItem.finishUsingItem(this.level(), this) : org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItem()).finishUsingItem(this.level(), this);
++                    } else {
++                        result = this.useItem.finishUsingItem(this.level(), this);
++                    }
++                    // Paper start - save the default replacement item and change it if necessary
++                    if (event != null && event.getReplacement() != null) {
++                        result = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getReplacement());
++                    }
++                    // Paper end
++                    // CraftBukkit end
++                    result = net.neoforged.neoforge.event.EventHooks.onItemUseFinish(this, copy, this.getUseItemRemainingTicks(), result);
                      if (result != this.useItem) {
                          this.setItemInHand(hand, result);
++                        if (event != null && event.getReplacement() != null && this instanceof final ServerPlayer player) player.containerMenu.forceHeldSlot(hand); // Paper - Fix inventory desync
                      }
-@@ -3593,7 +_,13 @@
+ 
+                     this.stopUsingItem();
+@@ -3593,7 +_,14 @@
          ItemStack itemInUsedHand = this.getItemInHand(this.getUsedItemHand());
          if (!this.useItem.isEmpty() && ItemStack.isSameItem(itemInUsedHand, this.useItem)) {
              this.useItem = itemInUsedHand;
++            if (this instanceof ServerPlayer) new io.papermc.paper.event.player.PlayerStopUsingItemEvent((org.bukkit.entity.Player) getBukkitEntity(), org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(this.useItem), getTicksUsingItem()).callEvent(); // Paper - Add PlayerStopUsingItemEvent
 +            if (!net.neoforged.neoforge.event.EventHooks.onUseItemStop(this, useItem, this.getUseItemRemainingTicks())) {
 +            ItemStack copy = this instanceof Player ? useItem.copy() : null;
              this.useItem.releaseUsing(this.level(), this, this.getUseItemRemainingTicks());

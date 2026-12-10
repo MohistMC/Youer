@@ -35,10 +35,20 @@
          int size = this.getSize();
          if (!this.level().isClientSide() && size > 1 && this.isDeadOrDying()) {
              float width = this.getDimensions(this.getPose()).width();
-@@ -192,15 +_,28 @@
+@@ -192,15 +_,38 @@
              int count = this.getSplitCount();
              PlayerTeam team = this.getTeam();
  
++            // Paper start - call SlimeSplitEvent
++            org.bukkit.event.entity.SlimeSplitEvent event = new org.bukkit.event.entity.SlimeSplitEvent((org.bukkit.entity.AbstractCubeMob) this.getBukkitEntity(), count);
++            if (event.callEvent() && event.getCount() > 0) {
++                count = event.getCount();
++            } else {
++                super.remove(reason);
++                return;
++            }
++            // Paper end - call SlimeSplitEvent
++
 +            // Neo: Children list for MobSplitEvent.
 +            var children = new java.util.ArrayList<net.minecraft.world.entity.Mob>();
 +            this.preventConversionSpawns = true;
@@ -190,3 +200,15 @@
                  && (this.cubeMob.onGround() || this.cubeMob.isInLiquid() || this.cubeMob.hasEffect(MobEffects.LEVITATION))
                  && this.cubeMob.getMoveControl() instanceof AbstractCubeMob.CubeMobMoveControl;
          }
+@@ -508,6 +_,11 @@
+             if (--this.nextRandomizeTime <= 0) {
+                 this.nextRandomizeTime = this.adjustedTickDelay(40 + this.cubeMob.getRandom().nextInt(60));
+                 this.chosenDegrees = this.cubeMob.getRandom().nextInt(360);
++                // Paper start - Slime pathfinder events
++                com.destroystokyo.paper.event.entity.SlimeChangeDirectionEvent event = new com.destroystokyo.paper.event.entity.SlimeChangeDirectionEvent((org.bukkit.entity.AbstractCubeMob) this.cubeMob.getBukkitEntity(), this.chosenDegrees);
++                if (!this.cubeMob.canWander || !event.callEvent()) return;
++                this.chosenDegrees = event.getNewYaw();
++                // Paper end - Slime pathfinder events
+             }
+ 
+             if (this.cubeMob.getMoveControl() instanceof AbstractCubeMob.CubeMobMoveControl cubeMobMoveControl) {

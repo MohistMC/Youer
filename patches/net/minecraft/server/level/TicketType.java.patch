@@ -1,15 +1,49 @@
 --- a/net/minecraft/server/level/TicketType.java
 +++ b/net/minecraft/server/level/TicketType.java
-@@ -7,7 +_,12 @@
+@@ -7,7 +_,46 @@
  import net.minecraft.core.Registry;
  import net.minecraft.core.registries.BuiltInRegistries;
  
 -public record TicketType(long timeout, @TicketType.Flags int flags) {
-+/// @param forceNaturalSpawning Neo: indicates whether a ticket of this type forces natural spawning
-+public record TicketType(long timeout, int flags, boolean forceNaturalSpawning) {
-+    public TicketType(long timeout, int flags) {
-+        this(timeout, flags, false);
++/// Neo: indicates whether a ticket of this type forces natural spawning
++public final class TicketType<T> implements ca.spottedleaf.moonrise.patches.chunk_system.ticket.ChunkSystemTicketType<T> { // Paper - rewrite chunk system
++    // Paper start - rewrite chunk system
++    private static final java.util.concurrent.atomic.AtomicLong ID_GENERATOR = new java.util.concurrent.atomic.AtomicLong();
++    private final long id = ID_GENERATOR.getAndIncrement();
++    private java.util.Comparator<T> identifierComparator;
++    private volatile long[] counterTypes;
++
++    @Override
++    public final long moonrise$getId() {
++        return this.id;
 +    }
++
++    @Override
++    public final java.util.Comparator<T> moonrise$getIdentifierComparator() {
++        return this.identifierComparator;
++    }
++
++    @Override
++    public final void moonrise$setIdentifierComparator(final java.util.Comparator<T> comparator) {
++        this.identifierComparator = comparator;
++    }
++
++    @Override
++    public final long[] moonrise$getCounterTypes() {
++        // need to lazy init this because we cannot check if we are FORCED during construction
++        final long[] types = this.counterTypes;
++        if (types != null) {
++            return types;
++        }
++
++        return this.counterTypes = ca.spottedleaf.moonrise.common.PlatformHooks.get().getCounterTypesUncached((TicketType)(Object)this);
++    }
++
++    @Override
++    public final void moonrise$setTimeout(final long to) {
++        this.timeout = to;
++    }
++    // Paper end - rewrite chunk system
 +
      public static final long NO_TIMEOUT = 0L;
      public static final int FLAG_PERSIST = 1;
@@ -26,13 +60,60 @@
  
      private static TicketType register(String name, long timeout, @TicketType.Flags int flags) {
          return Registry.register(BuiltInRegistries.TICKET_TYPE, name, new TicketType(timeout, flags));
-@@ -48,8 +_,16 @@
+@@ -48,8 +_,63 @@
          return (this.flags & 16) != 0;
      }
  
++    // Paper start - rewrite chunk system - convert to class
++    private long timeout;
++    private final int flags;
++    /// Neo: indicates whether a ticket of this type forces natural spawning
++    private final boolean forceNaturalSpawning;
++
++    public TicketType(long timeout, int flags) {
++        this(timeout, flags, false);
++    }
++
++    public TicketType(long timeout, int flags, boolean forceNaturalSpawning) {
++        this.timeout = timeout;
++        this.flags = flags;
++        this.forceNaturalSpawning = forceNaturalSpawning;
++    }
++
++    public int flags() {
++        return this.flags;
++    }
++
++    /// Neo: indicates whether a ticket of this type forces natural spawning
++    public boolean forceNaturalSpawning() {
++        return this.forceNaturalSpawning;
++    }
++
++    @Override
++    public boolean equals(Object obj) {
++        if (obj == this) return true;
++        if (obj == null || obj.getClass() != this.getClass()) return false;
++        var that = (TicketType) obj;
++        return this.timeout == that.timeout &&
++            this.flags == that.flags &&
++            this.forceNaturalSpawning == that.forceNaturalSpawning;
++    }
++
++    @Override
++    public int hashCode() {
++        return java.util.Objects.hash(this.timeout, this.flags, this.forceNaturalSpawning);
++    }
++
++    @Override
++    public String toString() {
++        return "TicketType[" +
++            "timeout=" + this.timeout + ", " +
++            "flags=" + this.flags + ']';
++    }
++    // Paper end - rewrite chunk system - convert to class
++
 +    // Paper start - chunk-gc config
 +    public static int PLUGIN_TYPE_TIMEOUT = 600;
-+    @Override
 +    public long timeout() {
 +        return this == PLUGIN ? PLUGIN_TYPE_TIMEOUT : this.timeout;
 +    }

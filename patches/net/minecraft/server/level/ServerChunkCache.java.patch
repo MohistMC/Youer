@@ -1,13 +1,16 @@
 --- a/net/minecraft/server/level/ServerChunkCache.java
 +++ b/net/minecraft/server/level/ServerChunkCache.java
-@@ -56,6 +_,7 @@
+@@ -56,8 +_,9 @@
  import org.slf4j.Logger;
  
  import net.neoforged.neoforge.common.extensions.IServerChunkCacheExtension;
 +import java.util.function.Supplier;
  
- public class ServerChunkCache extends ChunkSource implements IServerChunkCacheExtension {
+-public class ServerChunkCache extends ChunkSource implements IServerChunkCacheExtension {
++public class ServerChunkCache extends ChunkSource implements IServerChunkCacheExtension, ca.spottedleaf.moonrise.patches.chunk_system.world.ChunkSystemServerChunkCache {
      private static final Logger LOGGER = LogUtils.getLogger();
+     private final DistanceManager distanceManager;
+     public final ServerLevel level;
 @@ -68,6 +_,9 @@
      private final SavedDataStorage savedDataStorage;
      private final TicketStorage ticketStorage;
@@ -18,7 +21,7 @@
      private static final int CACHE_SIZE = 4;
      private final long[] lastChunkPos = new long[4];
      private final @Nullable ChunkStatus[] lastChunkStatus = new ChunkStatus[4];
-@@ -76,9 +_,16 @@
+@@ -76,9 +_,36 @@
      private final Set<ChunkHolder> chunkHoldersToBroadcast = new ReferenceOpenHashSet<>();
      @VisibleForDebug
      private NaturalSpawner.@Nullable SpawnState lastSpawnState;
@@ -26,6 +29,26 @@
 +    public final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<net.minecraft.world.level.chunk.LevelChunk> fullChunks = ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.createWithCapacity(ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.defaultCapacity(), 0.25f);
 +    public int getFullChunksCount() {
 +        return this.fullChunks.size();
++    }
++
++    @Override
++    public void moonrise$setFullChunk(final int chunkX, final int chunkZ, final net.minecraft.world.level.chunk.LevelChunk chunk) {
++        final long key = ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ);
++        if (chunk == null) {
++            this.fullChunks.remove(key);
++        } else {
++            this.fullChunks.put(key, chunk);
++        }
++    }
++
++    @Override
++    public final net.minecraft.world.level.chunk.LevelChunk moonrise$getFullChunkIfLoaded(final int chunkX, final int chunkZ) {
++        return this.fullChunks.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(chunkX, chunkZ));
++    }
++
++    @Override
++    public void moonrise$chunkHolderUnload(final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder chunkHolder) {
++        this.chunkHoldersToBroadcast.remove(chunkHolder.vanillaChunkHolder);
 +    }
 +    long chunkFutureAwaitCounter;
 +    // Paper end
@@ -112,31 +135,69 @@
          ChunkAccess chunk = chunkHolder.getChunkIfPresent(ChunkStatus.FULL);
          if (chunk != null) {
              this.storeInCache(pos, chunk, ChunkStatus.FULL);
-@@ -232,7 +_,15 @@
-         long key = pos.pack();
-         int targetTicketLevel = ChunkLevel.byStatus(targetStatus);
-         ChunkHolder chunkHolder = this.getVisibleChunkIfPresent(key);
+@@ -227,32 +_,43 @@
+         return serverFuture;
+     }
+ 
+-    private CompletableFuture<ChunkResult<ChunkAccess>> getChunkFutureMainThread(int x, int z, ChunkStatus targetStatus, boolean loadOrGenerate) {
+-        ChunkPos pos = new ChunkPos(x, z);
+-        long key = pos.pack();
+-        int targetTicketLevel = ChunkLevel.byStatus(targetStatus);
+-        ChunkHolder chunkHolder = this.getVisibleChunkIfPresent(key);
 -        if (loadOrGenerate) {
-+        // CraftBukkit start - don't add new ticket for currently unloading chunk
-+        boolean currentlyUnloading = false;
-+        if (chunkHolder != null) {
-+            FullChunkStatus oldChunkState = ChunkLevel.fullStatus(chunkHolder.moonrise$getRealChunkHolder().moonrise$getOldTicketLevel());
-+            FullChunkStatus currentChunkState = ChunkLevel.fullStatus(chunkHolder.getTicketLevel());
-+            currentlyUnloading = (oldChunkState.isOrAfter(FullChunkStatus.FULL) && !currentChunkState.isOrAfter(FullChunkStatus.FULL));
+-            this.addTicket(new Ticket(TicketType.UNKNOWN, targetTicketLevel), pos);
+-            if (this.chunkAbsent(chunkHolder, targetTicketLevel)) {
+-                ProfilerFiller profiler = Profiler.get();
+-                profiler.push("chunkLoad");
+-                this.runDistanceManagerUpdates();
+-                chunkHolder = this.getVisibleChunkIfPresent(key);
+-                profiler.pop();
+-                if (this.chunkAbsent(chunkHolder, targetTicketLevel)) {
+-                    throw (IllegalStateException)DevUtil.pauseInIde(new IllegalStateException("No chunk holder after ticket has been added"));
++    private CompletableFuture<ChunkResult<ChunkAccess>> getChunkFutureMainThread(final int x, final int z,
++                                                                                final ChunkStatus targetStatus, final boolean loadOrGenerate) {
++        ca.spottedleaf.moonrise.common.util.TickThread.ensureTickThread(this.level, x, z, "Scheduling chunk load off-main");
++
++        final int minLevel = ChunkLevel.byStatus(targetStatus);
++        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder chunkHolder =
++            ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level)
++                .moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(x, z);
++        final boolean needsFullScheduling = targetStatus == ChunkStatus.FULL
++            && (chunkHolder == null || !chunkHolder.getChunkStatus().isOrAfter(FullChunkStatus.FULL));
++
++        if ((chunkHolder == null || chunkHolder.getTicketLevel() > minLevel || needsFullScheduling) && !loadOrGenerate) {
++            return GenerationChunkHolder.UNLOADED_CHUNK_FUTURE;
 +        }
-+        if (loadOrGenerate && !currentlyUnloading) {
-+            // CraftBukkit end
-             this.addTicket(new Ticket(TicketType.UNKNOWN, targetTicketLevel), pos);
-             if (this.chunkAbsent(chunkHolder, targetTicketLevel)) {
-                 ProfilerFiller profiler = Profiler.get();
-@@ -251,8 +_,8 @@
-             : chunkHolder.scheduleChunkGenerationTask(targetStatus, this.chunkMap);
++
++        final ChunkAccess ifPresent = chunkHolder == null ? null : chunkHolder.getChunkIfPresent(targetStatus);
++        if (needsFullScheduling || ifPresent == null) {
++            final CompletableFuture<ChunkResult<ChunkAccess>> ret = new CompletableFuture<>();
++            final java.util.function.Consumer<ChunkAccess> complete = (final ChunkAccess chunk) -> {
++                if (chunk == null) {
++                    ret.complete(ChunkHolder.UNLOADED_CHUNK);
++                } else {
++                    ret.complete(ChunkResult.of(chunk));
+                 }
+-            }
++            };
++            ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level)
++                .moonrise$getChunkTaskScheduler().scheduleChunkLoad(
++                    x, z, targetStatus, true, ca.spottedleaf.concurrentutil.util.Priority.NORMAL, complete
++                );
++            return ret;
+         }
+-
+-        return this.chunkAbsent(chunkHolder, targetTicketLevel)
+-            ? GenerationChunkHolder.UNLOADED_CHUNK_FUTURE
+-            : chunkHolder.scheduleChunkGenerationTask(targetStatus, this.chunkMap);
++        return CompletableFuture.completedFuture(ChunkResult.of(ifPresent));
      }
  
 -    private boolean chunkAbsent(@Nullable ChunkHolder chunkHolder, int targetTicketLevel) {
 -        return chunkHolder == null || chunkHolder.getTicketLevel() > targetTicketLevel;
 +    private boolean chunkAbsent(final @Nullable ChunkHolder chunkHolder, final int targetTicketLevel) {
-+        return chunkHolder == null || chunkHolder.moonrise$getRealChunkHolder().moonrise$getOldTicketLevel() > targetTicketLevel; // CraftBukkit - using oldTicketLevel for isLoaded checks
++        return chunkHolder == null || chunkHolder.moonrise$getRealChunkHolder() == null
++            || chunkHolder.moonrise$getRealChunkHolder().moonrise$getOldTicketLevel() > targetTicketLevel; // CraftBukkit - using oldTicketLevel for isLoaded checks
      }
  
      @Override
@@ -325,7 +386,7 @@
          return this.chunkMap.getChunkDebugData(pos);
      }
  
-@@ -619,12 +_,18 @@
+@@ -619,12 +_,19 @@
  
          @Override
          protected boolean pollTask() {
@@ -335,7 +396,9 @@
              }
  
              ServerChunkCache.this.lightEngine.tryScheduleUpdate();
-             return super.pollTask();
+-            return super.pollTask();
++            // Paper - rewrite chunk system: drain chunk completion callbacks queued off-main
++            return super.pollTask() | ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)ServerChunkCache.this.level).moonrise$getChunkTaskScheduler().executeMainThreadTask();
 +            // CraftBukkit start - process pending Chunk loadCallback() and unloadCallback() after each run task
 +            } finally {
 +                ServerChunkCache.this.chunkMap.callbackExecutor.run();

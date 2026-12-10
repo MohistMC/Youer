@@ -970,6 +970,25 @@ public final class ChunkHolderManager {
         return this.getOrCreateChunkHolder(CoordinateUtils.getChunkKey(chunkX, chunkZ));
     }
 
+    /** Youer - lets the vanilla ticket tracker reuse a Moonrise-backed vanilla holder. */
+    public NewChunkHolder youer$getOrCreateChunkHolder(final int chunkX, final int chunkZ) {
+        final long position = CoordinateUtils.getChunkKey(chunkX, chunkZ);
+        final boolean hasTicketLock = this.ticketLockArea.isHeldByCurrentThread(chunkX, chunkZ);
+        final boolean hasScheduleLock = this.taskScheduler.schedulingLockArea.isHeldByCurrentThread(chunkX, chunkZ);
+        final ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock.Node ticketLock = hasTicketLock ? null : this.ticketLockArea.lock(chunkX, chunkZ, 0);
+        final ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock.Node scheduleLock = hasScheduleLock ? null : this.taskScheduler.schedulingLockArea.lock(chunkX, chunkZ, 0);
+        try {
+            return this.getOrCreateChunkHolder(position);
+        } finally {
+            if (scheduleLock != null) {
+                this.taskScheduler.schedulingLockArea.unlock(scheduleLock);
+            }
+            if (ticketLock != null) {
+                this.ticketLockArea.unlock(ticketLock);
+            }
+        }
+    }
+
     private NewChunkHolder getOrCreateChunkHolder(final long position) {
         final int chunkX = CoordinateUtils.getChunkX(position);
         final int chunkZ = CoordinateUtils.getChunkZ(position);

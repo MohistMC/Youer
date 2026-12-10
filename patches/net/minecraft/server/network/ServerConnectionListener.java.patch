@@ -39,7 +39,21 @@
                                      int rateLimitPacketsPerSecond = ServerConnectionListener.this.server.getRateLimitPacketsPerSecond();
                                      Connection connection = rateLimitPacketsPerSecond > 0
                                          ? new RateKickingConnection(rateLimitPacketsPerSecond)
-@@ -89,7 +_,8 @@
+@@ -80,16 +_,19 @@
+                                         pipeline.addLast("legacy_query", new LegacyQueryHandler(ServerConnectionListener.this.getServer(), connection));
+                                     }
+ 
+-                                    Connection.configureSerialization(pipeline, PacketFlow.SERVERBOUND, false, null);
+-                                    ServerConnectionListener.this.pendingConnections.add(connection);
+-                                    connection.configurePacketHandler(pipeline);
++                                    // Youer start - register handshake listener before any handler can flush the pipeline
+                                     connection.setListenerForServerboundHandshake(
+                                         new ServerHandshakePacketListenerImpl(ServerConnectionListener.this.server, connection)
+                                     );
++                                    Connection.configureSerialization(pipeline, PacketFlow.SERVERBOUND, false, null);
++                                    ServerConnectionListener.this.pendingConnections.add(connection);
++                                    connection.configurePacketHandler(pipeline);
++                                    // Youer end
                                  }
                              }
                          )

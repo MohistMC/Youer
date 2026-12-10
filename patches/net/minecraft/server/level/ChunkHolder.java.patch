@@ -92,7 +92,7 @@
 +
 +    @Override
 +    public final LevelChunk moonrise$getFullChunk() {
-+        if (this.newChunkHolder.isFullChunkReady()) {
++        if (this.newChunkHolder != null && this.newChunkHolder.isFullChunkReady()) {
 +            if (this.newChunkHolder.getCurrentChunk() instanceof LevelChunk levelChunk) {
 +                return levelChunk;
 +            } // else: race condition: chunk unload
@@ -144,7 +144,7 @@
 +    // CraftBukkit start
 +    public LevelChunk getFullChunkNow() {
 +        // Note: We use the oldTicketLevel for isLoaded checks.
-+        if (!this.newChunkHolder.isFullChunkReady()) return null; // Paper - rewrite chunk system
++        if (this.newChunkHolder == null || !this.newChunkHolder.isFullChunkReady()) return null; // Paper - rewrite chunk system
 +        return this.getFullChunkNowUnchecked();
 +    }
 +
@@ -172,7 +172,7 @@
 -        return this.getTickingChunkFuture().getNow(UNLOADED_LEVEL_CHUNK).orElse(null);
 +    public final @Nullable LevelChunk getTickingChunk() { // Paper - final for inline
 +        // Paper start - rewrite chunk system
-+        if (this.newChunkHolder.isTickingReady()) {
++        if (this.newChunkHolder != null && this.newChunkHolder.isTickingReady()) {
 +            if (this.newChunkHolder.getCurrentChunk() instanceof LevelChunk levelChunk) {
 +                return levelChunk;
 +            } // else: race condition: chunk unload
@@ -274,12 +274,15 @@
          }
      }
  
-@@ -239,98 +_,50 @@
+@@ -239,98 +_,53 @@
  
      @Override
      public int getTicketLevel() {
 -        return this.ticketLevel;
-+        return this.newChunkHolder.getTicketLevel(); // Paper - rewrite chunk system
++        // Youer - holders created by the vanilla ticket tracker are not backed by a Moonrise holder
++        return this.newChunkHolder == null
++            ? ca.spottedleaf.moonrise.patches.chunk_system.scheduling.ChunkHolderManager.MAX_TICKET_LEVEL + 1
++            : this.newChunkHolder.getTicketLevel(); // Paper - rewrite chunk system
      }
  
      @Override

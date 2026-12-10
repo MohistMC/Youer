@@ -73,7 +73,7 @@
                  }
              }
  
-@@ -125,7 +_,7 @@
+@@ -125,21 +_,21 @@
      }
  
      @Override
@@ -82,7 +82,14 @@
          BlockPos below = pos.below();
          return level.getBlockState(below).isFaceSturdy(level, below, Direction.UP) || this.isValidFireLocation(level, pos);
      }
-@@ -139,7 +_,7 @@
+ 
+     @Override
+     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
+-        level.scheduleTick(pos, this, getFireTickDelay(level.getRandom()));
++        level.scheduleTick(pos, this, getFireTickDelay(level));
+         if (level.canSpreadFireAround(pos)) {
+             if (!state.canSurvive(level, pos)) {
+                 level.removeBlock(pos, false);
              }
  
              BlockState belowState = level.getBlockState(pos.below());
@@ -138,7 +145,7 @@
                                      }
                                  }
                              }
-@@ -214,29 +_,31 @@
+@@ -214,29 +_,42 @@
              || level.isRainingAt(testPos.south());
      }
  
@@ -160,6 +167,17 @@
 +        int odds = level.getBlockState(pos).getFlammability(level, pos, face);
          if (random.nextInt(chance) < odds) {
              BlockState oldState = level.getBlockState(pos);
++
++            // CraftBukkit start
++            org.bukkit.block.Block burnBlock = org.bukkit.craftbukkit.block.CraftBlock.at(level, pos);
++            org.bukkit.block.Block sourceBlock = org.bukkit.craftbukkit.block.CraftBlock.at(level, pos.relative(face));
++
++            org.bukkit.event.block.BlockBurnEvent event = new org.bukkit.event.block.BlockBurnEvent(burnBlock, sourceBlock);
++            if (!event.callEvent()) {
++                return;
++            }
++            // CraftBukkit end
++
 +            // Neo: let the block react to burnout
 +            oldState.onCaughtFire(level, pos, face, null, net.minecraft.world.item.ItemStack.EMPTY);
 +
@@ -203,6 +221,21 @@
      @Override
      protected boolean canBurn(BlockState state) {
          return this.getIgniteOdds(state) > 0;
+@@ -278,11 +_,11 @@
+     @Override
+     protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
+         super.onPlace(state, level, pos, oldState, movedByPiston);
+-        level.scheduleTick(pos, this, getFireTickDelay(level.getRandom()));
++        level.scheduleTick(pos, this, getFireTickDelay(level));
+     }
+ 
+-    private static int getFireTickDelay(RandomSource random) {
+-        return 30 + random.nextInt(10);
++    private static int getFireTickDelay(Level level) { // Paper - Add fire-tick-delay option
++        return level.paperConfig().environment.fireTickDelay + level.getRandom().nextInt(10); // Paper - Add fire-tick-delay option
+     }
+ 
+     @Override
 @@ -290,6 +_,18 @@
          builder.add(AGE, NORTH, EAST, SOUTH, WEST, UP);
      }

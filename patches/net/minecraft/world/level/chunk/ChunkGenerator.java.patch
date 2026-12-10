@@ -158,11 +158,10 @@
  
                              try {
                                  level.setCurrentlyGenerating(currentlyGenerating);
-@@ -459,6 +_,124 @@
-             }
+@@ -460,6 +_,124 @@
          }
      }
-+
+ 
 +    // Paper start - fix MC-119599
 +    private static final int FEATURES_RADIUS = 1;
 +
@@ -280,6 +279,24 @@
 +        }
 +    }
 +    // CraftBukkit end
- 
++
      private static BoundingBox getWritableArea(ChunkAccess chunk) {
          ChunkPos chunkPos = chunk.getPos();
+         int targetBlockX = chunkPos.getMinBlockX();
+@@ -551,6 +_,16 @@
+                 StructureStart start = set.value()
+                     .tryGenerateStartInChunk(this, registryAccess, state, centerChunk.getPos(), centerChunk, structureTemplateManager, level, climateSampler);
+                 if (start != null) {
++                    // CraftBukkit start
++                    if (structureManager.level instanceof net.minecraft.world.level.Level craftLevel) {
++                        BoundingBox box = start.getBoundingBox();
++                        org.bukkit.event.world.AsyncStructureSpawnEvent event = new org.bukkit.event.world.AsyncStructureSpawnEvent(craftLevel.getWorld(), org.bukkit.craftbukkit.generator.structure.CraftStructure.minecraftToBukkit(start.getStructure()), new org.bukkit.util.BoundingBox(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()), centerChunk.getPos().x(), centerChunk.getPos().z());
++                        org.bukkit.Bukkit.getPluginManager().callEvent(event);
++                        if (event.isCancelled()) {
++                            return;
++                        }
++                    }
++                    // CraftBukkit end
+                     int references = fetchReferences(structureManager, centerChunk, start.getStructure());
+                     start.setReferences(references);
+                     structureManager.setStartForStructure(start.getStructure(), start, centerChunk);

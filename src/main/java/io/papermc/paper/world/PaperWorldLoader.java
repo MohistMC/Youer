@@ -145,13 +145,26 @@ public record PaperWorldLoader(MinecraftServer server, String levelId) {
         }
 
         final boolean isOverworldLevel = loading.info().dimensionKey() == Level.OVERWORLD;
-        final WorldGenSettings worldGenSettings = isOverworldLevel || !hasWorldData
-            ? this.server.getWorldGenSettings()
-            : loadWorldGenSettings(
-            this.server.storageSource,
-            this.server.worldLoaderContext.datapackWorldRegistries(),
-            loading.info().dimensionKey()
-        );
+        final WorldGenSettings worldGenSettings;
+        if (isOverworldLevel || !hasWorldData) {
+            worldGenSettings = this.server.getWorldGenSettings();
+        } else {
+            final java.nio.file.Path dataLocation = WorldGenSettings.TYPE.id().withSuffix(".dat").resolveAgainst(
+                this.server.storageSource.getDimensionPath(loading.info().dimensionKey()).resolve(LevelResource.DATA.id())
+            );
+            if (java.nio.file.Files.notExists(dataLocation, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                net.minecraft.server.MinecraftServer.LOGGER.warn(
+                    "World gen settings file is missing! Regenerating settings from server.properties: {}", dataLocation
+                );
+                worldGenSettings = this.server.getWorldGenSettings();
+            } else {
+                worldGenSettings = loadWorldGenSettings(
+                    this.server.storageSource,
+                    this.server.worldLoaderContext.datapackWorldRegistries(),
+                    loading.info().dimensionKey()
+                );
+            }
+        }
         final var worldDataAndGenSettings = new LevelDataAndDimensions.WorldDataAndGenSettings(this.server.getWorldData(), worldGenSettings);
 
         if (isOverworldLevel) {

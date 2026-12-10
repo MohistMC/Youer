@@ -8,13 +8,7 @@
  import net.minecraft.network.FriendlyByteBuf;
  import net.minecraft.network.codec.StreamCodec;
  import net.minecraft.network.protocol.Packet;
-@@ -8,16 +_,23 @@
- import net.minecraft.network.protocol.common.custom.BrandPayload;
- import net.minecraft.network.protocol.common.custom.CustomPacketPayload;
- import net.minecraft.network.protocol.common.custom.DiscardedPayload;
--import net.minecraft.network.protocol.common.custom.ModListPayload;
- import net.minecraft.util.Util;
- 
+@@ -14,10 +_,21 @@
  public record ServerboundCustomPayloadPacket(CustomPacketPayload payload) implements Packet<ServerCommonPacketListener> {
      private static final int MAX_PAYLOAD_SIZE = 32767;
      public static final StreamCodec<FriendlyByteBuf, ServerboundCustomPayloadPacket> STREAM_CODEC = CustomPacketPayload.<FriendlyByteBuf>codec(
@@ -31,7 +25,10 @@
 +    /// Neo: dedicated codec for the configuration phase
 +    public static final StreamCodec<FriendlyByteBuf, ServerboundCustomPayloadPacket> CONFIG_STREAM_CODEC = CustomPacketPayload.<FriendlyByteBuf>codec(
 +            id -> DiscardedPayload.codec(id, MAX_PAYLOAD_SIZE),
-+            Util.make(Lists.newArrayList(new CustomPacketPayload.TypeAndCodec<>(BrandPayload.TYPE, BrandPayload.STREAM_CODEC)), types -> {}),
++            Util.make(Lists.newArrayList(
++                    new CustomPacketPayload.TypeAndCodec<>(BrandPayload.TYPE, BrandPayload.STREAM_CODEC),
++                    new CustomPacketPayload.TypeAndCodec<>(ModListPayload.TYPE, ModListPayload.STREAM_CODEC) // Youer - client sends this right after switching to configuration
++            ), types -> {}),
 +            net.minecraft.network.ConnectionProtocol.CONFIGURATION,
 +            net.minecraft.network.protocol.PacketFlow.SERVERBOUND
          )

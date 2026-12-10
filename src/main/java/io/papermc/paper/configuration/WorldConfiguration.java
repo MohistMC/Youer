@@ -96,11 +96,11 @@ public class WorldConfiguration extends ConfigurationPart {
     @Setting(Configuration.VERSION_FIELD)
     public int version = CURRENT_VERSION;
 
-    public Anticheat anticheat;
+    public Anticheat anticheat = new Anticheat();
 
     public class Anticheat extends ConfigurationPart {
 
-        public AntiXray antiXray;
+        public AntiXray antiXray = new AntiXray();
 
         public class AntiXray extends ConfigurationPart {
             @Comment("Controls the on/off state for the Anti-Xray system.")
@@ -176,15 +176,15 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public Entities entities;
+    public Entities entities = new Entities();
 
     public class Entities extends ConfigurationPart {
-        public MobEffects mobEffects;
+        public MobEffects mobEffects = new MobEffects();
 
         public class MobEffects extends ConfigurationPart {
             @Comment("If spiders should be immune to poison.")
             public boolean spidersImmuneToPoisonEffect = true;
-            public ImmuneToWitherEffect immuneToWitherEffect;
+            public ImmuneToWitherEffect immuneToWitherEffect = new ImmuneToWitherEffect();
 
             public class ImmuneToWitherEffect extends ConfigurationPart {
                 @Comment("If withers should be immune to the wither effect.")
@@ -200,7 +200,7 @@ public class WorldConfiguration extends ConfigurationPart {
             }
         }
 
-        public ArmorStands armorStands;
+        public ArmorStands armorStands = new ArmorStands();
 
         public class ArmorStands extends ConfigurationPart {
             @Comment("Instructs armor stand entities to do entity collision checks.")
@@ -209,14 +209,14 @@ public class WorldConfiguration extends ConfigurationPart {
             public boolean tick = true;
         }
 
-        public Markers markers;
+        public Markers markers = new Markers();
 
         public class Markers extends ConfigurationPart {
             @Comment("Disable to prevent markers from ticking. This may affect how they behave as passengers of other entities.")
             public boolean tick = true;
         }
 
-        public Sniffer sniffer;
+        public Sniffer sniffer = new Sniffer();
 
         public class Sniffer extends ConfigurationPart {
             @Comment("The non-boosted hatch time, in ticks, a sniffer egg requires to hatch.")
@@ -227,13 +227,13 @@ public class WorldConfiguration extends ConfigurationPart {
             public IntOr.Default boostedHatchTime = IntOr.Default.USE_DEFAULT;
         }
 
-        public Spawning spawning;
+        public Spawning spawning = new Spawning();
 
         public class Spawning extends ConfigurationPart {
             @Comment("The radius around a player, in chunks, that mobs may naturally spawn in.")
             public int mobSpawnRange = 8;
             @Comment("Mobs spawned by monster spawners.")
-            public SpawnerMobs spawnerMobs;
+            public SpawnerMobs spawnerMobs = new SpawnerMobs();
 
             public class SpawnerMobs extends ConfigurationPart {
                 @Comment("Spawn them without AI.")
@@ -243,7 +243,7 @@ public class WorldConfiguration extends ConfigurationPart {
             }
 
             @Comment("Zombified piglins spawned by nether portals.")
-            public PortalZombifiedPiglins portalZombifiedPiglins;
+            public PortalZombifiedPiglins portalZombifiedPiglins = new PortalZombifiedPiglins();
 
             public class PortalZombifiedPiglins extends ConfigurationPart {
                 @Comment("""
@@ -362,7 +362,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 }
             }
 
-            public WaterAnimalSpawnHeight wateranimalSpawnHeight;
+            public WaterAnimalSpawnHeight wateranimalSpawnHeight = new WaterAnimalSpawnHeight();
 
             public class WaterAnimalSpawnHeight extends ConfigurationPart {
                 @Comment("""
@@ -375,11 +375,11 @@ public class WorldConfiguration extends ConfigurationPart {
                 public IntOr.Default minimum = IntOr.Default.USE_DEFAULT;
             }
 
-            public SlimeSpawnHeight slimeSpawnHeight;
+            public SlimeSpawnHeight slimeSpawnHeight = new SlimeSpawnHeight();
 
             public class SlimeSpawnHeight extends ConfigurationPart {
 
-                public SurfaceSpawnableSlimeBiome surfaceBiome;
+                public SurfaceSpawnableSlimeBiome surfaceBiome = new SurfaceSpawnableSlimeBiome();
 
                 public class SurfaceSpawnableSlimeBiome extends ConfigurationPart {
                     @Comment("Sets the maximum Y position for natural Slime spawn in Surface Biomes.")
@@ -388,7 +388,7 @@ public class WorldConfiguration extends ConfigurationPart {
                     public double minimum = 50;
                 }
 
-                public SlimeChunk slimeChunk;
+                public SlimeChunk slimeChunk = new SlimeChunk();
 
                 public class SlimeChunk extends ConfigurationPart {
                     @Comment("Sets the maximum Y position for natural Slime spawn in Slime Chunks.")
@@ -396,7 +396,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 }
             }
 
-            public WanderingTrader wanderingTrader;
+            public WanderingTrader wanderingTrader = new WanderingTrader();
 
             public class WanderingTrader extends ConfigurationPart {
                 @Comment("The length of the wandering trader spawn minute in ticks.")
@@ -432,7 +432,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 behavior.""")
             @BelowZeroToEmpty
             public IntOr.Default monsterSpawnMaxLightLevel = IntOr.Default.USE_DEFAULT;
-            public DuplicateUUID duplicateUuid;
+            public DuplicateUUID duplicateUuid = new DuplicateUUID();
 
             public class DuplicateUUID extends ConfigurationPart {
                 @Comment("""
@@ -452,7 +452,7 @@ public class WorldConfiguration extends ConfigurationPart {
                     SAFE_REGEN, DELETE, NOTHING, WARN;
                 }
             }
-            public AltItemDespawnRate altItemDespawnRate;
+            public AltItemDespawnRate altItemDespawnRate = new AltItemDespawnRate();
 
             public class AltItemDespawnRate extends ConfigurationPart {
                 @Comment("Determines if items will have different despawn rates.")
@@ -466,7 +466,7 @@ public class WorldConfiguration extends ConfigurationPart {
             }
         }
 
-        public Behavior behavior;
+        public Behavior behavior = new Behavior();
 
         public class Behavior extends ConfigurationPart {
             @Comment("Allows you to open chests even if they have a cat sitting on top of them.")
@@ -529,7 +529,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 convert villagers to zombie villagers.""")
             @BelowZeroToEmpty
             public DoubleOr.Default zombieVillagerInfectionChance = DoubleOr.Default.USE_DEFAULT;
-            public MobsCanAlwaysPickUpLoot mobsCanAlwaysPickUpLoot;
+            public MobsCanAlwaysPickUpLoot mobsCanAlwaysPickUpLoot = new MobsCanAlwaysPickUpLoot();
 
             public class MobsCanAlwaysPickUpLoot extends ConfigurationPart {
                 @Comment("""
@@ -546,15 +546,15 @@ public class WorldConfiguration extends ConfigurationPart {
             public boolean disablePlayerCrits = false;
             @Comment("Prevents merging items that are not on the same y level, preventing potential visual artifacts.")
             public boolean onlyMergeItemsHorizontally = false;
-            public PillagerPatrols pillagerPatrols;
+            public PillagerPatrols pillagerPatrols = new PillagerPatrols();
 
             public class PillagerPatrols extends ConfigurationPart {
                 @Comment("Disables Pillager patrols and associated AI.")
                 public boolean disable = false;
                 @Comment("Modifies the spawn chance for patrols.")
                 public double spawnChance = 0.2;
-                public SpawnDelay spawnDelay;
-                public Start start;
+                public SpawnDelay spawnDelay = new SpawnDelay();
+                public Start start = new Start();
 
                 public class SpawnDelay extends ConfigurationPart {
                     @Comment("Sets the delay to be independent for each player.")
@@ -581,7 +581,7 @@ public class WorldConfiguration extends ConfigurationPart {
             public boolean zombieAggressiveTowardsVillager = true;
 
             @Comment("The radius, in blocks, within which dropped items and experience orbs merge.")
-            public MergeRadius mergeRadius;
+            public MergeRadius mergeRadius = new MergeRadius();
 
             public class MergeRadius extends ConfigurationPart {
                 @Comment("The range, in blocks, that items combine within.")
@@ -596,7 +596,7 @@ public class WorldConfiguration extends ConfigurationPart {
         @Comment("""
             The horizontal distance, in blocks, at which entities of each category are sent to players.
             Scaled by entity-broadcast-range-percentage in server.properties.""")
-        public TrackingRange trackingRange;
+        public TrackingRange trackingRange = new TrackingRange();
 
         public class TrackingRange extends ConfigurationPart {
             public int player = 128;
@@ -608,7 +608,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
 
         @Comment("The distance, in blocks, at which entities of each category are ticked. Entities outside it are mostly frozen.")
-        public ActivationRange activationRange;
+        public ActivationRange activationRange = new ActivationRange();
 
         public class ActivationRange extends ConfigurationPart {
             public int animals = 32;
@@ -633,7 +633,7 @@ public class WorldConfiguration extends ConfigurationPart {
             public boolean ignoreSpectators = false;
 
             @Comment("Periodically wakes a limited number of deactivated entities so they do not stay frozen forever.")
-            public WakeUpInactive wakeUpInactive;
+            public WakeUpInactive wakeUpInactive = new WakeUpInactive();
 
             public class WakeUpInactive extends ConfigurationPart {
                 @Comment("A limit of how many inactive animals can be woken up on the same tick.")
@@ -671,7 +671,7 @@ public class WorldConfiguration extends ConfigurationPart {
             }
         }
 
-        public TrackingRangeY trackingRangeY;
+        public TrackingRangeY trackingRangeY = new TrackingRangeY();
 
         public class TrackingRangeY extends ConfigurationPart {
             @Comment("Enables separate ranges for tracking ranges in the vertical (Y) direction.")
@@ -714,7 +714,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public Lootables lootables;
+    public Lootables lootables = new Lootables();
 
     public class Lootables extends ConfigurationPart {
         @Comment("""
@@ -752,14 +752,14 @@ public class WorldConfiguration extends ConfigurationPart {
         public boolean retainUnlootedShulkerBoxLootTableOnNonPlayerBreak = true;
     }
 
-    public MaxGrowthHeight maxGrowthHeight;
+    public MaxGrowthHeight maxGrowthHeight = new MaxGrowthHeight();
 
     public class MaxGrowthHeight extends ConfigurationPart {
         @Comment("Maximum height cactus blocks will naturally grow to.")
         public int cactus = 3;
         @Comment("Maximum height sugar cane/reeds blocks will naturally grow to.")
         public int reeds = 3;
-        public Bamboo bamboo;
+        public Bamboo bamboo = new Bamboo();
 
         public class Bamboo extends ConfigurationPart {
             @Comment("Maximum height bamboo will naturally grow to.")
@@ -769,7 +769,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public Scoreboards scoreboards;
+    public Scoreboards scoreboards = new Scoreboards();
 
     public class Scoreboards extends ConfigurationPart {
         @Comment("""
@@ -785,7 +785,7 @@ public class WorldConfiguration extends ConfigurationPart {
     @Comment("""
         Percentage chance that a growth tick actually advances the plant.
         100 is vanilla speed, 50 is half as fast, 200 is twice as fast.""")
-    public GrowthModifiers growthModifiers;
+    public GrowthModifiers growthModifiers = new GrowthModifiers();
 
     public class GrowthModifiers extends ConfigurationPart {
         public int cactus = 100;
@@ -813,7 +813,7 @@ public class WorldConfiguration extends ConfigurationPart {
     }
 
     @Comment("Exhaustion added by each action. Higher values make the hunger bar drain faster.")
-    public Hunger hunger;
+    public Hunger hunger = new Hunger();
 
     public class Hunger extends ConfigurationPart {
         @Comment("How much exhaustion to give from jump walking.")
@@ -840,7 +840,7 @@ public class WorldConfiguration extends ConfigurationPart {
         Salts used when deciding where structures generate.
         Changing these changes where they appear in newly generated chunks.""")
     @Setting(StructureSeedsGeneration.STRUCTURE_SEEDS_KEY)
-    public StructureSeeds structureSeeds;
+    public StructureSeeds structureSeeds = new StructureSeeds();
 
     public class StructureSeeds extends ConfigurationPart {
         @Comment("Fills structure-sets with a random seed for every structure set that isn't listed yet.")
@@ -887,7 +887,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public Environment environment;
+    public Environment environment = new Environment();
 
     public class Environment extends ConfigurationPart {
         @Comment("Disables thunderstorms.")
@@ -908,7 +908,7 @@ public class WorldConfiguration extends ConfigurationPart {
         public boolean generateFlatBedrock = false;
         @Comment("Fixes MC-119599. Vanilla places snow on a chunk while generating that chunk's features, so tree parts that neighboring chunks generate into it afterwards are left without snow, causing snowless patches of leaves with straight edges at chunk borders. Vanilla also only places snow on the top block of each column, so lower leaf layers and the ground under leaves never get snow. When enabled, snow is placed again as neighboring chunks generate their features, including on lower leaf layers and the ground under leaves. This changes world generation and only affects newly generated chunks.")
         public boolean fixMissingTreeSnow = false;
-        public FrostedIce frostedIce;
+        public FrostedIce frostedIce = new FrostedIce();
         @Comment("""
             The amount of void damage dealt per void damage attempt. May be set to disabled to completely disable void
             damage in the world.""")
@@ -919,7 +919,7 @@ public class WorldConfiguration extends ConfigurationPart {
         public class FrostedIce extends ConfigurationPart {
             @Comment("Instructs the server to enable (and tick) frosted ice blocks.")
             public boolean enabled = true;
-            public Delay delay;
+            public Delay delay = new Delay();
 
             public class Delay extends ConfigurationPart {
                 @Comment("Minimum RNG value to apply frosted-ice effects at.")
@@ -929,7 +929,7 @@ public class WorldConfiguration extends ConfigurationPart {
             }
         }
 
-        public TreasureMaps treasureMaps;
+        public TreasureMaps treasureMaps = new TreasureMaps();
         public class TreasureMaps extends ConfigurationPart {
             @Comment("If villagers should trade treasure maps and treasure maps from chests should lead to a feature.")
             public boolean enabled = true;
@@ -973,14 +973,14 @@ public class WorldConfiguration extends ConfigurationPart {
         public boolean locateStructuresOutsideWorldBorder = false;
     }
 
-    public Spawn spawn;
+    public Spawn spawn = new Spawn();
 
     public class Spawn extends ConfigurationPart {
         @Comment("Allows players to use signs while inside spawn protection.")
         public boolean allowUsingSignsInsideSpawnProtection = false;
     }
 
-    public Maps maps;
+    public Maps maps = new Maps();
 
     public class Maps extends ConfigurationPart {
         @Comment("The number of cursors (markers) allowed per map. A large number of cursors may be used to lag clients.")
@@ -991,7 +991,7 @@ public class WorldConfiguration extends ConfigurationPart {
         public int itemFrameCursorUpdateInterval = 10;
     }
 
-    public Fixes fixes;
+    public Fixes fixes = new Fixes();
 
     public class Fixes extends ConfigurationPart {
         @Comment("""
@@ -1021,14 +1021,14 @@ public class WorldConfiguration extends ConfigurationPart {
         public IntOr.Disabled tntEntityHeightNerf = IntOr.Disabled.DISABLED;
     }
 
-    public UnsupportedSettings unsupportedSettings;
+    public UnsupportedSettings unsupportedSettings = new UnsupportedSettings();
 
     public class UnsupportedSettings extends ConfigurationPart {
         @Comment("If set to false, the creation of invulnerable end crystals will be allowed. Fixes MC-108513.")
         public boolean fixInvulnerableEndCrystalExploit = true;
         @Comment("Stops the ticking of the world when there are no players or force loaded chunks present in the world.")
         public boolean disableWorldTickingWhenEmpty = false;
-        public Ticking ticking;
+        public Ticking ticking = new Ticking();
 
         public class Ticking extends ConfigurationPart {
             @Comment("""
@@ -1040,7 +1040,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public Hopper hopper;
+    public Hopper hopper = new Hopper();
 
     public class Hopper extends ConfigurationPart {
         @Comment("""
@@ -1061,7 +1061,7 @@ public class WorldConfiguration extends ConfigurationPart {
         public boolean ignoreOccludingBlocks = false;
     }
 
-    public Collisions collisions;
+    public Collisions collisions = new Collisions();
 
     public class Collisions extends ConfigurationPart {
         @Comment("Only calculate collisions if a player is one of the two entities colliding.")
@@ -1081,7 +1081,7 @@ public class WorldConfiguration extends ConfigurationPart {
         public boolean allowPlayerCrammingDamage = false;
     }
 
-    public Chunks chunks;
+    public Chunks chunks = new Chunks();
 
     public class Chunks extends ConfigurationPart {
         @Comment("Ticks between saves of this world. Set to 0 or below to disable automatic saving.")
@@ -1138,7 +1138,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public FishingTimeRange fishingTimeRange;
+    public FishingTimeRange fishingTimeRange = new FishingTimeRange();
 
     public class FishingTimeRange extends ConfigurationPart {
         @Comment("The minimum number of RNG ticks needed to catch a fish.")
@@ -1147,7 +1147,7 @@ public class WorldConfiguration extends ConfigurationPart {
         public int maximum = 600;
     }
 
-    public TickRates tickRates;
+    public TickRates tickRates = new TickRates();
 
     public class TickRates extends ConfigurationPart {
         @Comment("""
@@ -1206,7 +1206,7 @@ public class WorldConfiguration extends ConfigurationPart {
     }
 
     @Setting(FeatureSeedsGeneration.FEATURE_SEEDS_KEY)
-    public FeatureSeeds featureSeeds;
+    public FeatureSeeds featureSeeds = new FeatureSeeds();
 
     public class FeatureSeeds extends ConfigurationPart {
         @Comment("""
@@ -1228,7 +1228,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public CommandBlocks commandBlocks;
+    public CommandBlocks commandBlocks = new CommandBlocks();
 
     public class CommandBlocks extends ConfigurationPart {
         @Comment("Default Vanilla permission level for command blocks.")
@@ -1241,13 +1241,13 @@ public class WorldConfiguration extends ConfigurationPart {
         public DateTimeFormatterOrDefault timeFormatPattern = DateTimeFormatterOrDefault.USE_DEFAULT;
     }
 
-    public Misc misc;
+    public Misc misc = new Misc();
 
     public class Misc extends ConfigurationPart {
         @Comment("""
             The number of blocks that these sounds are audible in. Set to 0 to use the Vanilla default (64 blocks).
             Has no effect while the global_sound_events game rule is true, which is the default.""")
-        public SoundRadius soundRadius;
+        public SoundRadius soundRadius = new SoundRadius();
 
         public class SoundRadius extends ConfigurationPart {
             public int dragonDeath = 0;

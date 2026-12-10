@@ -1,26 +1,37 @@
 --- a/net/minecraft/server/players/PlayerList.java
 +++ b/net/minecraft/server/players/PlayerList.java
-@@ -116,7 +_,7 @@
+@@ -116,8 +_,9 @@
      private static final int SEND_PLAYER_INFO_INTERVAL = 600;
      private static final SimpleDateFormat BAN_DATE_FORMAT = new SimpleDateFormat("yyyy-MM-dd 'at' HH:mm:ss z", Locale.ROOT);
      private final MinecraftServer server;
 -    private final List<ServerPlayer> players = new ArrayList<>();
 +    public final List<ServerPlayer> players = new ArrayList<>();
      private final Map<UUID, ServerPlayer> playersByUUID = new HashMap<>();
++    private final Map<String, ServerPlayer> playersByName = new java.util.HashMap<>(); // Spigot
      private final UserBanList bans;
      private final IpBanList ipBans;
-@@ -129,6 +_,9 @@
+     private final ServerOpList ops;
+@@ -129,6 +_,12 @@
      private int viewDistance;
      private int simulationDistance;
      private int sendAllPlayerInfoIn;
++    // CraftBukkit start
++    private org.bukkit.craftbukkit.CraftServer cserver;
++    // CraftBukkit end
 +    public @Nullable String collideRuleTeamName; // Paper - Configurable player collision
 +    /// Neo: holds an unmodifiable view of the players
 +    private final List<ServerPlayer> playersView = java.util.Collections.unmodifiableList(this.players);
  
      public PlayerList(
          MinecraftServer server, LayeredRegistryAccess<RegistryLayer> registries, PlayerDataStorage playerIo, NotificationService notificationService
-@@ -142,27 +_,24 @@
+@@ -140,29 +_,30 @@
+         this.ops = new ServerOpList(OPLIST_FILE, notificationService);
+         this.bans = new UserBanList(USERBANLIST_FILE, notificationService);
          this.ipBans = new IpBanList(IPBANLIST_FILE, notificationService);
++        // CraftBukkit start
++        this.cserver = server.server = new org.bukkit.craftbukkit.CraftServer((net.minecraft.server.dedicated.DedicatedServer) server, this);
++        server.console = new com.destroystokyo.paper.console.TerminalConsoleCommandSender(); // Paper
++        // CraftBukkit end
      }
  
 -    public void placeNewPlayer(Connection connection, ServerPlayer player, CommonListenerCookie cookie) {
@@ -83,8 +94,57 @@
          this.sendPlayerPermissionLevel(player);
          player.getStats().markAllDirty();
          player.getRecipeBook().sendInitialRecipeBook(player);
-@@ -223,6 +_,10 @@
-         player.initInventoryMenu();
+@@ -204,7 +_,7 @@
+             component = Component.translatable("multiplayer.player.joined.renamed", player.getDisplayName(), oldName);
+         }
+ 
+-        this.broadcastSystemMessage(component.withStyle(ChatFormatting.YELLOW), false);
++        Component joinMessage = component; // Paper - Adventure
+         playerConnection.teleport(player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot());
+         ServerStatus status = this.server.getStatus();
+         if (status != null && !cookie.transferred()) {
+@@ -213,16 +_,49 @@
+ 
+         player.connection.send(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(this.players));
+         this.players.add(player);
++        this.playersByName.put(player.getScoreboardName().toLowerCase(java.util.Locale.ROOT), player); // Spigot
+         this.playersByUUID.put(player.getUUID(), player);
+         this.broadcastAll(ClientboundPlayerInfoUpdatePacket.createPlayerInitializing(List.of(player)));
++        // Paper start - Fire PlayerJoinEvent when Player is actually ready; correctly register player BEFORE PlayerJoinEvent, so the entity is valid and doesn't require tick delay hacks
++        player.suppressTrackerForLogin = true;
+         this.sendLevelInfo(player, level);
+         level.addNewPlayer(player);
+         this.server.getCustomBossEvents().onPlayerConnect(player);
++        // Paper end - Fire PlayerJoinEvent when Player is actually ready
++        player.initInventoryMenu();
++        // CraftBukkit start
++        org.bukkit.craftbukkit.entity.CraftPlayer bukkitPlayer = player.getBukkitEntity();
++
++        // Ensure that player inventory is populated with its viewer
++        player.containerMenu.transferTo(player.containerMenu, bukkitPlayer);
++
++        org.bukkit.event.player.PlayerJoinEvent playerJoinEvent = new org.bukkit.event.player.PlayerJoinEvent(bukkitPlayer, io.papermc.paper.adventure.PaperAdventure.asAdventure(component)); // Paper - Adventure
++        this.cserver.getPluginManager().callEvent(playerJoinEvent);
++
++        if (!player.connection.isAcceptingMessages()) {
++            return;
++        }
++
++        final net.kyori.adventure.text.Component jm = playerJoinEvent.joinMessage();
++
++        if (jm != null && !jm.equals(net.kyori.adventure.text.Component.empty())) { // Paper - Adventure
++            joinMessage = io.papermc.paper.adventure.PaperAdventure.asVanilla(jm); // Paper - Adventure
++            this.server.getPlayerList().broadcastSystemMessage(joinMessage, false); // Paper - Adventure
++        }
++        // CraftBukkit end
++
++        player.sentListPacket = true;
++        player.suppressTrackerForLogin = false; // Paper - Fire PlayerJoinEvent when Player is actually ready
++        player.level().getChunkSource().addEntity(player); // Paper - Fire PlayerJoinEvent when Player is actually ready; track entity now
++
+         this.sendActivePlayerEffects(player);
+         player.sendPostEffects();
+-        player.initInventoryMenu();
          this.server.notificationManager().playerJoined(player);
          playerConnection.resumeFlushing();
 +
@@ -235,12 +295,13 @@
          }
  
          level.removePlayerImmediately(player, Entity.RemovalReason.UNLOADED_WITH_PLAYER);
-@@ -331,49 +_,54 @@
+@@ -331,49 +_,55 @@
          ServerPlayer serverPlayer = this.playersByUUID.get(uuid);
          if (serverPlayer == player) {
              this.playersByUUID.remove(uuid);
 -            this.stats.remove(uuid);
 -            this.advancements.remove(uuid);
++            this.playersByName.remove(player.getScoreboardName().toLowerCase(java.util.Locale.ROOT)); // Spigot
              this.server.notificationManager().playerLeft(player);
          }
  
@@ -309,7 +370,7 @@
                  dupes.add(player);
              }
          }
-@@ -390,17 +_,29 @@
+@@ -390,17 +_,30 @@
          return !dupes.isEmpty();
      }
  
@@ -323,6 +384,7 @@
 +        TeleportTransition respawnInfo = result.transition();
 +        Level fromLevel = serverPlayer.level();
          this.players.remove(serverPlayer);
++        this.playersByName.remove(serverPlayer.getScoreboardName().toLowerCase(java.util.Locale.ROOT)); // Spigot
          serverPlayer.level().removePlayerImmediately(serverPlayer, removalReason);
 +
 +        // Neo: Allow changing the respawn position of players. The local dimension transition is updated with the new target.
@@ -342,10 +404,14 @@
              player.copyRespawnPosition(serverPlayer);
          }
  
-@@ -435,6 +_,8 @@
+@@ -433,8 +_,10 @@
+         level.addRespawnedPlayer(player);
+         this.players.add(player);
          this.playersByUUID.put(player.getUUID(), player);
-         player.initInventoryMenu();
-         player.setHealth(player.getHealth());
+-        player.initInventoryMenu();
+-        player.setHealth(player.getHealth());
++        this.playersByName.put(player.getScoreboardName().toLowerCase(java.util.Locale.ROOT), player); // Spigot
++        player.initInventoryMenu();        player.setHealth(player.getHealth());
 +        net.neoforged.neoforge.attachment.AttachmentSync.syncInitialPlayerAttachments(player);
 +        net.neoforged.neoforge.event.EventHooks.firePlayerRespawnEvent(player, keepAllPlayerData);
          ServerPlayer.RespawnConfig respawnConfig = player.getRespawnConfig();
@@ -810,7 +876,22 @@
      }
  
      public Map<UUID, ServerPlayer> getPlayersByUUID() {
-@@ -846,19 +_,42 @@
+@@ -832,13 +_,7 @@
+     }
+ 
+     public @Nullable ServerPlayer getPlayer(String playerName) {
+-        for (ServerPlayer player : this.players) {
+-            if (player.getGameProfile().name().equalsIgnoreCase(playerName)) {
+-                return player;
+-            }
+-        }
+-
+-        return null;
++        return this.playersByName.get(playerName.toLowerCase(java.util.Locale.ROOT)); // Spigot
+     }
+ 
+     public boolean canBypassPlayerLimit(NameAndId nameAndId) {
+@@ -846,19 +_,43 @@
      }
  
      public void reloadResources() {
@@ -830,6 +911,7 @@
 +    // Paper start - API for updating recipes on clients
 +    public void reloadAdvancementData() {
 +        for (ServerPlayer player : this.players) {
++            player.getAdvancements().save(); // Paper - save before reloading, so progress gained since the last save is not lost
 +            player.getAdvancements().reload(this.server.getAdvancements());
 +            player.getAdvancements().flushDirty(player, false); // CraftBukkit - trigger immediate flush of advancements
 +        }

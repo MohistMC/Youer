@@ -720,7 +720,23 @@
          }
      }
  
-@@ -802,7 +_,7 @@
+@@ -783,7 +_,7 @@
+     public void handleRenameItem(ServerboundRenameItemPacket packet) {
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
+         if (this.player.containerMenu instanceof AnvilMenu menu) {
+-            if (!menu.stillValid(this.player)) {
++            if (!menu.stillValidWithApi(this.player)) {
+                 LOGGER.debug("Player {} interacted with invalid menu {}", this.player, menu);
+                 return;
+             }
+@@ -796,13 +_,13 @@
+     public void handleSetBeaconPacket(ServerboundSetBeaconPacket packet) {
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
+         if (this.player.containerMenu instanceof BeaconMenu menu) {
+-            if (!this.player.containerMenu.stillValid(this.player)) {
++            if (!this.player.containerMenu.stillValidWithApi(this.player)) {
+                 LOGGER.debug("Player {} interacted with invalid menu {}", this.player, this.player.containerMenu);
+                 return;
              }
  
              if (!menu.updateEffects(packet.primary(), packet.secondary())) {
@@ -747,10 +763,11 @@
              this.broadcastGameRuleChangeToOperators(rule, (T)parsedValue);
          });
      }
-@@ -988,6 +_,13 @@
+@@ -988,7 +_,14 @@
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
          int selection = packet.getItem();
          if (this.player.containerMenu instanceof MerchantMenu menu) {
+-            if (!menu.stillValid(this.player)) {
 +            // CraftBukkit start
 +            final org.bukkit.event.inventory.TradeSelectEvent tradeSelectEvent = CraftEventFactory.callTradeSelectEvent(selection, menu);
 +            if (tradeSelectEvent.isCancelled()) {
@@ -758,9 +775,10 @@
 +                return;
 +            }
 +            // CraftBukkit end
-             if (!menu.stillValid(this.player)) {
++            if (!menu.stillValidWithApi(this.player)) {
                  LOGGER.debug("Player {} interacted with invalid menu {}", this.player, menu);
                  return;
+             }
 @@ -1000,37 +_,106 @@
  
      @Override
@@ -1342,13 +1360,25 @@
          if (this.hasClientLoaded()) {
              BlockPos pos = packet.getPos();
              this.player.resetLastActionTime();
-@@ -1354,9 +_,12 @@
+@@ -1354,9 +_,24 @@
                      break;
                  case SWAP_ITEM_WITH_OFFHAND:
                      if (!this.player.isSpectator()) {
 -                        ItemStack swap = this.player.getItemInHand(InteractionHand.OFF_HAND);
 -                        this.player.setItemInHand(InteractionHand.OFF_HAND, this.player.getItemInHand(InteractionHand.MAIN_HAND));
 -                        this.player.setItemInHand(InteractionHand.MAIN_HAND, swap);
++                        // Paper start - fire PlayerSwapHandItemsEvent
++                        org.bukkit.inventory.ItemStack mainHand = CraftItemStack.asBukkitMirror(this.player.getItemInHand(InteractionHand.MAIN_HAND));
++                        org.bukkit.inventory.ItemStack offHand = CraftItemStack.asBukkitMirror(this.player.getItemInHand(InteractionHand.OFF_HAND));
++                        org.bukkit.event.player.PlayerSwapHandItemsEvent swapItemsEvent = new org.bukkit.event.player.PlayerSwapHandItemsEvent(this.getCraftPlayer(), mainHand.clone(), offHand.clone());
++                        this.cserver.getPluginManager().callEvent(swapItemsEvent);
++                        if (swapItemsEvent.isCancelled()) {
++                            return;
++                        }
++                        this.player.setItemInHand(InteractionHand.OFF_HAND, CraftItemStack.asNMSCopy(swapItemsEvent.getOffHandItem()));
++                        this.player.setItemInHand(InteractionHand.MAIN_HAND, CraftItemStack.asNMSCopy(swapItemsEvent.getMainHandItem()));
++                        // Paper end - fire PlayerSwapHandItemsEvent
++
 +                        var event = net.neoforged.neoforge.common.CommonHooks.onLivingSwapHandItems(this.player);
 +                        if (event.isCanceled()) {
 +                            return;
@@ -1591,7 +1621,7 @@
      public void ackBlockChangesUpTo(int packetSequenceNr) {
          if (packetSequenceNr < 0) {
              throw new IllegalArgumentException("Expected packet sequence nr >= 0");
-@@ -1553,13 +_,24 @@
+@@ -1553,13 +_,36 @@
      @Override
      public void handleSetCarriedItem(ServerboundSetCarriedItemPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
@@ -1601,6 +1631,18 @@
 +        }
 +
          if (packet.getSlot() >= 0 && packet.getSlot() < Inventory.getSelectionSize()) {
++            // Paper start - fire PlayerItemHeldEvent
++            if (packet.getSlot() != this.player.getInventory().getSelectedSlot()) {
++                org.bukkit.event.player.PlayerItemHeldEvent event = new org.bukkit.event.player.PlayerItemHeldEvent(this.getCraftPlayer(), this.player.getInventory().getSelectedSlot(), packet.getSlot());
++                this.cserver.getPluginManager().callEvent(event);
++                if (event.isCancelled()) {
++                    this.send(new ClientboundSetHeldSlotPacket(this.player.getInventory().getSelectedSlot()));
++                    this.player.resetLastActionTime();
++                    return;
++                }
++            }
++            // Paper end - fire PlayerItemHeldEvent
++
              if (this.player.getInventory().getSelectedSlot() != packet.getSlot() && this.player.getUsedItemHand() == InteractionHand.MAIN_HAND) {
                  this.player.stopUsingItem();
              }
@@ -2149,7 +2191,7 @@
          this.player.doCloseContainer();
      }
  
-@@ -2012,8 +_,19 @@
+@@ -2012,10 +_,21 @@
      public void handleContainerClick(ServerboundContainerClickPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
          this.player.resetLastActionTime();
@@ -2165,12 +2207,15 @@
 +        if (this.player.isImmobile()) return; // CraftBukkit
 +        CraftEventFactory.handleInventoryCloseEvent(this.player, reason); // CraftBukkit // Paper
 +        if (this.player.isImmobile()) return; // CraftBukkit
-+        if (this.player.containerMenu.containerId == packet.containerId() && this.player.containerMenu.stillValid(this.player)) { // CraftBukkit
++        if (this.player.containerMenu.containerId == packet.containerId() && this.player.containerMenu.stillValidWithApi(this.player)) { // CraftBukkit
 +            boolean cancelled = this.player.isSpectator(); // CraftBukkit - see below if
 +            if (cancelled || this.player.isDeadOrDying()) { // CraftBukkit
                  this.player.containerMenu.sendAllDataToRemote();
-             } else if (!this.player.containerMenu.stillValid(this.player)) {
+-            } else if (!this.player.containerMenu.stillValid(this.player)) {
++            } else if (!this.player.containerMenu.stillValidWithApi(this.player)) {
                  LOGGER.debug("Player {} interacted with invalid menu {}", this.player, this.player.containerMenu);
+             } else {
+                 int slotIndex = packet.slotNum();
 @@ -2029,7 +_,299 @@
                  } else {
                      boolean fullResyncNeeded = packet.stateId() != this.player.containerMenu.getStateId();
@@ -2481,7 +2526,7 @@
                  }
              }
          }
-@@ -2049,6 +_,14 @@
+@@ -2049,10 +_,18 @@
  
      @Override
      public void handlePlaceRecipe(ServerboundPlaceRecipePacket packet) {
@@ -2496,6 +2541,11 @@
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
          this.player.resetLastActionTime();
          if (!this.player.isSpectator() && this.player.containerMenu.containerId == packet.containerId()) {
+-            if (!this.player.containerMenu.stillValid(this.player)) {
++            if (!this.player.containerMenu.stillValidWithApi(this.player)) {
+                 LOGGER.debug("Player {} interacted with invalid menu {}", this.player, this.player.containerMenu);
+             } else {
+                 RecipeManager.ServerDisplayInfo displayInfo = this.server.getRecipeManager().getRecipeFromDisplay(packet.recipe());
 @@ -2065,9 +_,44 @@
                                  return;
                              }
@@ -2542,6 +2592,15 @@
                              if (postPlaceAction == RecipeBookMenu.PostPlaceAction.PLACE_GHOST_RECIPE) {
                                  this.send(new ClientboundPlaceGhostRecipePacket(this.player.containerMenu.containerId, displayInfo.display().display()));
                              }
+@@ -2083,7 +_,7 @@
+         PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());
+         this.player.resetLastActionTime();
+         if (this.player.containerMenu.containerId == packet.containerId() && !this.player.isSpectator()) {
+-            if (!this.player.containerMenu.stillValid(this.player)) {
++            if (!this.player.containerMenu.stillValidWithApi(this.player)) {
+                 LOGGER.debug("Player {} interacted with invalid menu {}", this.player, this.player.containerMenu);
+             } else {
+                 boolean clickAccepted = this.player.containerMenu.clickMenuButton(this.player, packet.buttonId());
 @@ -2106,10 +_,48 @@
  
              boolean validSlot = packet.slotNum() >= 1 && packet.slotNum() <= 45;

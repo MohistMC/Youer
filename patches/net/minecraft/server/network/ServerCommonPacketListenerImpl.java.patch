@@ -92,7 +92,7 @@
          PacketUtils.ensureRunningOnSameThread(packet, this, this.server.packetProcessor());
          switch (packet.payload()) {
              case BrandPayload(String brand):
-@@ -113,13 +_,17 @@
+@@ -113,13 +_,23 @@
                  this.debugInfo.appendModInfo(entries);
                  break;
              default:
@@ -108,6 +108,12 @@
 -        this.server.handleCustomClickAction(packet.id(), packet.payload());
 +        // Neo: provide source player to click action handler, if available
 +        this.server.handleCustomClickAction(packet.id(), packet.payload(), this instanceof ServerGamePacketListenerImpl gamePacketListener ? gamePacketListener.getPlayer() : null, this.playerProfile());
++        // Paper start - Implement click callbacks with custom click action
++        final io.papermc.paper.event.player.PaperPlayerCustomClickEvent event = new io.papermc.paper.event.player.PaperPlayerCustomClickEvent(io.papermc.paper.adventure.PaperAdventure.asAdventure(packet.id()), this.getApiConnection(), packet.payload().orElse(null));
++        event.callEvent();
++        io.papermc.paper.adventure.providers.ClickCallbackProviderImpl.DIALOG_CLICK_MANAGER.tryRunCallback(this.getAudience(), packet.id(), packet.payload());
++        io.papermc.paper.adventure.providers.ClickCallbackProviderImpl.ADVENTURE_CLICK_MANAGER.tryRunCallback(this.getAudience(), packet.id(), packet.payload());
++        // Paper end - Implement click callbacks with custom click action
      }
  
      @Override

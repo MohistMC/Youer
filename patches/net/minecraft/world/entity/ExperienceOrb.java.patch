@@ -219,17 +219,29 @@
      }
  
      private void setUnderwaterMovement() {
-@@ -291,6 +_,9 @@
+@@ -291,11 +_,19 @@
      public void playerTouch(Player player) {
          if (player instanceof ServerPlayer serverPlayer) {
              if (player.takeXpDelay == 0) {
+-                player.takeXpDelay = 2;
 +                if (net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.entity.player.PlayerXpEvent.PickupXp(player, this)).isCanceled()) {
 +                    return;
 +                }
-                 player.takeXpDelay = 2;
++                // Paper start - PlayerPickupExperienceEvent
++                if (!new com.destroystokyo.paper.event.player.PlayerPickupExperienceEvent((org.bukkit.entity.Player) serverPlayer.getBukkitEntity(), (org.bukkit.entity.ExperienceOrb) this.getBukkitEntity()).callEvent()) {
++                    return;
++                }
++                // Paper end - PlayerPickupExperienceEvent
++                player.takeXpDelay = org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerXpCooldownEvent(player, 2, org.bukkit.event.player.PlayerExpCooldownChangeEvent.ChangeReason.PICKUP_ORB).getNewCooldown(); // CraftBukkit - entity.takeXpDelay = 2;
                  player.take(this, 1);
                  int remaining = this.repairPlayerItems(serverPlayer, this.getValue());
-@@ -310,7 +_,8 @@
+                 if (remaining > 0) {
+-                    player.giveExperiencePoints(remaining);
++                    player.giveExperiencePoints(org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerExpChangeEvent(player, this, remaining).getAmount()); // CraftBukkit - remaining -> event.getAmount()
+                 }
+ 
+                 this.count--;
+@@ -310,8 +_,17 @@
          Optional<EnchantedItemInUse> selected = EnchantmentHelper.getRandomItemWith(EnchantmentEffectComponents.REPAIR_WITH_XP, player, ItemStack::isDamaged);
          if (selected.isPresent()) {
              ItemStack itemStack = selected.get().itemStack();
@@ -237,8 +249,17 @@
 +            // Neo: let the item decide how much mending affects it
 +            int toRepairFromXpAmount = EnchantmentHelper.modifyDurabilityToRepairFromXp(player.level(), itemStack, (int) (amount * itemStack.getXpRepairRatio()));
              int repair = Math.min(toRepairFromXpAmount, itemStack.getDamageValue());
++            // Paper start - mending event
++            final int consumedExperience = repair > 0 ? repair * amount / toRepairFromXpAmount : 0;
++            org.bukkit.event.player.PlayerItemMendEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerItemMendEvent(player, this, itemStack, selected.get().inSlot(), repair, consumedExperience);
++            repair = event.getRepairAmount();
++            if (event.isCancelled()) {
++                return amount;
++            }
++            // Paper end - mending event
              itemStack.setDamageValue(itemStack.getDamageValue() - repair);
              if (repair > 0) {
+                 int remaining = amount - repair * amount / toRepairFromXpAmount;
 @@ -360,6 +_,24 @@
      }
  

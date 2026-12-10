@@ -21,7 +21,7 @@ public class FarEndTerrainGenerationMigration implements TransformAction {
     public Object @Nullable [] visitPath(final NodePath path, final ConfigurationNode value) throws ConfigurateException {
         String purpurGenerateEndVoidRingsPath = "settings.generate-end-void-rings";
         ConfigurationNode fixFarEndTerrainGenerationNode = value.node(MISC_KEY, FIX_FAR_END_TERRAIN_GENERATION_KEY);
-        if (PurpurConfig.config.contains(purpurGenerateEndVoidRingsPath)) {
+        if (PurpurConfig.config != null && PurpurConfig.config.contains(purpurGenerateEndVoidRingsPath)) {
             boolean purpurGenerateEndVoidRings = PurpurConfig.config.getBoolean(purpurGenerateEndVoidRingsPath);
             if (purpurGenerateEndVoidRings) {
                 fixFarEndTerrainGenerationNode.set(false);
@@ -33,7 +33,7 @@ public class FarEndTerrainGenerationMigration implements TransformAction {
     }
 
     public static void apply(final ConfigurationTransformation.Builder builder) {
-        if (PurpurConfig.version < 46) {
+        if (PurpurConfig.config != null && PurpurConfig.version < 46) {
             HAS_BEEN_REGISTERED = true;
             builder.addAction(path(), new FarEndTerrainGenerationMigration());
         }

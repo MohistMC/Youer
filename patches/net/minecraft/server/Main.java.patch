@@ -56,6 +56,15 @@
          OptionSpec<Void> demo = parser.accepts("demo");
          OptionSpec<Void> bonusChest = parser.accepts("bonusChest");
          OptionSpec<Void> forceUpgrade = parser.accepts("forceUpgrade");
+@@ -79,7 +_,7 @@
+         OptionSpec<Void> recreateRegionFiles = parser.accepts("recreateRegionFiles");
+         OptionSpec<Void> safeMode = parser.accepts("safeMode", "Loads level with vanilla datapack only");
+         OptionSpec<Void> help = parser.accepts("help").forHelp();
+-        OptionSpec<String> universe = parser.accepts("universe").withRequiredArg().defaultsTo(".");
++        OptionSpec<File> universe = parser.accepts("universe").withRequiredArg().ofType(File.class).defaultsTo(new File(".")); // Paper - universe path is read as a file by the config initializer
+         OptionSpec<String> worldName = parser.accepts("world").withRequiredArg();
+         OptionSpec<Integer> port = parser.accepts("port").withRequiredArg().ofType(Integer.class).defaultsTo(-1);
+         OptionSpec<String> serverId = parser.accepts("serverId").withRequiredArg();
 @@ -88,12 +_,111 @@
          OptionSpec<String> nonOptions = parser.nonOptions();
  
@@ -169,7 +178,13 @@
              Path pidFilePath = options.valueOf(pidFile);
              if (pidFilePath != null) {
                  writePidFile(pidFilePath);
-@@ -108,28 +_,30 @@
+@@ -104,32 +_,36 @@
+                 JvmProfiler.INSTANCE.start(Environment.SERVER);
+             }
+ 
++            io.papermc.paper.configuration.PaperConfigurationsInitializer.load(options); // Paper - load the early global config fields before anything that needs them
++            io.papermc.paper.plugin.PluginInitializerManager.load(options); // Paper - initialize the plugin system
+             Bootstrap.bootStrap();
              Bootstrap.validate();
              Util.startTimerHackThread();
              Path settingsFile = Paths.get("server.properties");
@@ -193,10 +208,11 @@
 -                return;
 -            }
 -
-             File universePath = new File(options.valueOf(universe));
+-            File universePath = new File(options.valueOf(universe));
++            File universePath = options.valueOf(universe);
              Services services = Services.create(
 -                MinecraftServicesDiscoveryService.create(Proxy.NO_PROXY, SharedConstants.getCurrentVersion().id()), universePath
-+                com.destroystokyo.paper.profile.PaperServicesDiscoveryService.create(Proxy.NO_PROXY, SharedConstants.getCurrentVersion().id()), universePath // Paper
++                com.destroystokyo.paper.profile.PaperServicesDiscoveryService.create(Proxy.NO_PROXY, SharedConstants.getCurrentVersion().id()), universePath, new File(universePath, Services.USERID_CACHE_FILE), options // Paper - pass OptionSet to load paper config files; override authentication service
              );
              NotificationManager notificationManager = new NotificationManager();
              ManagementServer jsonRpcServer = JsonRpc.create(settings, notificationManager);

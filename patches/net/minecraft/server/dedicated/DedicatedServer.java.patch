@@ -69,7 +69,54 @@
                  BufferedReader reader = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
  
                  String line;
-@@ -244,11 +_,14 @@
+@@ -183,6 +_,17 @@
+                 }
+             }
+         };
++        // CraftBukkit - forward java.util.logging to log4j
++        java.util.logging.Logger global = java.util.logging.Logger.getLogger("");
++        global.setUseParentHandlers(false);
++        for (java.util.logging.Handler handler : global.getHandlers()) {
++            global.removeHandler(handler);
++        }
++        global.addHandler(new org.bukkit.craftbukkit.util.ForwardLogHandler());
++
++        final org.apache.logging.log4j.Logger logger = org.apache.logging.log4j.LogManager.getRootLogger();
++        System.setOut(org.apache.logging.log4j.io.IoBuilder.forLogger(logger).setLevel(org.apache.logging.log4j.Level.INFO).buildPrintStream());
++        System.setErr(org.apache.logging.log4j.io.IoBuilder.forLogger(logger).setLevel(org.apache.logging.log4j.Level.WARN).buildPrintStream());
+         consoleThread.setDaemon(true);
+         consoleThread.setUncaughtExceptionHandler(new DefaultUncaughtExceptionHandler(LOGGER));
+         consoleThread.start();
+@@ -232,6 +_,23 @@
+             LOGGER.warn("To change this, set \"online-mode\" to \"true\" in the server.properties file.");
+         }
+ 
++        // Purpur start - Purpur config files; has to be loaded before the Paper configuration, the global
++        // configuration transformations read the Purpur settings
++        org.purpurmc.purpur.PurpurConfig.init((java.io.File) this.options.valueOf("purpur-settings"));
++        // Purpur end - Purpur config files
++
++        // Paper start - initialize global and world-defaults configuration; has to be before CraftServer
++        this.paperConfigurations.initializeGlobalConfiguration(this);
++        this.paperConfigurations.initializeWorldDefaultsConfiguration(this.registryAccess());
++        // Paper end - initialize global and world-defaults configuration
++        // Spigot start - the player list (and with it the CraftServer) has to exist before the old user conversion
++        this.setPlayerList(new DedicatedPlayerList(this, this.registries(), this.playerDataStorage));
++        // Spigot end
++
++        // Spigot start - Spigot config files; the world config reads them while the levels are created
++        org.spigotmc.SpigotConfig.init((java.io.File) this.options.valueOf("spigot-settings"));
++        // Spigot end - Spigot config files
++
+         if (this.convertOldUsers()) {
+             this.services.nameToIdCache().save();
+         }
+@@ -240,15 +_,18 @@
+             return false;
+         }
+ 
+-        this.setPlayerList(new DedicatedPlayerList(this, this.registries(), this.playerDataStorage));
++        // this.setPlayerList(new DedicatedPlayerList(this, this.registries(), this.playerDataStorage)); // CraftBukkit - moved up
          this.tickTimeLogger = new RemoteSampleLogger(TpsDebugDimensions.values().length, this.debugSubscribers(), RemoteDebugSampleType.TICK_TIME);
          long levelNanoTime = Util.getNanos();
          this.services.nameToIdCache().resolveOfflineUsers(!this.usesAuthentication());
@@ -164,6 +211,22 @@
                  this.getCommands().performPrefixedCommand(source, input);
              }
          }
+@@ -604,12 +_,13 @@
+ 
+     @Override
+     public String getMotd() {
+-        return this.settings.getProperties().motd.get();
++        return super.getMotd(); // Paper
+     }
+ 
+     @Override
+     public void setMotd(String motd) {
+-        this.settings.update(p -> p.motd.update(this.registryAccess(), motd));
++        super.setMotd(motd);
++        this.settings.update(p -> p.motd.update(this.registryAccess(), this.getMotd()));
+     }
+ 
+     @Override
 @@ -635,7 +_,11 @@
      @Override
      public boolean enforceSecureProfile() {

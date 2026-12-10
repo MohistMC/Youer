@@ -1,6 +1,6 @@
 --- a/net/minecraft/core/MappedRegistry.java
 +++ b/net/minecraft/core/MappedRegistry.java
-@@ -31,7 +_,7 @@
+@@ -31,26 +_,47 @@
  import net.minecraft.util.Util;
  import org.jspecify.annotations.Nullable;
  
@@ -8,8 +8,6 @@
 +public class MappedRegistry<T> extends net.neoforged.neoforge.registries.BaseMappedRegistry<T> implements WritableRegistry<T> {
      private final ResourceKey<? extends Registry<T>> key;
      private final ObjectList<Holder.Reference<T>> byId = new ObjectArrayList<>(256);
-     private final Reference2IntMap<T> toId = Util.make(new Reference2IntOpenHashMap<>(), t -> t.defaultReturnValue(-1));
-@@ -37,6 +_,6 @@
 -    private final Reference2IntMap<T> toId = Util.make(new Reference2IntOpenHashMap<>(), t -> t.defaultReturnValue(-1));
 -    private final Map<Identifier, Holder.Reference<T>> byLocation = new HashMap<>();
 -    private final Map<ResourceKey<T>, Holder.Reference<T>> byKey = new HashMap<>();
@@ -21,7 +19,8 @@
 +    private final Map<T, Holder.Reference<T>> byValue = new IdentityHashMap<>(2048); // Paper - Perf: Use bigger expected size to reduce collisions
 +    private final Map<ResourceKey<T>, RegistrationInfo> registrationInfos = new HashMap<>(2048); // Paper - Perf: Use bigger expected size to reduce collisions
      private Lifecycle registryLifecycle;
-@@ -45,12 +_,33 @@
+     private final Map<TagKey<T>, HolderSet.Named<T>> frozenTags = new IdentityHashMap<>();
+     private MappedRegistry.TagSet<T> allTags = MappedRegistry.TagSet.unbound();
      private @Nullable DataComponentLookup<T> componentLookup;
      private boolean frozen;
      private @Nullable Map<T, Holder.Reference<T>> unregisteredIntrusiveHolders;
@@ -163,7 +162,7 @@
      @Override
      public Registry<T> freeze() {
          if (this.frozen) {
-@@ -279,11 +_,11 @@
+@@ -279,7 +_,7 @@
          }
  
          this.frozen = true;
@@ -172,10 +171,6 @@
          List<Identifier> unboundEntries = this.byKey
              .entrySet()
              .stream()
-             .filter(e -> !e.getValue().isBound())
-             .map(e -> e.getKey().identifier())
-             .sorted()
-             .toList();
 @@ -296,11 +_,15 @@
                  throw new IllegalStateException("Some intrusive holders were not registered: " + this.unregisteredIntrusiveHolders.values());
              }

@@ -136,11 +136,11 @@
      public static <S extends MinecraftServer> S spin(Function<Thread, S> factory) {
          AtomicReference<S> serverReference = new AtomicReference<>();
 -        Thread thread = new Thread(() -> serverReference.get().runServer(), "Server thread");
-+        Thread thread = new Thread(net.neoforged.fml.util.thread.SidedThreadGroups.SERVER, () -> serverReference.get().runServer(), "Server thread");
++        Thread thread = new ca.spottedleaf.moonrise.common.util.TickThread(net.neoforged.fml.util.thread.SidedThreadGroups.SERVER, () -> serverReference.get().runServer(), "Server thread");
          thread.setUncaughtExceptionHandler((t, e) -> LOGGER.error("Uncaught exception in server thread", e));
          if (Runtime.getRuntime().availableProcessors() > 4) {
              thread.setPriority(8);
-@@ -307,10 +_,202 @@
+@@ -307,10 +_,204 @@
          return server;
      }
  
@@ -150,6 +150,7 @@
 +    public joptsimple.OptionSet options;
 +    public org.bukkit.command.ConsoleCommandSender console;
 +    public static int currentTick; // Paper - improve tick loop
++    public static final long startTimeMillis = System.currentTimeMillis(); // Purpur - Add uptime command
 +    public java.util.Queue<Runnable> processQueue = new java.util.concurrent.ConcurrentLinkedQueue<Runnable>();
 +    public int autosavePeriod;
 +    // Paper - don't store the vanilla dispatcher
@@ -250,6 +251,7 @@
 +    public double[] computeTPS() {
 +        final long interval = this.tickRateManager().nanosecondsPerTick();
 +        return new double[] {
++            getTPS(this.tickTimes5s, interval), // Purpur - Add 5 second tps average in /tps
 +            getTPS(this.tickTimes1m, interval),
 +            getTPS(this.tickTimes5m, interval),
 +            getTPS(this.tickTimes15m, interval)
@@ -491,7 +493,15 @@
      protected void createLevels() {
          ServerLevelData levelData = this.worldData.overworldData();
          boolean isDebug = this.worldData.isDebugWorld();
-@@ -433,12 +_,13 @@
+@@ -427,18 +_,20 @@
+         );
+         LevelStem overworldData = dimensions.getValue(LevelStem.OVERWORLD);
+         ServerLevel overworld = new ServerLevel(
+-            this, this.executor, this.storageSource, levelData, Level.OVERWORLD, overworldData, overworldCustomSpawners, true
++            this, this.executor, this.storageSource, levelData, Level.OVERWORLD, overworldData, overworldCustomSpawners, true,
++            org.bukkit.World.Environment.NORMAL, null, null, "world", java.util.UUID.randomUUID()
+         );
+         this.levels.put(Level.OVERWORLD, overworld);
          this.scoreboard.load(this.savedDataStorage.computeIfAbsent(ScoreboardSaveData.TYPE).getData());
          this.commandStorage = new CommandStorage(this.savedDataStorage);
          this.stopwatches = this.savedDataStorage.computeIfAbsent(Stopwatches.TYPE);
@@ -506,9 +516,12 @@
                  }
              } catch (Throwable t) {
                  CrashReport report = CrashReport.forThrowable(t, "Exception initializing level");
-@@ -469,6 +_,7 @@
+@@ -467,8 +_,9 @@
+             if (name != LevelStem.OVERWORLD) {
+                 ResourceKey<Level> dimension = ResourceKey.create(Registries.DIMENSION, name.identifier());
                  DerivedLevelData derivedLevelData = new DerivedLevelData(this.worldData, levelData);
-                 level = new ServerLevel(this, this.executor, this.storageSource, derivedLevelData, dimension, entry.getValue(), ImmutableList.of(), false);
+-                level = new ServerLevel(this, this.executor, this.storageSource, derivedLevelData, dimension, entry.getValue(), ImmutableList.of(), false);
++                level = new ServerLevel(this, this.executor, this.storageSource, derivedLevelData, dimension, entry.getValue(), ImmutableList.of(), false, org.bukkit.World.Environment.NORMAL, null, null, dimension.identifier().getPath(), java.util.UUID.randomUUID());
                  this.levels.put(dimension, level);
 +                net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.level.LevelEvent.Load(levels.get(name)));
              } else {
@@ -701,7 +714,7 @@
      }
  
      public String getLocalIp() {
-@@ -697,7 +_,15 @@
+@@ -697,7 +_,17 @@
          return this.running;
      }
  
@@ -711,6 +724,8 @@
 +        this.halt(wait, false);
 +    }
 +    public void halt(final boolean wait, final boolean isRestarting) {
++        org.purpurmc.purpur.task.BossBarTask.stopAll(); // Purpur - Implement TPSBar
++        org.purpurmc.purpur.task.BeehiveTask.instance().unregister(); // Purpur - Give bee counts in beehives to Purpur clients
 +        this.isRestarting = isRestarting;
 +        this.hasLoggedStop = true; // Paper - Debugging
 +        if (this.isDebugging()) io.papermc.paper.util.TraceUtil.dumpTraceForThread("Server stopped"); // Paper - Debugging
@@ -718,7 +733,7 @@
          this.running = false;
          if (wait) {
              try {
-@@ -708,12 +_,129 @@
+@@ -708,16 +_,156 @@
          }
      }
  
@@ -788,7 +803,19 @@
 +            // TODO - Chunk System mid-tick
 +        }
 +        profiler.popPush("moonrise:run_all_chunk");
-+        // TODO - Chunk System tasks
++        // Paper - rewrite chunk system: execute queued chunk callbacks (PrepareSpawnTask waits on these)
++        for (final ServerLevel world : this.getAllLevels()) {
++            if (world == null) continue;
++            profiler.push(world.toString() + " " + world.dimension().identifier());
++            profiler.push("moonrise:distance_manager_update");
++            ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)world).moonrise$getChunkTaskScheduler().chunkHolderManager.processTicketUpdates();
++            profiler.popPush("moonrise:legacy_chunk_tasks");
++            world.getChunkSource().mainThreadProcessor.executeAllRecentInternalTasks();
++            profiler.popPush("moonrise:chunk_system_tasks");
++            ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)world).moonrise$getChunkTaskScheduler().executeAllRecentlyQueuedMainThreadTasks();
++            profiler.pop();
++            profiler.pop();
++        }
 +        profiler.pop(); // moonrise:run_all_chunk
 +        profiler.pop(); // moonrise:run_all_tasks
 +
@@ -848,11 +875,28 @@
              this.nextTickTimeNanos = Util.getNanos();
              this.statusIcon = this.loadStatusIcon().orElse(null);
              this.status = this.buildServerStatus();
-@@ -746,7 +_,7 @@
+ 
++            // Purpur start - config for startup commands
++            if (!Boolean.getBoolean("Purpur.IReallyDontWantStartupCommands") && !org.purpurmc.purpur.PurpurConfig.startupCommands.isEmpty()
++                && this instanceof net.minecraft.server.dedicated.DedicatedServer dedicatedServer) {
++                LOGGER.info("Purpur: Running startup commands specified in purpur.yml.");
++                for (final String startupCommand : org.purpurmc.purpur.PurpurConfig.startupCommands) {
++                    LOGGER.info("Purpur: Running the following command: \"{}\"", startupCommand);
++                    dedicatedServer.handleConsoleInput(startupCommand);
++                }
++            }
++            // Purpur end - config for startup commands
++
+             while (this.running) {
+                 long thisTickNanos;
+                 if (!this.isPaused() && this.tickRateManager.isSprinting() && this.tickRateManager.checkShouldSprintThisTick()) {
+@@ -746,7 +_,9 @@
                      this.debugCommandProfiler = new MinecraftServer.TimeProfiler(Util.getNanos(), this.tickCount);
                  }
  
 -                this.nextTickTimeNanos += thisTickNanos;
++                this.nextTickTimeNanos += thisTickNanos; // Youer - restore vanilla tick pacing, dropped by an earlier Paper merge
++
 +                // Paper - improve tick loop - done above
  
                  try (Profiler.Scope ignored = Profiler.use(this.createProfiler())) {
@@ -934,9 +978,22 @@
                  this.emptyTicks++;
              } else {
                  this.emptyTicks = 0;
-@@ -970,6 +_,7 @@
+@@ -964,12 +_,20 @@
+                     this.autoSave();
+                 }
+ 
++                Runnable task;
++                while ((task = this.processQueue.poll()) != null) {
++                    task.run();
++                }
+                 this.tickConnection();
+                 return;
+             }
          }
  
++        // Paper start - Server Tick Events
++        new com.destroystokyo.paper.event.server.ServerTickStartEvent(this.tickCount + 1).callEvent();
++        // Paper end - Server Tick Events
          this.tickCount++;
 +        net.neoforged.neoforge.event.EventHooks.fireServerTickPre(haveTime, this);
          this.tickRateManager.tick();
@@ -1045,10 +1102,20 @@
              profiler.pop();
          }
  
-@@ -1100,8 +_,12 @@
+@@ -1096,12 +_,22 @@
+             profiler.pop();
+         }
+ 
++        while (!this.processQueue.isEmpty()) {
++            this.processQueue.remove().run();
++        }
++
+         profiler.push("levels");
          this.updateEffectiveRespawnData();
  
          for (ServerLevel level : this.getAllLevels()) {
++            level.hasPhysicsEvent = org.bukkit.event.block.BlockPhysicsEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - BlockPhysicsEvent
++            level.hasEntityMoveEvent = io.papermc.paper.event.entity.EntityMoveEvent.getHandlerList().getRegisteredListeners().length > 0; // Paper - Add EntityMoveEvent
 +            level.updateLagCompensationTick(); // Paper - lag compensation
 +            // Neo: capture dimension tick start time for per-dimension tick time measurement
 +            long tickStart = Util.getNanos();
@@ -1296,7 +1363,7 @@
                          )
                          .whenComplete((unit, throwable) -> {
                              if (throwable != null) {
-@@ -1547,7 +_,7 @@
+@@ -1547,15 +_,19 @@
              .thenAcceptAsync(newResources -> {
                  this.resources.close();
                  this.resources = newResources;
@@ -1305,7 +1372,10 @@
                  WorldDataConfiguration newConfig = new WorldDataConfiguration(getSelectedPacks(this.packRepository, true), this.worldData.enabledFeatures());
                  this.worldData.setDataConfiguration(newConfig);
                  this.resources.managers.updateComponentsAndStaticRegistryTags();
-@@ -1556,6 +_,9 @@
+                 this.resources.managers.getRecipeManager().finalizeRecipeLoading(this.worldData.enabledFeatures());
+-                this.getPlayerList().saveAll();
++                if (Thread.currentThread() != this.serverThread) return; // Paper
++                // this.getPlayerList().saveAll() // Paper - we don't need to save everything: only the advancements need to be saved before the reload, and reloadResources() now saves them when it reloads the advancements
                  this.getPlayerList().reloadResources();
                  this.functionManager.replaceLibrary(this.resources.managers.getFunctionLibrary());
                  this.structureTemplateManager.onResourceManagerReload(this.resources.resourceManager);

@@ -103,6 +103,63 @@
      }
  
      public static void serverTick(ServerLevel level, BlockPos pos, BlockState state, AbstractFurnaceBlockEntity entity) {
+@@ -172,6 +_,15 @@
+                     if (!burnResult.isEmpty() && canBurn(entity.items, maxStackSize, burnResult)) {
+                         if (!isLit) {
+                             int newLitTime = entity.getBurnDuration(level, fuel);
++                            // CraftBukkit start
++                            org.bukkit.event.inventory.FurnaceBurnEvent burnEvent = new org.bukkit.event.inventory.FurnaceBurnEvent(
++                                org.bukkit.craftbukkit.block.CraftBlock.at(level, pos),
++                                org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(fuel),
++                                newLitTime
++                            );
++                            if (!burnEvent.callEvent()) return;
++                            newLitTime = burnEvent.getBurnTime();
++                            // CraftBukkit end
+                             float newSpeedMultiplier = entity.getSpeedMultiplier(level, fuel);
+                             entity.litTimeRemaining = newLitTime;
+                             entity.litTotalTime = newLitTime;
+@@ -182,20 +_,36 @@
+                                 entity.cookingTimer = (int)Math.ceil(completionRatio * entity.cookingTotalTime);
+                             }
+ 
+-                            if (newLitTime > 0) {
+-                                consumeFuel(level, pos, entity.items, fuel);
++                            if (newLitTime > 0 && burnEvent.isBurning()) { // CraftBukkit - respect event output
++                                if (burnEvent.willConsumeFuel()) { // Paper - add consumeFuel to FurnaceBurnEvent
++                                    consumeFuel(level, pos, entity.items, fuel);
++                                } // Paper - add consumeFuel to FurnaceBurnEvent
+                                 isLit = true;
+                                 changed = true;
+                             }
+                         }
+ 
+                         if (isLit) {
++                            // CraftBukkit start
++                            if (entity.cookingTimer == 0) {
++                                org.bukkit.event.inventory.FurnaceStartSmeltEvent smeltEvent = new org.bukkit.event.inventory.FurnaceStartSmeltEvent(
++                                    org.bukkit.craftbukkit.block.CraftBlock.at(level, pos),
++                                    org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(ingredient),
++                                    (org.bukkit.inventory.CookingRecipe<?>) recipe.toBukkitRecipe(),
++                                    getTotalCookTime(level, entity)
++                                );
++                                smeltEvent.callEvent();
++
++                                entity.cookingTotalTime = smeltEvent.getTotalCookTime();
++                            }
++                            // CraftBukkit end
+                             entity.cookingTimer++;
+                             if (entity.cookingTimer >= entity.cookingTotalTime) {
+                                 entity.cookingTimer = 0;
+                                 entity.cookingTotalTime = getTotalCookTime(recipe, entity);
+-                                burn(entity.items, ingredient, burnResult);
+-                                entity.setRecipeUsed(recipe);
++                                if (burn(entity.items, ingredient, burnResult, recipe, level, entity.worldPosition)) { // CraftBukkit - add level & pos // Paper - make burn return a boolean again, add recipe
++                                    entity.setRecipeUsed(recipe);
++                                } // Paper
+                                 changed = true;
+                             }
+                         } else {
 @@ -225,7 +_,8 @@
  
      private static void consumeFuel(ServerLevel level, BlockPos pos, NonNullList<ItemStack> items, ItemStack fuel) {
@@ -113,19 +170,64 @@
          ItemStack newFuel = fuel;
          fuel.shrink(1);
          if (remainder != null) {
-@@ -269,17 +_,20 @@
-         inputItemStack.shrink(1);
+@@ -254,32 +_,56 @@
+         return resultCount <= maxResultCount;
      }
  
+-    private static void burn(NonNullList<ItemStack> items, ItemStack inputItemStack, ItemStack result) {
++    private static boolean burn(NonNullList<ItemStack> items, ItemStack inputItemStack, ItemStack result, RecipeHolder<? extends AbstractCookingRecipe> recipe, net.minecraft.world.level.Level level, BlockPos blockPos) { // CraftBukkit
+         ItemStack resultItemStack = items.get(2);
+-        if (resultItemStack.isEmpty()) {
+-            items.set(2, result.copy());
+-        } else {
+-            resultItemStack.grow(result.getCount());
++        // CraftBukkit start - fire FurnaceSmeltEvent
++        org.bukkit.inventory.ItemStack apiIngredient = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(inputItemStack);
++        org.bukkit.inventory.ItemStack apiResult = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(result);
++
++        org.bukkit.event.inventory.FurnaceSmeltEvent furnaceSmeltEvent = new org.bukkit.event.inventory.FurnaceSmeltEvent(
++            org.bukkit.craftbukkit.block.CraftBlock.at(level, blockPos),
++            apiIngredient,
++            apiResult,
++            (org.bukkit.inventory.CookingRecipe<?>) recipe.toBukkitRecipe() // Paper - Add recipe to cook events
++        );
++        if (!furnaceSmeltEvent.callEvent()) return false;
++
++        apiResult = furnaceSmeltEvent.getResult();
++        result = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(apiResult);
++
++        if (!result.isEmpty()) {
++            if (resultItemStack.isEmpty()) {
++                items.set(2, result.copy());
++            } else if (org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(resultItemStack).isSimilar(apiResult)) {
++                resultItemStack.grow(result.getCount());
++            } else {
++                return false;
++            }
+         }
++        // CraftBukkit end
+ 
+         if (inputItemStack.is(Items.WET_SPONGE) && !items.get(1).isEmpty() && items.get(1).is(Items.BUCKET)) {
+             items.set(1, new ItemStack(Items.WATER_BUCKET));
+         }
+ 
+         inputItemStack.shrink(1);
+-    }
+-
 -    public int getBurnDuration(ServerLevel level, ItemStack fuelItem) {
 -        return ResolvableInt.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::burnTime, this.getLootContext(level), 0);
+-    }
+-
+-    public float getSpeedMultiplier(ServerLevel level, ItemStack fuelItem) {
+-        return ResolvableFloat.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::speedMultiplier, this.getLootContext(level), 1.0F);
++        return true; // Paper - make burn return a boolean again
++    }
++
 +    protected int getBurnDuration(ServerLevel level, ItemStack fuelItem) {
 +        // Neo: add fuel stack to loot context
 +        return ResolvableInt.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::burnTime, this.getLootContext(level, fuelItem), 0);
-     }
- 
--    public float getSpeedMultiplier(ServerLevel level, ItemStack fuelItem) {
--        return ResolvableFloat.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::speedMultiplier, this.getLootContext(level), 1.0F);
++    }
++
 +    protected float getSpeedMultiplier(ServerLevel level, ItemStack fuelItem) {
 +        // Neo: add fuel stack to loot context
 +        return ResolvableFloat.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::speedMultiplier, this.getLootContext(level, fuelItem), 1.0F);
