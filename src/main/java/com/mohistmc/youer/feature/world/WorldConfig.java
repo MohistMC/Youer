@@ -44,7 +44,8 @@ public class WorldConfig {
     private static final ConcurrentHashMap<String, Boolean> chunkSpawnCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> noOreCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> noStructureCache = new ConcurrentHashMap<>();
-    private static final ConcurrentHashMap<String, Boolean> noTickCache = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Boolean> noBlockTickCache = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Boolean> noEntityTickCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> maintenanceCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> noSaveCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> randomUUIDCache = new ConcurrentHashMap<>();
@@ -74,7 +75,8 @@ public class WorldConfig {
         chunkSpawnCache.clear();
         noOreCache.clear();
         noStructureCache.clear();
-        noTickCache.clear();
+        noBlockTickCache.clear();
+        noEntityTickCache.clear();
         maintenanceCache.clear();
         noSaveCache.clear();
         randomUUIDCache.clear();
@@ -87,7 +89,8 @@ public class WorldConfig {
         chunkSpawnCache.remove(w);
         noOreCache.remove(w);
         noStructureCache.remove(w);
-        noTickCache.remove(w);
+        noBlockTickCache.remove(w);
+        noEntityTickCache.remove(w);
         maintenanceCache.remove(w);
         noSaveCache.remove(w);
         randomUUIDCache.remove(w);
@@ -545,13 +548,25 @@ public class WorldConfig {
         init();
     }
 
-    public static boolean noTick(String w) {
-        return noTickCache.computeIfAbsent(w, k -> config.getBoolean("worlds." + k + ".notick", false));
+    public static boolean noBlockTick(String w) {
+        return noBlockTickCache.computeIfAbsent(w, k -> config.getBoolean("worlds." + k + ".noblocktick",
+                config.getBoolean("worlds." + k + ".notick", false)));
     }
 
-    public static void setNoTick(String w, boolean enabled) {
-        config.set("worlds." + w + ".notick", enabled);
-        noTickCache.put(w, enabled);
+    public static void setNoBlockTick(String w, boolean enabled) {
+        config.set("worlds." + w + ".noblocktick", enabled);
+        noBlockTickCache.put(w, enabled);
+        init();
+    }
+
+    public static boolean noEntityTick(String w) {
+        return noEntityTickCache.computeIfAbsent(w, k -> config.getBoolean("worlds." + k + ".noentitytick",
+                config.getBoolean("worlds." + k + ".notick", false)));
+    }
+
+    public static void setNoEntityTick(String w, boolean enabled) {
+        config.set("worlds." + w + ".noentitytick", enabled);
+        noEntityTickCache.put(w, enabled);
         init();
     }
 

@@ -27,7 +27,7 @@ import org.bukkit.inventory.ItemStack;
 
 public class WorldsCommands extends Command {
 
-    private final List<String> params = Arrays.asList("create", "delete", "tp", "import", "unload", "info", "addinfo", "setdisplayname", "setspawn", "gui", "difficulty", "gamemode", "maintenance", "naturalspawn", "keepspawn", "spawnforchunk", "nosave", "randomuuid", "noore", "nostructure", "notick");
+    private final List<String> params = Arrays.asList("create", "delete", "tp", "import", "unload", "info", "addinfo", "setdisplayname", "setspawn", "gui", "difficulty", "gamemode", "maintenance", "naturalspawn", "keepspawn", "spawnforchunk", "nosave", "randomuuid", "noore", "nostructure", "noblocktick", "noentitytick");
 
     public WorldsCommands(String name) {
         super(name);
@@ -202,10 +202,13 @@ public class WorldsCommands extends Command {
             sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as(key + (enable ? "enable" : "disable"), worldName));
             return true;
         }
-        if (args[0].equalsIgnoreCase("noore") || args[0].equalsIgnoreCase("nostructure") || args[0].equalsIgnoreCase("notick")) {
+        if (args[0].equalsIgnoreCase("noore") || args[0].equalsIgnoreCase("nostructure")
+                || args[0].equalsIgnoreCase("noblocktick") || args[0].equalsIgnoreCase("noentitytick")) {
             boolean ore = args[0].equalsIgnoreCase("noore");
             boolean structure = args[0].equalsIgnoreCase("nostructure");
-            String key = ore ? "worldcommands.noore." : structure ? "worldcommands.nostructure." : "worldcommands.notick.";
+            boolean blockTick = args[0].equalsIgnoreCase("noblocktick");
+            String key = ore ? "worldcommands.noore." : structure ? "worldcommands.nostructure."
+                    : blockTick ? "worldcommands.noblocktick." : "worldcommands.noentitytick.";
             String[] resolved = worldAction(sender, args);
             String worldName = resolved[0];
             String action = resolved[1];
@@ -218,7 +221,8 @@ public class WorldsCommands extends Command {
                 return false;
             }
             boolean current = ore ? WorldConfig.noOre(worldName)
-                    : structure ? WorldConfig.noStructure(worldName) : WorldConfig.noTick(worldName);
+                    : structure ? WorldConfig.noStructure(worldName)
+                    : blockTick ? WorldConfig.noBlockTick(worldName) : WorldConfig.noEntityTick(worldName);
             if (action == null) {
                 sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as(key + "status", worldName,
                         I18n.as(current ? "worldcommands.toggle.status.on" : "worldcommands.toggle.status.off")));
@@ -229,8 +233,10 @@ public class WorldsCommands extends Command {
                 WorldConfig.setNoOre(worldName, enable);
             } else if (structure) {
                 WorldConfig.setNoStructure(worldName, enable);
+            } else if (blockTick) {
+                WorldConfig.setNoBlockTick(worldName, enable);
             } else {
-                WorldConfig.setNoTick(worldName, enable);
+                WorldConfig.setNoEntityTick(worldName, enable);
             }
             sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as(key + (enable ? "enable" : "disable"), worldName));
             return true;
@@ -509,7 +515,7 @@ public class WorldsCommands extends Command {
                 || args[0].equalsIgnoreCase("randomuuid")
                 || args[0].equalsIgnoreCase("noore")
                 || args[0].equalsIgnoreCase("nostructure")
-                || args[0].equalsIgnoreCase("notick"))) {
+                || args[0].equalsIgnoreCase("noblocktick") || args[0].equalsIgnoreCase("noentitytick"))) {
             list.add("on");
             list.add("off");
             list.addAll(Bukkit.getWorldsByName());
@@ -523,7 +529,7 @@ public class WorldsCommands extends Command {
                 || args[0].equalsIgnoreCase("randomuuid")
                 || args[0].equalsIgnoreCase("noore")
                 || args[0].equalsIgnoreCase("nostructure")
-                || args[0].equalsIgnoreCase("notick"))) {
+                || args[0].equalsIgnoreCase("noblocktick") || args[0].equalsIgnoreCase("noentitytick"))) {
             list.add("on");
             list.add("off");
         }
@@ -553,6 +559,7 @@ public class WorldsCommands extends Command {
         player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds randomuuid [world] <on|off> " + I18n.as("worldmanage.command.randomuuid"));
         player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds noore [world] <on|off> " + I18n.as("worldmanage.command.noore"));
         player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds nostructure [world] <on|off> " + I18n.as("worldmanage.command.nostructure"));
-        player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds notick [world] <on|off> " + I18n.as("worldmanage.command.notick"));
+        player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds noblocktick [world] <on|off> " + I18n.as("worldmanage.command.noblocktick"));
+        player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds noentitytick [world] <on|off> " + I18n.as("worldmanage.command.noentitytick"));
     }
 }

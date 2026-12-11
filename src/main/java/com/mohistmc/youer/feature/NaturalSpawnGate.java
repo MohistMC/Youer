@@ -28,6 +28,9 @@ public final class NaturalSpawnGate {
         if (WorldConfig.naturalSpawn(worldName)) {
             return false;
         }
+        if (entity.youerLoadedFromNbt) {
+            return false;
+        }
         if (entity.spawnReason != CreatureSpawnEvent.SpawnReason.NATURAL) {
             return false;
         }
