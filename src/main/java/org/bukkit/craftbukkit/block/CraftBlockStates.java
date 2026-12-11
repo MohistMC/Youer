@@ -205,6 +205,12 @@ public final class CraftBlockStates {
     }
     // Paper end
 
+    // Youer start - factory of a block entity type, null if the type has no dedicated craft state
+    private static BlockStateFactory<?> getFactory(BlockEntityType<?> type) {
+        return (type != null) ? CraftBlockStates.FACTORIES_BY_BLOCK_ENTITY_TYPE.get(type) : null;
+    }
+    // Youer end
+
     public static Class<? extends CraftBlockState> getBlockStateType(Material material) {
         Preconditions.checkNotNull(material, "material is null");
         return CraftBlockStates.getFactory(material).blockStateType;
@@ -296,6 +302,15 @@ public final class CraftBlockStates {
         } else {
             factory = CraftBlockStates.getFactory(material, tileEntity != null ? tileEntity.getType() : null); // Paper
         }
+        // Youer start - expose modded storage blocks as bukkit containers
+        if (tileEntity != null && CraftBlockStates.getFactory(tileEntity.getType()) == null) {
+            // no dedicated state for this block entity type, expose it as a container if it holds items
+            com.mohistmc.youer.bukkit.block.CraftModdedContainer moddedContainer = com.mohistmc.youer.bukkit.block.CraftModdedContainer.create(world, tileEntity);
+            if (moddedContainer != null) {
+                return moddedContainer;
+            }
+        }
+        // Youer end
         return factory.createBlockState(world, blockPosition, blockData, tileEntity);
     }
 
