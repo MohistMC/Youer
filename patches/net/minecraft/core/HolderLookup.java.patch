@@ -1,6 +1,6 @@
 --- a/net/minecraft/core/HolderLookup.java
 +++ b/net/minecraft/core/HolderLookup.java
-@@ -68,12 +_,19 @@
+@@ -70,12 +_,19 @@
              return HolderGetter.Provider.super.createSerializationContext(parent);
          }
  
@@ -14,67 +14,37 @@
          }
      }
  
--    interface RegistryLookup<T> extends HolderLookup<T> {
-+    interface RegistryLookup<T> extends HolderLookup<T>, HolderOwner<T> {
+     interface RegistryLookup<T> extends HolderLookup<T>, HolderLookupRegistryLookupExtension<T> {
 +        Optional<T> getValueForCopying(ResourceKey<T> resourceKey); // Paper - add method to get the value for pre-filling builders in the reg mod API
 +
          ResourceKey<? extends Registry<? extends T>> key();
  
          Lifecycle registryLifecycle();
-@@ -101,10 +_,33 @@
-             };
-         }
+@@ -86,6 +_,13 @@
  
-+        /// {@return the data map value attached with the object with the key, or {@code null} if there's no attached value}
-+        ///
-+        /// @param type the type of the data map
-+        /// @param key  the object to get the value for
-+        /// @param <A>  the data type
-+        @org.jspecify.annotations.Nullable
-+        default <A> A getData(net.neoforged.neoforge.registries.datamaps.DataMapType<T, A> type, ResourceKey<T> key) {
-+            return null;
-+        }
+         default HolderLookup.RegistryLookup<T> filterElements(Predicate<T> filter) {
+             return new HolderLookup.RegistryLookup.Delegate<T>() {
++                // Paper start - add getValueForCopying
++                @Override
++                public Optional<T> getValueForCopying(final ResourceKey<T> resourceKey) {
++                    return this.parent().getValueForCopying(resourceKey).filter(filter);
++                }
++                // Paper end - add getValueForCopying
 +
-+        /// {@return the data map of the given `type`}
-+        ///
-+        /// @param type the type of the data map
-+        /// @param <A>  the data type
-+        default <A> Map<ResourceKey<T>, A> getDataMap(net.neoforged.neoforge.registries.datamaps.DataMapType<T, A> type) {
-+            return Map.of();
-+        }
-+
-         interface Delegate<T> extends HolderLookup.RegistryLookup<T> {
+                 @Override
+                 public HolderLookup.RegistryLookup<T> parent() {
+                     return RegistryLookup.this;
+@@ -105,6 +_,13 @@
+ 
+         interface Delegate<T> extends HolderLookup.RegistryLookup<T>, HolderLookupRegistryLookupDelegateExtension<T> {
              HolderLookup.RegistryLookup<T> parent();
- 
-             @Override
++
++            // Paper start - add getValueForCopying
++            @Override
 +            default Optional<T> getValueForCopying(ResourceKey<T> resourceKey) {
 +                return this.parent().getValueForCopying(resourceKey);
 +            }
-+
-+            @Override
-             default ResourceKey<? extends Registry<? extends T>> key() {
-                 return this.parent().key();
-             }
-@@ -137,6 +_,22 @@
++            // Paper end - add getValueForCopying
+ 
              @Override
-             default boolean canSerialize(HolderOwner<T> owner) {
-                 return this.parent().canSerialize(owner);
-+            }
-+
-+            @Override
-+            @org.jspecify.annotations.Nullable
-+            default <A> A getData(net.neoforged.neoforge.registries.datamaps.DataMapType<T, A> type, ResourceKey<T> key) {
-+                return this.parent().getData(type, key);
-+            }
-+
-+            @Override
-+            default <A> Map<ResourceKey<T>, A> getDataMap(net.neoforged.neoforge.registries.datamaps.DataMapType<T, A> type) {
-+                return this.parent().getDataMap(type);
-+            }
-+
-+            @Override
-+            default Optional<net.neoforged.neoforge.registries.holdersets.AnyHolderSet<T>> getCompleteHolderSet() {
-+                return this.parent().getCompleteHolderSet();
-             }
-         }
-     }
+             default ResourceKey<? extends Registry<? extends T>> key() {

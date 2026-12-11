@@ -21,7 +21,6 @@ import net.minecraft.world.level.material.FlowingFluid;
 import net.minecraft.world.level.material.Fluid;
 import net.minecraft.world.level.material.FluidState;
 import org.jspecify.annotations.Nullable;
-import java.util.Properties;
 
 /// Base implementation of a [FlowingFluid] for mods to use.
 public class BaseFlowingFluid extends FlowingFluid {

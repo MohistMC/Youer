@@ -1,44 +1,11 @@
 --- a/net/minecraft/network/protocol/handshake/ClientIntentionPacket.java
 +++ b/net/minecraft/network/protocol/handshake/ClientIntentionPacket.java
-@@ -1,27 +_,29 @@
- package net.minecraft.network.protocol.handshake;
- 
- import net.minecraft.network.FriendlyByteBuf;
--import net.minecraft.network.codec.ByteBufCodecs;
- import net.minecraft.network.codec.StreamCodec;
- import net.minecraft.network.protocol.Packet;
- import net.minecraft.network.protocol.PacketType;
- 
- public record ClientIntentionPacket(int protocolVersion, String hostName, int port, ClientIntent intention) implements Packet<ServerHandshakePacketListener> {
--    private static final int MAX_HOST_LENGTH = 1024;
--    public static final StreamCodec<FriendlyByteBuf, ClientIntentionPacket> STREAM_CODEC = StreamCodec.composite(
--        ByteBufCodecs.VAR_INT,
--        ClientIntentionPacket::protocolVersion,
+@@ -11,7 +_,7 @@
+     public static final StreamCodec<FriendlyByteBuf, ClientIntentionPacket> STREAM_CODEC = StreamCodec.composite(
+         ByteBufCodecs.VAR_INT,
+         ClientIntentionPacket::protocolVersion,
 -        ByteBufCodecs.stringUtf8(1024),
--        ClientIntentionPacket::hostName,
--        ByteBufCodecs.UNSIGNED_SHORT,
--        ClientIntentionPacket::port,
--        ClientIntent.STREAM_CODEC,
--        ClientIntentionPacket::intention,
--        ClientIntentionPacket::new
-+    public static final StreamCodec<FriendlyByteBuf, ClientIntentionPacket> STREAM_CODEC = Packet.codec(
-+        ClientIntentionPacket::write, ClientIntentionPacket::new
-     );
-+    private static final int MAX_HOST_LENGTH = 255;
- 
-     @Deprecated
-     public ClientIntentionPacket {
-+    }
-+
-+    private ClientIntentionPacket(FriendlyByteBuf input) {
-+        this(input.readVarInt(), input.readUtf(Short.MAX_VALUE), input.readUnsignedShort(), ClientIntent.STREAM_CODEC.decode(input)); // Spigot - increase max hostName length
-+    }
-+
-+    private void write(FriendlyByteBuf output) {
-+        output.writeVarInt(this.protocolVersion);
-+        output.writeUtf(this.hostName);
-+        output.writeShort(this.port);
-+        output.writeVarInt(this.intention.id());
-     }
- 
-     @Override
++        ByteBufCodecs.stringUtf8(Short.MAX_VALUE),
+         ClientIntentionPacket::hostName,
+         ByteBufCodecs.UNSIGNED_SHORT,
+         ClientIntentionPacket::port,

@@ -12,16 +12,6 @@ import net.minecraft.resources.ResourceKey;
 import net.neoforged.neoforge.registries.holdersets.AnyHolderSet;
 
 public interface HolderGetterProviderExtension {
-
-    default net.minecraft.core.HolderLookup.Provider lookupForValueCopyViaBuilders() {
-        if (this instanceof net.minecraft.resources.RegistryOps.RegistryInfoLookup lookup) {
-            return lookup.lookupForValueCopyViaBuilders();
-        }
-        if (this instanceof net.minecraft.core.HolderLookup.Provider provider) {
-            return provider;
-        }
-        return net.minecraft.core.HolderLookup.Provider.create(java.util.stream.Stream.empty());
-    }
     /// {@return the instance of the HolderSet representing all values of a registry}
     /// 
     /// @param registry Registry to get the HolderSet for.

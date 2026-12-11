@@ -12,7 +12,6 @@ import com.google.common.collect.ImmutableMap;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Sets;
 import com.google.common.graph.Graph;
-import com.mojang.authlib.GameProfile;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import com.mojang.brigadier.exceptions.DynamicCommandExceptionType;
 import com.mojang.datafixers.util.Pair;
@@ -68,7 +67,6 @@ import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
-import net.minecraft.nbt.Tag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.chat.ChatDecorator;
 import net.minecraft.network.chat.ClickEvent;
@@ -224,7 +222,6 @@ import net.neoforged.neoforge.event.entity.living.MobEffectEvent;
 import net.neoforged.neoforge.event.entity.player.AnvilCraftEvent;
 import net.neoforged.neoforge.event.entity.player.AttackEntityEvent;
 import net.neoforged.neoforge.event.entity.player.CriticalHitEvent;
-import net.neoforged.neoforge.event.entity.player.CustomClickActionEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEnchantItemEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerEvent;
 import net.neoforged.neoforge.event.entity.player.PlayerInteractEvent;
@@ -885,7 +882,7 @@ public class CommonHooks {
      * @return null if game type should not be changed, desired new GameType otherwise
      */
     @Nullable
-    public static GameType onChangeGameType(Player player, GameType currentGameType, GameType newGameType) {
+    public static GameType onChangeGameType(ServerPlayer player, GameType currentGameType, GameType newGameType) {
         if (currentGameType != newGameType) {
             PlayerEvent.PlayerChangeGameModeEvent evt = new PlayerEvent.PlayerChangeGameModeEvent(player, currentGameType, newGameType);
             NeoForge.EVENT_BUS.post(evt);
@@ -995,41 +992,6 @@ public class CommonHooks {
         LivingGetProjectileEvent event = new LivingGetProjectileEvent(entity, projectileWeaponItem, projectile);
         NeoForge.EVENT_BUS.post(event);
         return event.getProjectileItemStack();
-    }
-
-    /**
-     * Used as the default implementation of {@link Item#getCreatorModId}. Call that method instead.
-     */
-    @Nullable
-    public static String getDefaultCreatorModId(HolderLookup.Provider registries, ItemStack itemStack) {
-        Item item = itemStack.getItem();
-        Identifier registryName = BuiltInRegistries.ITEM.getKey(item);
-        String modId = registryName == null ? null : registryName.getNamespace();
-        if ("minecraft".equals(modId)) {
-            if (itemStack.has(DataComponents.STORED_ENCHANTMENTS)) {
-                Set<Holder<Enchantment>> enchantments = itemStack.getOrDefault(DataComponents.STORED_ENCHANTMENTS, ItemEnchantments.EMPTY).keySet();
-                if (enchantments.size() == 1) {
-                    Holder<Enchantment> enchantmentHolder = enchantments.iterator().next();
-                    Optional<ResourceKey<Enchantment>> key = enchantmentHolder.unwrapKey();
-                    if (key.isPresent()) {
-                        return key.get().identifier().getNamespace();
-                    }
-                }
-            } else if (item instanceof PotionItem || item instanceof TippedArrowItem) {
-                PotionContents potionContents = itemStack.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
-                Optional<Holder<Potion>> potionType = potionContents.potion();
-                Optional<ResourceKey<Potion>> key = potionType.flatMap(Holder::unwrapKey);
-                if (key.isPresent()) {
-                    return key.get().identifier().getNamespace();
-                }
-            } else if (item instanceof SpawnEggItem) {
-                Optional<ResourceKey<EntityType<?>>> key = BuiltInRegistries.ENTITY_TYPE.getResourceKey(TypedEntityData.getType(itemStack));
-                if (key.isPresent()) {
-                    return key.get().identifier().getNamespace();
-                }
-            }
-        }
-        return modId;
     }
 
     public static boolean onFarmlandTrample(ServerLevel level, BlockPos pos, BlockState state, double fallDistance, Entity entity) {
@@ -1787,11 +1749,6 @@ public class CommonHooks {
             rotation = rotation.getRotated(prevRotation.get());
         }
         blockEntity.applyStructureRotation(settings.getMirror(), rotation);
-    }
-
-    @ApiStatus.Internal
-    public static boolean onCustomClickAction(@Nullable ServerPlayer player, GameProfile profile, Identifier id, Optional<Tag> payload) {
-        return NeoForge.EVENT_BUS.post(new CustomClickActionEvent(player, profile, id, payload.orElse(null))).isCanceled();
     }
 
     /// Toposort the given graph, throwing a descriptive exception if the graph contains cycles.

@@ -30,7 +30,7 @@
 ## 📊 Progress Status
 
 ✅ **Core Integration**
-- [x] NeoForge ([762aac73d](https://github.com/neoforged/NeoForge/commit/762aac73d))
+- [x] NeoForge ([94335d0a6](https://github.com/neoforged/NeoForge/commit/94335d0a6))
 - [x] Paper ([8e3e4c95a1](https://github.com/PaperMC/Paper/commit/8e3e4c95a1))
 - [x] Purpur ([e48fed001](https://github.com/PurpurMC/Purpur/commit/e48fed001))
 

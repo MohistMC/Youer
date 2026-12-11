@@ -1,15 +1,15 @@
 --- a/net/minecraft/resources/Identifier.java
 +++ b/net/minecraft/resources/Identifier.java
-@@ -15,7 +_,7 @@
- import net.minecraft.network.codec.StreamCodec;
- import org.jspecify.annotations.Nullable;
+@@ -17,7 +_,7 @@
  
--public final class Identifier implements Comparable<Identifier> {
-+public final class Identifier implements Comparable<Identifier>, ca.spottedleaf.moonrise.patches.typed_instance.InternIdentifier { // Paper - optimise TypedInstance
+ import net.neoforged.neoforge.common.extensions.IdentifierExtension;
+ 
+-public final class Identifier implements Comparable<Identifier>, IdentifierExtension {
++public final class Identifier implements Comparable<Identifier>, IdentifierExtension, ca.spottedleaf.moonrise.patches.typed_instance.InternIdentifier { // Paper - optimise TypedInstance
      public static final Codec<Identifier> CODEC = Codec.STRING.<Identifier>comapFlatMap(Identifier::read, Identifier::toString).stable();
      public static final StreamCodec<ByteBuf, Identifier> STREAM_CODEC = ByteBufCodecs.STRING_UTF8.map(Identifier::parse, Identifier::toString);
      public static final SimpleCommandExceptionType ERROR_INVALID = new SimpleCommandExceptionType(Component.translatable("argument.id.invalid"));
-@@ -23,12 +_,33 @@
+@@ -25,12 +_,33 @@
      public static final String DEFAULT_NAMESPACE = "minecraft";
      public static final String REALMS_NAMESPACE = "realms";
      public static final String ALLOWED_NAMESPACE_CHARACTERS = "[a-z0-9_.-]";
@@ -43,20 +43,7 @@
          this.namespace = namespace;
          this.path = path;
      }
-@@ -140,6 +_,12 @@
-         return 31 * this.namespace.hashCode() + this.path.hashCode();
-     }
- 
-+    /// Neo: Normal compare sorts by path first, this compares namespace first.
-+    public int compareNamespaced(Identifier o) {
-+        int ret = this.namespace.compareTo(o.namespace);
-+        return ret != 0 ? ret : this.path.compareTo(o.path);
-+    }
-+
-     public int compareTo(Identifier o) {
-         int result = this.path.compareTo(o.path);
-         if (result == 0) {
-@@ -253,7 +_,7 @@
+@@ -255,7 +_,7 @@
  
      private static String assertValidNamespace(String namespace, String path) {
          if (!isValidNamespace(namespace)) {
@@ -65,7 +52,7 @@
          } else {
              return namespace;
          }
-@@ -269,7 +_,7 @@
+@@ -271,7 +_,7 @@
  
      private static String assertValidPath(String namespace, String path) {
          if (!isValidPath(path)) {

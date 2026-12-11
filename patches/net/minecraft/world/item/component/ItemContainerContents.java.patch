@@ -1,13 +1,5 @@
 --- a/net/minecraft/world/item/component/ItemContainerContents.java
 +++ b/net/minecraft/world/item/component/ItemContainerContents.java
-@@ -20,7 +_,6 @@
- import net.minecraft.world.item.ItemStack;
- import net.minecraft.world.item.ItemStackTemplate;
- import net.minecraft.world.item.TooltipFlag;
--import org.jspecify.annotations.Nullable;
- 
- public final class ItemContainerContents implements ContainerComponent<ItemContainerContents>, TooltipProvider {
-     private static final int NO_SLOT = -1;
 @@ -31,6 +_,7 @@
          .xmap(ItemContainerContents::fromSlots, ItemContainerContents::asSlots);
      public static final StreamCodec<RegistryFriendlyByteBuf, ItemContainerContents> STREAM_CODEC = ItemStackTemplate.STREAM_CODEC
@@ -16,26 +8,14 @@
          .<List<Optional<ItemStackTemplate>>>apply(ByteBufCodecs.list(256))
          .map(ItemContainerContents::new, c -> c.items);
      public final List<Optional<ItemStackTemplate>> items;
-@@ -163,7 +_,7 @@
-     }
- 
-     @Override
--    public boolean equals(@Nullable Object obj) {
-+    public boolean equals(Object obj) {
-         return this == obj ? true : obj instanceof ItemContainerContents contents && this.items.equals(contents.items);
-     }
- 
-@@ -205,6 +_,33 @@
+@@ -205,6 +_,28 @@
  
          public ItemContainerContents toImmutable() {
              return ItemContainerContents.fromItems(this.items);
 +        }
 +    }
 +
-+    /**
-+     * Neo:
-+     * {@return the number of slots in this container}
-+     */
++    /// Neo: {@return the number of slots in this container}
 +    public int getSlots() {
 +        return this.items.size();
 +    }
@@ -46,16 +26,14 @@
 +    /// @return A copy of the stack in that slot
 +    /// @throws UnsupportedOperationException if the provided slot index is out-of-bounds.
 +    public Optional<ItemStackTemplate> getTemplateInSlot(int slot) {
-+        validateSlotIndex(slot);
++        this.validateSlotIndex(slot);
 +        return this.items.get(slot);
 +    }
 +
-+    /**
-+     * Neo: Throws {@link UnsupportedOperationException} if the provided slot index is invalid.
-+     */
++    /// Neo: Throws [UnsupportedOperationException] if the provided slot index is invalid.
 +    private void validateSlotIndex(int slot) {
-+        if (slot < 0 || slot >= getSlots()) {
-+            throw new UnsupportedOperationException("Slot " + slot + " not in valid range - [0," + getSlots() + ")");
++        if (slot < 0 || slot >= this.getSlots()) {
++            throw new UnsupportedOperationException("Slot " + slot + " not in valid range - [0," + this.getSlots() + ")");
          }
      }
  

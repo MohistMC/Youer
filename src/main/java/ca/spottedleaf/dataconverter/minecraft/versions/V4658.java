@@ -52,7 +52,7 @@ public final class V4658 {
                 data.remove(src);
 
                 try {
-                    data.setInt(dst, Mth.clamp(Integer.parseInt(value), min, max));
+                    data.setInt(dst, Math.clamp(Integer.parseInt(value), min, max));
                 } catch (final NumberFormatException ex) {
                     data.setString(dst, value);
                 }

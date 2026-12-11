@@ -24,7 +24,6 @@ import net.neoforged.neoforge.common.SoundActions;
 import net.neoforged.neoforge.fluids.ExtendedFluidProperties;
 import org.jetbrains.annotations.ApiStatus;
 import org.jspecify.annotations.Nullable;
-import java.util.Properties;
 
 public interface FluidPropertiesExtension {
     /// Sets the identifier representing the name of the fluid.
@@ -189,7 +188,7 @@ public interface FluidPropertiesExtension {
                 .sound(SoundActions.FLUID_VAPORIZE, SoundEvents.FIRE_EXTINGUISH)
                 .canHydrate(true)
                 .dripstoneTransfer(
-                        PointedDripstoneBlock.WATER_TRANSFER_PROBABILITY_PER_RANDOM_TICK,
+                        PointedDripstoneBlock.MINIMUM_TRANSFER_PROBABILITY_PER_RANDOM_TICK,
                         ParticleTypes.DRIPPING_DRIPSTONE_WATER,
                         () -> Blocks.WATER_CAULDRON,
                         SoundEvents.POINTED_DRIPSTONE_DRIP_WATER_INTO_CAULDRON);
@@ -205,7 +204,7 @@ public interface FluidPropertiesExtension {
                 .sound(SoundActions.BUCKET_EMPTY, SoundEvents.BUCKET_EMPTY_LAVA)
                 .lightEmission(LightEngine.MAX_LEVEL)
                 .dripstoneTransfer(
-                        PointedDripstoneBlock.LAVA_TRANSFER_PROBABILITY_PER_RANDOM_TICK,
+                        PointedDripstoneBlock.MINIMUM_TRANSFER_PROBABILITY_PER_RANDOM_TICK / 3F,
                         ParticleTypes.DRIPPING_DRIPSTONE_LAVA,
                         () -> Blocks.LAVA_CAULDRON,
                         SoundEvents.POINTED_DRIPSTONE_DRIP_LAVA_INTO_CAULDRON);

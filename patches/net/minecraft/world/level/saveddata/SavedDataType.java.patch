@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/saveddata/SavedDataType.java
 +++ b/net/minecraft/world/level/saveddata/SavedDataType.java
-@@ -4,11 +_,37 @@
+@@ -4,11 +_,15 @@
  import java.util.function.Supplier;
  import net.minecraft.resources.Identifier;
  import net.minecraft.util.datafix.DataFixTypes;
@@ -8,32 +8,10 @@
 -
 -public record SavedDataType<T extends SavedData>(Identifier id, Supplier<T> constructor, Codec<T> codec, DataFixTypes dataFixType) {
 +
-+// Neo: make the data fix type nullable as mods can't provide one and reintroduce support for level-dependent codec and constructor
-+public record SavedDataType<T extends SavedData>(Identifier id, Factory<T> factory, Factory<Codec<T>> codecFactory, @org.jspecify.annotations.Nullable DataFixTypes dataFixType) {
-+    public SavedDataType(Identifier id, Supplier<T> constructor, Codec<T> codec, @org.jspecify.annotations.Nullable DataFixTypes dataFixType) {
-+        this(id, ignored -> constructor.get(), _ -> codec, dataFixType);
-+    }
-+
++// Neo: make the data fix type nullable as mods can't provide one
++public record SavedDataType<T extends SavedData>(Identifier id, Supplier<T> constructor, Codec<T> codec, @org.jspecify.annotations.Nullable DataFixTypes dataFixType) {
 +    public SavedDataType(Identifier id, Supplier<T> constructor, Codec<T> codec) {
-+        this(id, ignored -> constructor.get(), _ -> codec, null);
-+    }
-+
-+    public SavedDataType(Identifier id, Factory<T> constructor, Factory<Codec<T>> codec) {
 +        this(id, constructor, codec, null);
-+    }
-+
-+    // Patched in as replacement for the synthetic record component getter
-+    /// @deprecated Neo: Use [#factory()] instead
-+    @Deprecated
-+    public Supplier<T> constructor() {
-+        return () -> this.factory.create(null);
-+    }
-+
-+    // Patched in as replacement for the synthetic record component getter
-+    /// @deprecated Neo: Use [#codecFactory()] instead
-+    @Deprecated
-+    public Codec<T> codec() {
-+        return this.codecFactory.create(null);
 +    }
 +
      @Override
@@ -42,15 +20,9 @@
          return obj instanceof SavedDataType<?> type && this.id.equals(type.id);
      }
  
-@@ -20,5 +_,11 @@
-     @Override
+@@ -21,4 +_,5 @@
      public String toString() {
          return "SavedDataType[" + this.id + "]";
-+    }
-+
-+    /// Neo: functional interface representing a level-dependent [SavedData] or codec factory
-+    @FunctionalInterface
-+    public interface Factory<T> {
-+        T create(net.minecraft.server.level.@org.jspecify.annotations.Nullable ServerLevel level);
      }
++
  }

@@ -294,7 +294,7 @@ public final class ConverterItemStackToDataComponents {
                     continue;
                 }
 
-                final int clampedLvl = Mth.clamp(level.intValue(), 0, 0xFF);
+                final int clampedLvl = Math.clamp(level.intValue(), 0, 0xFF);
                 if (clampedLvl <= 0) {
                     continue;
                 }

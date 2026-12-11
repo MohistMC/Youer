@@ -15,7 +15,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.function.BooleanSupplier;
-import java.util.function.Consumer;
+import java.util.function.IntConsumer;
 import net.minecraft.advancements.AdvancementHolder;
 import net.minecraft.advancements.AdvancementProgress;
 import net.minecraft.commands.CommandBuildContext;
@@ -464,7 +464,7 @@ public class EventHooks {
         return event.getDisplayname();
     }
 
-    public static Component getPlayerTabListDisplayName(Player player) {
+    public static Component getPlayerTabListDisplayName(ServerPlayer player) {
         PlayerEvent.TabListNameFormat event = new PlayerEvent.TabListNameFormat(player);
         NeoForge.EVENT_BUS.post(event);
         return event.getDisplayName();
@@ -512,15 +512,15 @@ public class EventHooks {
         return event.getResultStack();
     }
 
-    public static void onStartEntityTracking(Entity entity, Player player) {
+    public static void onStartEntityTracking(Entity entity, ServerPlayer player) {
         NeoForge.EVENT_BUS.post(new PlayerEvent.StartTracking(player, entity));
     }
 
-    public static void onStopEntityTracking(Entity entity, Player player) {
+    public static void onStopEntityTracking(Entity entity, ServerPlayer player) {
         NeoForge.EVENT_BUS.post(new PlayerEvent.StopTracking(player, entity));
     }
 
-    public static void firePlayerLoadingEvent(Player player, PlayerList playerList, String uuidString) {
+    public static void firePlayerLoadingEvent(ServerPlayer player, PlayerList playerList, String uuidString) {
         NeoForge.EVENT_BUS.post(new PlayerEvent.LoadFromFile(player, playerList.getPlayerIo().getPlayerDir(), uuidString));
     }
 
@@ -620,11 +620,11 @@ public class EventHooks {
         NeoForge.EVENT_BUS.post(new PlayerFlyableFallEvent(player, distance, multiplier));
     }
 
-    public static boolean onPlayerSpawnSet(Player player, ServerPlayer.@Nullable RespawnConfig respawnConfig) {
+    public static boolean onPlayerSpawnSet(ServerPlayer player, ServerPlayer.@Nullable RespawnConfig respawnConfig) {
         return NeoForge.EVENT_BUS.post(new PlayerSetSpawnEvent(player, respawnConfig)).isCanceled();
     }
 
-    public static void onPlayerClone(Player player, Player oldPlayer, boolean wasDeath) {
+    public static void onPlayerClone(ServerPlayer player, ServerPlayer oldPlayer, boolean wasDeath) {
         NeoForge.EVENT_BUS.post(new PlayerEvent.Clone(player, oldPlayer, wasDeath));
     }
 
@@ -722,15 +722,6 @@ public class EventHooks {
         if (NeoForge.EVENT_BUS.post(event).isCanceled())
             return InteractionResult.FAIL;
         return event.getAction();
-    }
-
-    /// @deprecated Use [#onArrowLoose(ItemStack, Level, Player, int)] instead.
-    @Deprecated(forRemoval = true, since = "26.3")
-    public static int onArrowLoose(ItemStack stack, Level level, Player player, int charge, boolean hasAmmo) {
-        ArrowLooseEvent event = new ArrowLooseEvent(player, stack, level, charge, hasAmmo);
-        if (NeoForge.EVENT_BUS.post(event).isCanceled())
-            return -1;
-        return event.getCharge();
     }
 
     public static int onArrowLoose(ItemStack stack, Level level, Player player, int charge) {
@@ -882,19 +873,19 @@ public class EventHooks {
         NeoForge.EVENT_BUS.post(event);
     }
 
-    public static EntityEvent.Size getEntitySizeForge(Entity entity, Pose pose, EntityDimensions size) {
-        EntityEvent.Size evt = new EntityEvent.Size(entity, pose, size);
-        NeoForge.EVENT_BUS.post(evt);
-        return evt;
+    public static EntityDimensions getEnityDimensions(Entity entity, Pose pose, EntityDimensions size) {
+        EntityEvent.Size event = new EntityEvent.Size(entity, pose, size);
+        NeoForge.EVENT_BUS.post(event);
+        return event.getNewSize();
     }
 
-    public static EntityEvent.Size getEntitySizeForge(Entity entity, Pose pose, EntityDimensions oldSize, EntityDimensions newSize) {
-        EntityEvent.Size evt = new EntityEvent.Size(entity, pose, oldSize, newSize);
-        NeoForge.EVENT_BUS.post(evt);
-        return evt;
+    public static EntityDimensions getEnityDimensions(Entity entity, Pose pose, EntityDimensions oldSize, EntityDimensions newSize) {
+        EntityEvent.Size event = new EntityEvent.Size(entity, pose, oldSize, newSize);
+        NeoForge.EVENT_BUS.post(event);
+        return event.getNewSize();
     }
 
-    public static boolean canLivingConvert(LivingEntity entity, EntityType<? extends LivingEntity> outcome, Consumer<Integer> timer) {
+    public static boolean canLivingConvert(LivingEntity entity, EntityType<? extends LivingEntity> outcome, IntConsumer timer) {
         return !NeoForge.EVENT_BUS.post(new LivingConversionEvent.Pre(entity, outcome, timer)).isCanceled();
     }
 
@@ -942,15 +933,15 @@ public class EventHooks {
         return false;
     }
 
-    public static void firePlayerChangedDimensionEvent(Player player, ResourceKey<Level> fromDim, ResourceKey<Level> toDim) {
+    public static void firePlayerChangedDimensionEvent(ServerPlayer player, ResourceKey<Level> fromDim, ResourceKey<Level> toDim) {
         NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerChangedDimensionEvent(player, fromDim, toDim));
     }
 
-    public static void firePlayerLoggedIn(Player player) {
+    public static void firePlayerLoggedIn(ServerPlayer player) {
         NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedInEvent(player));
     }
 
-    public static void firePlayerLoggedOut(Player player) {
+    public static void firePlayerLoggedOut(ServerPlayer player) {
         NeoForge.EVENT_BUS.post(new PlayerEvent.PlayerLoggedOutEvent(player));
     }
 
@@ -970,7 +961,7 @@ public class EventHooks {
     }
 
     /**
-     * Called by {@link PlayerList#respawn(ServerPlayer, boolean)} after creating and initializing the new {@link ServerPlayer}.
+     * Called by {@link PlayerList#respawn(ServerPlayer, boolean, Entity.RemovalReason)} after creating and initializing the new {@link ServerPlayer}.
      * 
      * @param player       The new player instance created by the respawn process
      * @param fromEndFight Whether the player is respawning because they jumped through the End return portal
@@ -1086,12 +1077,12 @@ public class EventHooks {
     }
 
     @ApiStatus.Internal
-    public static void onAdvancementEarnedEvent(Player player, AdvancementHolder earned) {
+    public static void onAdvancementEarnedEvent(ServerPlayer player, AdvancementHolder earned) {
         NeoForge.EVENT_BUS.post(new AdvancementEarnEvent(player, earned));
     }
 
     @ApiStatus.Internal
-    public static void onAdvancementProgressedEvent(Player player, AdvancementHolder progressed, AdvancementProgress advancementProgress, String criterion, ProgressType progressType) {
+    public static void onAdvancementProgressedEvent(ServerPlayer player, AdvancementHolder progressed, AdvancementProgress advancementProgress, String criterion, ProgressType progressType) {
         NeoForge.EVENT_BUS.post(new AdvancementProgressEvent(player, progressed, advancementProgress, criterion, progressType));
     }
 

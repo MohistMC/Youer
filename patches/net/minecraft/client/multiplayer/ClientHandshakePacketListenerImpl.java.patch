@@ -1,40 +1,28 @@
 --- a/net/minecraft/client/multiplayer/ClientHandshakePacketListenerImpl.java
 +++ b/net/minecraft/client/multiplayer/ClientHandshakePacketListenerImpl.java
-@@ -278,13 +_,14 @@
-     private void applyInboundConnectionOptions(@ConnectionOptionsPacket.Flags byte options) {
-         if (ConnectionOptionsPacket.isEncryption(options)) {
+@@ -280,12 +_,6 @@
              SessionKeys sessionKeys = Objects.requireNonNull(this.pendingSessionKeys, "Key not initialized");
--            SecretKey secretKey = sessionKeys.inboundStreamKey(SessionKeyExchange.DEFAULT_CLIENT_SIDE);
--            IvParameterSpec ivs = Objects.requireNonNull(this.pendingIvSeeds).serverToClient();
-+            SecretKey inboundKey = sessionKeys.inboundStreamKey(SessionKeyExchange.DEFAULT_CLIENT_SIDE);
-+            SecretKey outboundKey = sessionKeys.outboundStreamKey(SessionKeyExchange.DEFAULT_CLIENT_SIDE);
-+            StreamCryptoUtils.IVPair ivs = Objects.requireNonNull(this.pendingIvSeeds);
- 
-             try {
+             SecretKey secretKey = sessionKeys.inboundStreamKey(SessionKeyExchange.DEFAULT_CLIENT_SIDE);
+             IvParameterSpec ivs = Objects.requireNonNull(this.pendingIvSeeds).serverToClient();
+-
+-            try {
 -                this.connection.setInboundEncryptionKey(StreamCryptoUtils.getCipher(2, secretKey, ivs));
-+                this.connection.setEncryptionKey(inboundKey, ivs.serverToClient(), outboundKey, ivs.clientToServer());
-             } catch (CryptException e) {
+-            } catch (CryptException e) {
 -                throw new IllegalStateException("Failed to setup inbound key", e);
-+                throw new IllegalStateException("Failed to setup encryption keys", e);
-             }
+-            }
          }
  
-@@ -294,18 +_,6 @@
-     }
- 
-     private void applyOutboundConnectionOptions(@ConnectionOptionsPacket.Flags byte options) {
--        if (ConnectionOptionsPacket.isEncryption(options)) {
--            SessionKeys sessionKeys = Objects.requireNonNull(this.pendingSessionKeys, "Key not initialized");
--            SecretKey secretKey = sessionKeys.outboundStreamKey(SessionKeyExchange.DEFAULT_CLIENT_SIDE);
--            IvParameterSpec ivs = Objects.requireNonNull(this.pendingIvSeeds).clientToServer();
+         if (ConnectionOptionsPacket.isCompression(options)) {
+@@ -298,12 +_,6 @@
+             SessionKeys sessionKeys = Objects.requireNonNull(this.pendingSessionKeys, "Key not initialized");
+             SecretKey secretKey = sessionKeys.outboundStreamKey(SessionKeyExchange.DEFAULT_CLIENT_SIDE);
+             IvParameterSpec ivs = Objects.requireNonNull(this.pendingIvSeeds).clientToServer();
 -
 -            try {
 -                this.connection.setOutboundEncryptionKey(StreamCryptoUtils.getCipher(1, secretKey, ivs));
 -            } catch (CryptException e) {
 -                throw new IllegalStateException("Failed to setup outbound key", e);
 -            }
--        }
--
-         if (ConnectionOptionsPacket.isCompression(options)) {
-             this.connection.setupOutboundCompression(this.pendingCompressionThreshold);
          }
+ 
+         if (ConnectionOptionsPacket.isCompression(options)) {

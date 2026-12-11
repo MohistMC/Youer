@@ -1,13 +1,5 @@
 --- a/net/minecraft/world/level/block/PointedDripstoneBlock.java
 +++ b/net/minecraft/world/level/block/PointedDripstoneBlock.java
-@@ -2,7 +_,6 @@
- 
- import com.google.common.annotations.VisibleForTesting;
- import java.util.Optional;
--import java.util.OptionalDouble;
- import java.util.function.BiPredicate;
- import java.util.function.Predicate;
- import net.minecraft.core.BlockPos;
 @@ -10,6 +_,7 @@
  import net.minecraft.core.particles.ParticleOptions;
  import net.minecraft.core.particles.ParticleTypes;
@@ -29,19 +21,6 @@
  import net.minecraft.world.phys.shapes.BooleanOp;
  import net.minecraft.world.phys.shapes.Shapes;
  import net.minecraft.world.phys.shapes.VoxelShape;
-@@ -32,7 +_,11 @@
-     private static final float DRIP_PROBABILITY_PER_ANIMATE_TICK = 0.02F;
-     private static final float DRIP_PROBABILITY_PER_ANIMATE_TICK_IF_UNDER_LIQUID_SOURCE = 0.12F;
-     private static final int MAX_SEARCH_LENGTH_BETWEEN_STALACTITE_TIP_AND_CAULDRON = 11;
--    public static final float MINIMUM_TRANSFER_PROBABILITY_PER_RANDOM_TICK = 0.17578125F;
-+    public static final float WATER_TRANSFER_PROBABILITY_PER_RANDOM_TICK = 0.17578125F;
-+    public static final float LAVA_TRANSFER_PROBABILITY_PER_RANDOM_TICK = 0.05859375F;
-+    private static final float STALAGMITE_FALL_DISTANCE_OFFSET = 2.5F;
-+    private static final int STALAGMITE_FALL_DAMAGE_MODIFIER = 2;
-+    private static final double STALACTITE_DRIP_START_PIXEL = SHAPE_TIP_DOWN.min(Direction.Axis.Y);
-     private static final VoxelShape REQUIRED_SPACE_TO_DRIP_THROUGH_NON_SOLID_BLOCK = Block.column(4.0, 0.0, 16.0);
- 
-     public PointedDripstoneBlock(BlockState blockToGrowOn, BlockBehaviour.Properties properties) {
 @@ -46,7 +_,11 @@
  
      @Override
@@ -55,17 +34,6 @@
      }
  
      @Override
-@@ -55,8 +_,8 @@
-             float randomValue = random.nextFloat();
-             if (!(randomValue > 0.12F)) {
-                 getFluidAboveStalactite(level, pos, state)
--                    .filter(fluidAbove -> randomValue < 0.02F || fluidAbove.canFillCauldron())
--                    .ifPresent(fluidAbove -> this.spawnDripParticle(level, pos, state, fluidAbove.pos, fluidAbove.fluid));
-+                    .filter(fluidAbove -> randomValue < 0.02F || canFillCauldron(fluidAbove.fluid))
-+                    .ifPresent(fluidAbove -> this.spawnDripParticle(level, pos, state, fluidAbove.fluid, fluidAbove.pos));
-             }
-         }
-     }
 @@ -69,34 +_,43 @@
  
      @VisibleForTesting
@@ -137,95 +105,17 @@
                                  }
                              }
                          }
-@@ -108,10 +_,17 @@
- 
-     public static void spawnDripParticle(Level level, BlockPos stalactiteTipPos, BlockState stalactiteTipState) {
-         getFluidAboveStalactite(level, stalactiteTipPos, stalactiteTipState)
--            .ifPresent(
--                fluidAbove -> ((PointedDripstoneBlock)Blocks.POINTED_DRIPSTONE)
--                    .spawnDripParticle(level, stalactiteTipPos, stalactiteTipState, fluidAbove.pos, fluidAbove.fluid)
--            );
-+            .ifPresent(fluidAbove -> ((net.minecraft.world.level.block.PointedDripstoneBlock) net.minecraft.world.level.block.Blocks.POINTED_DRIPSTONE).spawnDripParticle(level, stalactiteTipPos, stalactiteTipState, fluidAbove.fluid, fluidAbove.pos));
-+    }
-+
-+    private void spawnDripParticle(Level level, BlockPos stalactiteTipPos, BlockState stalactiteTipState, Fluid fluidAbove, BlockPos posAbove) {
-+        Vec3 offset = stalactiteTipState.getOffset(stalactiteTipPos);
-+        double PIXEL_SIZE = 0.0625;
-+        double x = stalactiteTipPos.getX() + 0.5 + offset.x;
-+        double y = stalactiteTipPos.getY() + STALACTITE_DRIP_START_PIXEL - 0.0625;
-+        double z = stalactiteTipPos.getZ() + 0.5 + offset.z;
-+        ParticleOptions dripParticle = this.getDripParticle(level, fluidAbove, posAbove);
-+        level.addParticle(dripParticle, x, y, z, 0.0, 0.0, 0.0);
-     }
- 
-     private static Optional<BlockPos> findRootBlock(Level level, BlockPos pos, BlockState dripStoneState, int maxSearchLength) {
-@@ -137,8 +_,8 @@
- 
-     public static Fluid getCauldronFillFluidType(ServerLevel level, BlockPos stalactitePos) {
-         return getFluidAboveStalactite(level, stalactitePos, level.getBlockState(stalactitePos))
--            .filter(PointedDripstoneBlock.FluidInfo::canFillCauldron)
-             .map(fluidSource -> fluidSource.fluid)
-+            .filter(PointedDripstoneBlock::canFillCauldron)
-             .orElse(Fluids.EMPTY);
-     }
- 
-@@ -147,32 +_,38 @@
-             BlockPos abovePos = rootPos.above();
-             BlockState aboveState = level.getBlockState(abovePos);
-             Fluid fluid;
--            boolean source;
-             if (aboveState.is(Blocks.MUD) && !level.environmentAttributes().getValue(EnvironmentAttributes.WATER_EVAPORATES, abovePos)) {
-                 fluid = Fluids.WATER;
--                source = true;
-             } else {
--                FluidState fluidState = level.getFluidState(abovePos);
--                fluid = fluidState.getType();
--                source = fluidState.isSource();
-+                fluid = level.getFluidState(abovePos).getType();
-             }
- 
--            return new PointedDripstoneBlock.FluidInfo(abovePos, fluid, source, aboveState);
-+            return new PointedDripstoneBlock.FluidInfo(abovePos, fluid, aboveState);
-         });
-     }
- 
-+    private static boolean canFillCauldron(Fluid fluidAbove) {
-+        // Neo: defer to fluid type's drip info
-+        return fluidAbove.getDripInfo() != null;
-+    }
-+
-     @Override
-     protected boolean canGrow(LevelReader level, BlockPos pos) {
-         FluidState fluidState = level.getBlockState(pos.above(2)).getFluidState();
--        return super.canGrow(level, pos) && fluidState.isSourceOfType(Fluids.WATER);
-+        return super.canGrow(level, pos) && fluidState.is(Fluids.WATER) && fluidState.isSource();
-     }
- 
-     @Override
--    protected @Nullable ParticleOptions getDripParticle(Level level, @Nullable Fluid fluidAbove, BlockPos posAbove) {
--        if (fluidAbove == Fluids.EMPTY) {
-+    protected @org.jspecify.annotations.Nullable ParticleOptions getDripParticle(Level level, @org.jspecify.annotations.Nullable Fluid fluidAbove, BlockPos posAbove) {
-+        if (fluidAbove == Fluids.EMPTY || fluidAbove == null) {
+@@ -172,6 +_,13 @@
+         if (fluidAbove == Fluids.EMPTY) {
              return level.environmentAttributes().getValue(EnvironmentAttributes.DEFAULT_DRIPSTONE_PARTICLE, posAbove);
          } else {
--            return fluidAbove == Fluids.LAVA ? ParticleTypes.DRIPPING_DRIPSTONE_LAVA : ParticleTypes.DRIPPING_DRIPSTONE_WATER;
-+            // Neo: use fluid type's drip info
-+            ParticleOptions options = fluidAbove.getDripInfo() != null ? fluidAbove.getDripInfo().dripParticle() : ParticleTypes.DRIPPING_DRIPSTONE_WATER;
-+            if (options == null) {
-+                options = level.environmentAttributes().getValue(EnvironmentAttributes.DEFAULT_DRIPSTONE_PARTICLE, posAbove);
++            // Neo: let the fluid control its drip particle (vanilla fluids are patched to have a DripstoneDripInfo)
++            if (fluidAbove != null) {
++                if (fluidAbove.getDripInfo() != null) {
++                    return fluidAbove.getDripInfo().dripParticle();
++                }
++                return level.environmentAttributes().getValue(EnvironmentAttributes.DEFAULT_DRIPSTONE_PARTICLE, posAbove);
 +            }
-+            return options;
+             return fluidAbove == Fluids.LAVA ? ParticleTypes.DRIPPING_DRIPSTONE_LAVA : ParticleTypes.DRIPPING_DRIPSTONE_WATER;
          }
      }
- 
-@@ -198,9 +_,6 @@
-         return !Shapes.joinIsNotEmpty(REQUIRED_SPACE_TO_DRIP_THROUGH_NON_SOLID_BLOCK, collisionShape, BooleanOp.AND);
-     }
- 
--    private record FluidInfo(BlockPos pos, Fluid fluid, boolean source, BlockState sourceState) {
--        public boolean canFillCauldron() {
--            return this.source;
--        }
-+    private record FluidInfo(BlockPos pos, Fluid fluid, BlockState sourceState) {
-     }
- }

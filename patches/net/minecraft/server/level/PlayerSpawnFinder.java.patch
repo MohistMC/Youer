@@ -1,6 +1,13 @@
 --- a/net/minecraft/server/level/PlayerSpawnFinder.java
 +++ b/net/minecraft/server/level/PlayerSpawnFinder.java
-@@ -32,6 +_,7 @@
+@@ -26,12 +_,14 @@
+ import org.jspecify.annotations.Nullable;
+ 
+ public class PlayerSpawnFinder {
++    private static final java.util.concurrent.atomic.AtomicBoolean YOUER_SPAWN_PROBE = new java.util.concurrent.atomic.AtomicBoolean();
+     private static final EntityDimensions PLAYER_DIMENSIONS = EntityTypes.PLAYER.getDimensions();
+     private static final int ABSOLUTE_MAX_ATTEMPTS = 1024;
+     private final ServerLevel level;
      private final BlockPos spawnSuggestion;
      private final int radius;
      private final int candidateCount;
@@ -81,3 +88,19 @@
          }
      }
  
+@@ -153,6 +_,15 @@
+         boolean caveWorld = level.dimensionType().hasCeiling();
+         LevelChunk chunk = level.getChunk(SectionPos.blockToSectionCoord(x), SectionPos.blockToSectionCoord(z));
+         int topY = caveWorld ? level.getChunkSource().getGenerator().getSpawnHeight(level) : chunk.getHeight(Heightmap.Types.MOTION_BLOCKING, x & 15, z & 15);
++        if (YOUER_SPAWN_PROBE.compareAndSet(false, true)) {
++            org.slf4j.LoggerFactory.getLogger("Youer-SpawnProbe").warn(
++                "generator={} settings={} seed={} chunk={} status={} minY={} topY={} blockAtTop={} dim={}",
++                level.getChunkSource().getGenerator().getClass().getName(),
++                level.getChunkSource().getGeneratorState(),
++                level.getSeed(), chunk.getClass().getName(), chunk.getPersistedStatus(), level.getMinY(),
++                topY, chunk.getBlockState(x & 15, Math.max(level.getMinY(), topY - 1), z & 15), level.dimension().identifier()
++            );
++        }
+         if (topY < level.getMinY()) {
+             return null;
+         }

@@ -56,7 +56,7 @@ public class ClientCommandHandler {
         final ClientPacketListener connection = event.getPlayer().connection;
         // Some custom server implementations do not send ClientboundCommandsPacket, so we provide a fallback:
         // Must set this, so that suggestions for client-only commands work, if server never sends commands packet
-        connection.commandSuggestions = mergeServerCommands(SuggestionBox.fromDispatcher(new CommandDispatcher<>()), CommandBuildContext.simple(connection.enabledFeatures()));
+        connection.commandSuggestions = mergeServerCommands(new CommandDispatcher<>(), CommandBuildContext.simple(connection.enabledFeatures()));
     }
 
     /*
@@ -67,10 +67,10 @@ public class ClientCommandHandler {
      */
     @ApiStatus.Internal
     public static SuggestionBox mergeServerCommands(ClientCommonPacketListener listener, ClientboundCommandsPacket packet) {
-        return mergeServerCommands(SuggestionBox.fromPacket(packet), CommandBuildContext.simple(listener.enabledFeatures()));
+        return mergeServerCommands(new CommandDispatcher<>(packet.getRoot(SuggestionBox.COMMAND_NODE_BUILDER)), CommandBuildContext.simple(listener.enabledFeatures()));
     }
 
-    private static SuggestionBox mergeServerCommands(SuggestionBox serverCommands, CommandBuildContext buildContext) {
+    private static SuggestionBox mergeServerCommands(CommandDispatcher<SuggestionContext> serverCommands, CommandBuildContext buildContext) {
         CommandDispatcher<CommandSourceStack> commandsTemp = new CommandDispatcher<>();
         NeoForge.EVENT_BUS.post(new RegisterClientCommandsEvent(commandsTemp, buildContext));
 
@@ -79,7 +79,7 @@ public class ClientCommandHandler {
         copy(commandsTemp.getRoot(), commands.getRoot());
 
         // Copies the server commands into another RootCommandNode so that redirects can't be used with client commands
-        RootCommandNode<SuggestionContext> serverCommandsRoot = serverCommands.dispatcher().getRoot();
+        RootCommandNode<SuggestionContext> serverCommandsRoot = serverCommands.getRoot();
         CommandDispatcher<SuggestionContext> newServerCommands = new CommandDispatcher<>();
         copy(serverCommandsRoot, newServerCommands.getRoot());
 
@@ -103,7 +103,7 @@ public class ClientCommandHandler {
             return customSuggestion.toBrigadier();
         });
 
-        return SuggestionBox.fromDispatcher(newServerCommands);
+        return new SuggestionBox(newServerCommands);
     }
 
     /**

@@ -7,11 +7,13 @@
  import com.google.common.cache.CacheBuilder;
  import com.google.common.cache.CacheLoader;
  import com.google.common.cache.LoadingCache;
-@@ -213,7 +_,120 @@
+@@ -213,9 +_,120 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
--public class ServerPlayer extends Player {
+-import net.neoforged.neoforge.common.extensions.ServerPlayerExtension;
+-
+-public class ServerPlayer extends Player implements ServerPlayerExtension {
 +import net.neoforged.neoforge.event.entity.player.PlayerSetSpawnEvent;
 +import org.bukkit.Bukkit;
 +import org.bukkit.Location;
@@ -33,7 +35,7 @@
 +import org.bukkit.event.player.PlayerSpawnChangeEvent;
 +import org.bukkit.event.player.PlayerTeleportEvent;
 +import org.bukkit.inventory.MainHand;
-+public class ServerPlayer extends Player implements ca.spottedleaf.moonrise.patches.chunk_system.player.ChunkSystemServerPlayer { // Paper - rewrite chunk system
++public class ServerPlayer extends Player implements net.neoforged.neoforge.common.extensions.ServerPlayerExtension, ca.spottedleaf.moonrise.patches.chunk_system.player.ChunkSystemServerPlayer { // Paper - rewrite chunk system
 +    public String displayName;
 +    public net.kyori.adventure.text.Component adventure$displayName;
 +    public @org.jspecify.annotations.Nullable Component listName;
@@ -129,7 +131,7 @@
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final int NEUTRAL_MOB_DEATH_NOTIFICATION_RADII_XZ = 32;
      private static final int NEUTRAL_MOB_DEATH_NOTIFICATION_RADII_Y = 10;
-@@ -237,7 +_,7 @@
+@@ -239,7 +_,7 @@
      private static final boolean DEFAULT_SEEN_CREDITS = false;
      private static final boolean DEFAULT_SPAWN_EXTRA_PARTICLES_ON_FALL = false;
      public ServerGamePacketListenerImpl connection;
@@ -138,7 +140,7 @@
      public final ServerPlayerGameMode gameMode;
      private final PlayerAdvancements advancements;
      private final ServerStatsCounter stats;
-@@ -326,6 +_,10 @@
+@@ -328,6 +_,10 @@
          }
  
          private void broadcastDataValue(AbstractContainerMenu container, int id, int value) {
@@ -149,7 +151,7 @@
              ServerPlayer.this.connection.send(new ClientboundContainerSetDataPacket(container.containerId, id, value));
          }
  
-@@ -345,6 +_,31 @@
+@@ -347,6 +_,31 @@
              }
          }
  
@@ -181,7 +183,7 @@
          @Override
          public void dataChanged(AbstractContainerMenu container, int id, int value) {
          }
-@@ -371,10 +_,26 @@
+@@ -373,10 +_,26 @@
          public void sendSystemMessage(Component message) {
              ServerPlayer.this.sendSystemMessage(message);
          }
@@ -208,7 +210,7 @@
  
      public ServerPlayer(MinecraftServer server, ServerLevel level, GameProfile gameProfile, ClientInformation clientInformation) {
          super(level, gameProfile);
-@@ -387,6 +_,8 @@
+@@ -389,6 +_,8 @@
          this.advancements = server.getPlayerList().getPlayerAdvancements(this);
          this.updateOptions(clientInformation);
          this.object = null;
@@ -217,7 +219,7 @@
      }
  
      @Override
-@@ -435,6 +_,20 @@
+@@ -437,6 +_,20 @@
          return BlockPos.containing(future.join());
      }
  
@@ -238,7 +240,7 @@
      @Override
      protected void readAdditionalSaveData(ValueInput input) {
          super.readAdditionalSaveData(input);
-@@ -444,6 +_,7 @@
+@@ -446,6 +_,7 @@
          this.seenCredits = input.getBooleanOr("seenCredits", false);
          input.read("recipeBook", ServerRecipeBook.Packed.CODEC)
              .ifPresent(p -> this.recipeBook.loadUntrusted(p, id -> this.server.getRecipeManager().byKey(id).isPresent()));
@@ -246,7 +248,7 @@
          if (this.isSleeping()) {
              this.stopSleeping();
          }
-@@ -451,9 +_,12 @@
+@@ -453,9 +_,12 @@
          this.respawnConfig = input.read("respawn", ServerPlayer.RespawnConfig.CODEC).orElse(null);
          this.spawnExtraParticlesOnFall = input.getBooleanOr("spawn_extra_particles_on_fall", false);
          this.raidOmenPosition = input.read("raid_omen_position", BlockPos.CODEC).orElse(null);
@@ -262,7 +264,7 @@
          this.setShoulderEntityLeft(input.read("ShoulderEntityLeft", CompoundTag.CODEC).orElseGet(CompoundTag::new));
          this.setShoulderEntityRight(input.read("ShoulderEntityRight", CompoundTag.CODEC).orElseGet(CompoundTag::new));
      }
-@@ -481,18 +_,58 @@
+@@ -483,18 +_,58 @@
          if (!this.getShoulderEntityRight().isEmpty()) {
              output.store("ShoulderEntityRight", CompoundTag.CODEC, this.getShoulderEntityRight());
          }
@@ -322,7 +324,7 @@
      public void loadAndSpawnParentVehicle(ValueInput playerInput) {
          Optional<ValueInput> rootTag = playerInput.child("RootVehicle");
          if (!rootTag.isEmpty()) {
-@@ -639,9 +_,18 @@
+@@ -641,9 +_,18 @@
              this.damageCooldownTime--;
          }
  
@@ -344,7 +346,7 @@
              this.containerMenu = this.inventoryMenu;
          }
  
-@@ -705,7 +_,7 @@
+@@ -707,7 +_,7 @@
          try {
              if (!this.isSpectator() || !this.touchingUnloadedChunk()) {
                  super.tick();
@@ -353,7 +355,7 @@
                      this.closeContainer();
                      this.containerMenu = this.inventoryMenu;
                  }
-@@ -722,10 +_,30 @@
+@@ -724,10 +_,30 @@
                  }
  
                  if (!this.isSleeping()) {
@@ -386,7 +388,7 @@
              for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
                  ItemStack itemStack = this.getInventory().getItem(i);
                  if (!itemStack.isEmpty()) {
-@@ -736,7 +_,7 @@
+@@ -738,7 +_,7 @@
              if (this.getHealth() != this.lastSentHealth
                  || this.lastSentFood != this.foodData.getFoodLevel()
                  || this.foodData.getSaturationLevel() == 0.0F != this.lastFoodSaturationZero) {
@@ -395,7 +397,7 @@
                  this.lastSentHealth = this.getHealth();
                  this.lastSentFood = this.foodData.getFoodLevel();
                  this.lastFoodSaturationZero = this.foodData.getSaturationLevel() == 0.0F;
-@@ -777,6 +_,12 @@
+@@ -779,6 +_,12 @@
                  this.connection.send(new ClientboundSetExperiencePacket(this.experienceProgress, this.totalExperience, this.experienceLevel));
              }
  
@@ -408,7 +410,7 @@
              if (this.tickCount % 20 == 0) {
                  CriteriaTriggers.LOCATION.trigger(this);
              }
-@@ -790,7 +_,8 @@
+@@ -792,7 +_,8 @@
  
      private void synchronizeSpecialItemUpdates(ItemStack itemStack) {
          MapId mapId = itemStack.get(DataComponents.MAP_ID);
@@ -418,7 +420,7 @@
          if (data != null) {
              Packet<?> packet = data.getUpdatePacket(mapId, this);
              if (packet != null) {
-@@ -804,7 +_,7 @@
+@@ -806,7 +_,7 @@
          if (this.level().getDifficulty() == Difficulty.PEACEFUL && this.level().getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION)) {
              if (this.tickCount % 20 == 0) {
                  if (this.getHealth() < this.getMaxHealth()) {
@@ -427,7 +429,7 @@
                  }
  
                  float saturation = this.foodData.getSaturationLevel();
-@@ -824,7 +_,8 @@
+@@ -826,7 +_,8 @@
          this.playShoulderEntityAmbientSound(this.getShoulderEntityLeft());
          this.playShoulderEntityAmbientSound(this.getShoulderEntityRight());
          if (this.fallDistance > 0.5 || this.isInWater() || this.getAbilities().flying || this.isSleeping() || this.isInPowderSnow) {
@@ -437,7 +439,7 @@
          }
      }
  
-@@ -875,25 +_,47 @@
+@@ -877,25 +_,47 @@
          }
      }
  
@@ -490,7 +492,7 @@
      }
  
      @Override
-@@ -933,31 +_,110 @@
+@@ -935,31 +_,110 @@
      }
  
      private void updateScoreForCriteria(ObjectiveCriteria criteria, int value) {
@@ -621,7 +623,7 @@
              Team team = this.getTeam();
              if (team == null || team.getDeathMessageVisibility() == Team.Visibility.ALWAYS) {
                  this.server.getPlayerList().broadcastSystemMessage(deathMessage, false);
-@@ -967,7 +_,7 @@
+@@ -969,7 +_,7 @@
                  this.server.getPlayerList().broadcastSystemToAllExceptTeam(this, deathMessage);
              }
          } else {
@@ -630,7 +632,7 @@
          }
  
          this.removeEntitiesOnShoulder();
-@@ -975,11 +_,35 @@
+@@ -977,11 +_,35 @@
              this.tellNeutralMobsThatIDied();
          }
  
@@ -669,7 +671,7 @@
          LivingEntity killer = this.getKillCredit();
          if (killer != null) {
              this.awardStat(Stats.ENTITY_KILLED_BY.get(killer.getType()));
-@@ -1042,16 +_,35 @@
+@@ -1044,16 +_,35 @@
      public boolean hurtServer(ServerLevel level, DamageSource source, float damage) {
          if (this.isInvulnerableTo(level, source)) {
              return false;
@@ -715,7 +717,7 @@
      }
  
      @Override
-@@ -1063,22 +_,52 @@
+@@ -1065,22 +_,52 @@
          return this.level().isPvpAllowed();
      }
  
@@ -773,7 +775,7 @@
      }
  
      public boolean isReceivingWaypoints() {
-@@ -1155,21 +_,22 @@
+@@ -1157,21 +_,22 @@
                  level.setBlockAndUpdate(pos, blockState.setValue(RespawnAnchorBlock.CHARGE, blockState.getValue(RespawnAnchorBlock.CHARGE) - 1));
              }
  
@@ -801,7 +803,7 @@
          }
      }
  
-@@ -1184,6 +_,9 @@
+@@ -1186,6 +_,9 @@
      }
  
      public @Nullable ServerPlayer teleport(TeleportTransition transition) {
@@ -811,7 +813,7 @@
          if (this.isRemoved()) {
              return null;
          }
-@@ -1200,7 +_,31 @@
+@@ -1202,7 +_,31 @@
          }
  
          if (newLevel.dimension() == lastDimension) {
@@ -844,7 +846,7 @@
              this.connection.resetPosition();
              transition.postTeleportTransition().onTransition(this);
              return this;
-@@ -1213,7 +_,7 @@
+@@ -1215,7 +_,7 @@
          PlayerList playerList = this.server.getPlayerList();
          playerList.sendPlayerPermissionLevel(this);
          oldLevel.removePlayerImmediately(this, Entity.RemovalReason.CHANGED_DIMENSION);
@@ -853,7 +855,7 @@
          ProfilerFiller profiler = Profiler.get();
          profiler.push("moving");
          if (lastDimension == Level.OVERWORLD && newLevel.dimension() == Level.NETHER) {
-@@ -1233,12 +_,27 @@
+@@ -1235,12 +_,27 @@
          playerList.sendLevelInfo(this, newLevel);
          playerList.sendAllPlayerInfo(this);
          playerList.sendActivePlayerEffects(this);
@@ -882,7 +884,7 @@
          return this;
      }
  
-@@ -1278,10 +_,21 @@
+@@ -1280,10 +_,21 @@
  
      @Override
      public Either<Player.BedSleepingProblem, Unit> startSleepInBed(AbstractBedBlock bedBlock, BlockState bedBlockState, BedRule rule, BlockPos pos) {
@@ -905,7 +907,7 @@
              if (!this.bedInRange(pos, direction)) {
                  return Either.left(Player.BedSleepingProblem.TOO_FAR_AWAY);
              }
-@@ -1315,6 +_,20 @@
+@@ -1317,6 +_,20 @@
                  }
              }
  
@@ -926,7 +928,7 @@
              Either<Player.BedSleepingProblem, Unit> result = super.startSleepInBed(bedBlock, bedBlockState, rule, pos).ifRight(unit -> {
                  this.awardStat(bedBlock.getSleptInBedStatType());
                  if (canSetSpawn) {
-@@ -1327,9 +_,7 @@
+@@ -1329,9 +_,7 @@
  
              this.level().updateSleepingPlayerList();
              return result;
@@ -937,7 +939,7 @@
      }
  
      @Override
-@@ -1364,13 +_,21 @@
+@@ -1366,13 +_,21 @@
  
      @Override
      public void stopSleepInBed(boolean forcefulWakeUp, boolean updateLevelList) {
@@ -960,7 +962,7 @@
          }
      }
  
-@@ -1425,10 +_,16 @@
+@@ -1427,10 +_,16 @@
          this.connection.send(new ClientboundShowDialogPacket(dialog));
      }
  
@@ -978,7 +980,7 @@
      @Override
      public OptionalInt openMenu(@Nullable MenuProvider provider) {
          if (provider == null) {
-@@ -1436,6 +_,10 @@
+@@ -1438,6 +_,10 @@
          }
  
          if (this.containerMenu != this.inventoryMenu) {
@@ -989,7 +991,7 @@
              this.closeContainer();
          }
  
-@@ -1448,9 +_,74 @@
+@@ -1450,9 +_,74 @@
  
              return OptionalInt.empty();
          } else {
@@ -1065,7 +1067,7 @@
              return OptionalInt.of(this.containerCounter);
          }
      }
-@@ -1471,6 +_,7 @@
+@@ -1473,6 +_,7 @@
          this.connection.send(new ClientboundMountScreenOpenPacket(this.containerCounter, inventoryColumns, horse.getId()));
          this.containerMenu = new HorseInventoryMenu(this.containerCounter, this.getInventory(), container, horse, inventoryColumns);
          this.initMenu(this.containerMenu);
@@ -1073,7 +1075,7 @@
      }
  
      @Override
-@@ -1484,6 +_,7 @@
+@@ -1486,6 +_,7 @@
          this.connection.send(new ClientboundMountScreenOpenPacket(this.containerCounter, inventoryColumns, nautilus.getId()));
          this.containerMenu = new NautilusInventoryMenu(this.containerCounter, this.getInventory(), container, nautilus, inventoryColumns);
          this.initMenu(this.containerMenu);
@@ -1081,7 +1083,7 @@
      }
  
      @Override
-@@ -1504,14 +_,36 @@
+@@ -1506,14 +_,36 @@
  
      @Override
      public void closeContainer() {
@@ -1118,7 +1120,7 @@
          this.containerMenu = this.inventoryMenu;
      }
  
-@@ -1530,19 +_,19 @@
+@@ -1532,19 +_,19 @@
                  int distance = Math.round((float)Math.sqrt(dx * dx + dy * dy + dz * dz) * 100.0F);
                  if (distance > 0) {
                      this.awardStat(Stats.SWIM_ONE_CM, distance);
@@ -1141,7 +1143,7 @@
                  }
              } else if (this.onClimbable()) {
                  if (dy > 0.0) {
-@@ -1553,13 +_,13 @@
+@@ -1555,13 +_,13 @@
                  if (horizontalDistance > 0) {
                      if (this.isSprinting()) {
                          this.awardStat(Stats.SPRINT_ONE_CM, horizontalDistance);
@@ -1158,7 +1160,7 @@
                      }
                  }
              } else if (this.isFallFlying()) {
-@@ -1638,9 +_,9 @@
+@@ -1640,9 +_,9 @@
          super.jumpFromGround();
          this.awardStat(Stats.JUMP);
          if (this.isSprinting()) {
@@ -1170,7 +1172,7 @@
          }
      }
  
-@@ -1668,8 +_,28 @@
+@@ -1670,8 +_,28 @@
          this.lastSentHealth = -1.0E8F;
      }
  
@@ -1200,7 +1202,7 @@
          if (!this.useItem.isEmpty() && this.isUsingItem()) {
              this.connection.send(new ClientboundEntityEventPacket(this, (byte)9));
              super.completeUsingItem();
-@@ -1718,7 +_,7 @@
+@@ -1720,7 +_,7 @@
          this.lastSentExp = -1;
          this.lastSentHealth = -1.0F;
          this.lastSentFood = -1;
@@ -1209,7 +1211,7 @@
          this.seenCredits = oldPlayer.seenCredits;
          this.enteredNetherPosition = oldPlayer.enteredNetherPosition;
          this.currentExplosionImpactPos = oldPlayer.currentExplosionImpactPos;
-@@ -1729,6 +_,15 @@
+@@ -1731,6 +_,15 @@
          this.setShoulderEntityRight(oldPlayer.getShoulderEntityRight());
          this.setLastDeathLocation(oldPlayer.getLastDeathLocation());
          this.waypointIcon().copyFrom(oldPlayer.waypointIcon());
@@ -1225,7 +1227,7 @@
      }
  
      private void transferInventoryXpAndScore(Player oldPlayer) {
-@@ -1772,9 +_,23 @@
+@@ -1774,9 +_,23 @@
          CriteriaTriggers.EFFECTS_CHANGED.trigger(this, null);
      }
  
@@ -1250,7 +1252,7 @@
      }
  
      @Override
-@@ -1783,7 +_,7 @@
+@@ -1785,7 +_,7 @@
      }
  
      @Override
@@ -1259,7 +1261,7 @@
          if (this.isSleeping()) {
              this.stopSleepInBed(true, true);
          }
-@@ -1792,7 +_,7 @@
+@@ -1794,7 +_,7 @@
              this.setCamera(this);
          }
  
@@ -1268,7 +1270,7 @@
          if (success) {
              this.setYHeadRot(relatives.contains(Relative.Y_ROT) ? this.getYHeadRot() + newYRot : newYRot);
              this.connection.resetFlyingTicks();
-@@ -1830,10 +_,22 @@
+@@ -1832,10 +_,22 @@
      }
  
      public boolean setGameMode(GameType mode) {
@@ -1294,7 +1296,7 @@
  
          this.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.CHANGE_GAME_MODE, mode.getId()));
          if (mode == GameType.SPECTATOR) {
-@@ -1850,7 +_,7 @@
+@@ -1852,7 +_,7 @@
  
          this.onUpdateAbilities();
          this.updateEffectVisibility();
@@ -1303,7 +1305,7 @@
      }
  
      @Override
-@@ -1893,7 +_,7 @@
+@@ -1895,7 +_,7 @@
                          () -> {
                              if (this.acceptsSystemMessages(false)) {
                                  int truncatedMessageSize = 256;
@@ -1312,7 +1314,7 @@
                                  Component contentsMsg = Component.literal(contents).withStyle(ChatFormatting.YELLOW);
                                  return new ClientboundSystemChatPacket(
                                      Component.translatable("multiplayer.message_not_delivered", contentsMsg).withStyle(ChatFormatting.RED), false
-@@ -1909,9 +_,75 @@
+@@ -1911,9 +_,75 @@
  
      public void sendChatMessage(OutgoingChatMessage message, boolean filtered, ChatType.Bound chatType) {
          if (this.acceptsChatMessages()) {
@@ -1391,7 +1393,7 @@
  
      public String getIpAddress() {
          return this.connection.getRemoteAddress() instanceof InetSocketAddress ipSocketAddress
-@@ -1920,7 +_,41 @@
+@@ -1922,7 +_,41 @@
      }
  
      public void updateOptions(ClientInformation information) {
@@ -1433,7 +1435,7 @@
          this.requestedViewDistance = information.viewDistance();
          this.chatVisibility = information.chatVisibility();
          this.canChatColor = information.chatColors();
-@@ -2015,9 +_,28 @@
+@@ -2017,9 +_,28 @@
      public void setCamera(@Nullable Entity newCamera) {
          Entity oldCamera = this.getCamera();
          this.camera = newCamera == null ? this : newCamera;
@@ -1463,7 +1465,7 @@
              }
  
              if (newCamera != null) {
-@@ -2041,7 +_,11 @@
+@@ -2043,7 +_,11 @@
      }
  
      public @Nullable Component getTabListDisplayName() {
@@ -1476,7 +1478,7 @@
      }
  
      public int getTabListOrder() {
-@@ -2069,11 +_,64 @@
+@@ -2071,11 +_,64 @@
      }
  
      public void setRespawnPosition(ServerPlayer.@Nullable RespawnConfig respawnConfig, boolean showMessage) {
@@ -1544,7 +1546,7 @@
      }
  
      public SectionPos getLastSectionPos() {
-@@ -2093,8 +_,8 @@
+@@ -2095,8 +_,8 @@
      }
  
      @Override
@@ -1555,7 +1557,7 @@
          if (thrownFromHand) {
              ItemStack droppedItemStack = entity != null ? entity.getItem() : ItemStack.EMPTY;
              if (!droppedItemStack.isEmpty()) {
-@@ -2106,6 +_,8 @@
+@@ -2108,6 +_,8 @@
          return entity;
      }
  
@@ -1564,7 +1566,7 @@
      public TextFilter getTextFilter() {
          return this.textFilter;
      }
-@@ -2120,6 +_,9 @@
+@@ -2122,6 +_,9 @@
      }
  
      private GameType calculateGameModeForNewPlayer(@Nullable GameType loadedGameType) {
@@ -1574,7 +1576,7 @@
          GameType forcedGameType = this.server.getForcedGameType();
          if (forcedGameType == null
              || !(this.server instanceof DedicatedServer) && this.server.getProfilePermissions(this.nameAndId()).hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
-@@ -2157,6 +_,11 @@
+@@ -2159,6 +_,11 @@
  
      public void drop(boolean all) {
          Inventory inventory = this.getInventory();
@@ -1586,7 +1588,7 @@
          ItemStack removed = inventory.removeFromSelected(all);
          this.containerMenu
              .findSlot(inventory, inventory.getSelectedSlot())
-@@ -2165,7 +_,8 @@
+@@ -2167,7 +_,8 @@
              this.stopUsingItem();
          }
  
@@ -1596,7 +1598,7 @@
          this.resetAttackStrengthTicker();
      }
  
-@@ -2369,6 +_,59 @@
+@@ -2371,6 +_,59 @@
          }
      }
  
@@ -1656,7 +1658,7 @@
      public record RespawnConfig(LevelData.RespawnData respawnData, boolean forced) {
          public static final Codec<ServerPlayer.RespawnConfig> CODEC = RecordCodecBuilder.create(
              i -> i.group(
-@@ -2387,9 +_,11 @@
+@@ -2389,9 +_,11 @@
          }
      }
  
@@ -1671,7 +1673,7 @@
          }
  
          private static float calculateLookAtYaw(Vec3 position, BlockPos lookAtBlockPos) {
-@@ -2409,4 +_,33 @@
+@@ -2411,4 +_,33 @@
          );
          public static final ServerPlayer.SavedPosition EMPTY = new ServerPlayer.SavedPosition(Optional.empty(), Optional.empty(), Optional.empty());
      }
