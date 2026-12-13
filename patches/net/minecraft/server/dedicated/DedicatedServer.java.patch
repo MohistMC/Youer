@@ -1,5 +1,13 @@
 --- a/net/minecraft/server/dedicated/DedicatedServer.java
 +++ b/net/minecraft/server/dedicated/DedicatedServer.java
+@@ -3,6 +_,7 @@
+ import com.google.common.base.Strings;
+ import com.google.common.collect.ImmutableMap;
+ import com.google.common.collect.ImmutableMap.Builder;
++import com.mohistmc.youer.YouerConfig;
+ import com.mojang.datafixers.DataFixer;
+ import com.mojang.logging.LogUtils;
+ import java.io.BufferedReader;
 @@ -74,6 +_,7 @@
  import net.minecraft.world.level.storage.LevelStorageSource;
  import org.jspecify.annotations.Nullable;
@@ -87,7 +95,7 @@
          consoleThread.setDaemon(true);
          consoleThread.setUncaughtExceptionHandler(new DefaultUncaughtExceptionHandler(LOGGER));
          consoleThread.start();
-@@ -232,6 +_,23 @@
+@@ -232,6 +_,27 @@
              LOGGER.warn("To change this, set \"online-mode\" to \"true\" in the server.properties file.");
          }
  
@@ -100,10 +108,14 @@
 +        this.paperConfigurations.initializeGlobalConfiguration(this);
 +        this.paperConfigurations.initializeWorldDefaultsConfiguration(this.registryAccess());
 +        // Paper end - initialize global and world-defaults configuration
++
 +        // Spigot start - the player list (and with it the CraftServer) has to exist before the old user conversion
 +        this.setPlayerList(new DedicatedPlayerList(this, this.registries(), this.playerDataStorage));
 +        // Spigot end
-+
++        // Youer start
++        YouerConfig.init((java.io.File) options.valueOf("youer-settings"));
++        YouerConfig.registerCommands();
++        // Youer end
 +        // Spigot start - Spigot config files; the world config reads them while the levels are created
 +        org.spigotmc.SpigotConfig.init((java.io.File) this.options.valueOf("spigot-settings"));
 +        // Spigot end - Spigot config files
@@ -111,7 +123,7 @@
          if (this.convertOldUsers()) {
              this.services.nameToIdCache().save();
          }
-@@ -240,15 +_,18 @@
+@@ -240,15 +_,19 @@
              return false;
          }
  
@@ -124,6 +136,7 @@
          LOGGER.info("Preparing level \"{}\"", this.getLevelIdName());
 -        this.loadLevel();
 +        this.loadLevel(this.storageSource.getLevelId()); // CraftBukkit
++        this.initPostWorld(); // Paper - don't include plugins in world preparation time
          long elapsed = Util.getNanos() - levelNanoTime;
          String time = String.format(Locale.ROOT, "%.3fs", elapsed / 1.0E9);
          LOGGER.info("Done ({})! For help, type \"help\"", time);

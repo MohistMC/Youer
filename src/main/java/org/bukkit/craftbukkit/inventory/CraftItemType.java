@@ -192,7 +192,7 @@ public class CraftItemType<M extends ItemMeta> extends HolderableBase<Item, Item
             Holder.Reference<ContextIntProvider> provider = MinecraftServer.getServer().reloadableRegistries().lookup().getOrThrow(burnTime.key());
             LootContext fakeContext = new LootContext.Builder(new LootParams.Builder(null).create(LootContextParamSets.EMPTY))
                 .withOptionalRandomSeed(42L)
-                .create(java.util.Optional.empty());
+                .createWithoutLevel();
             return provider.value().getInt(fakeContext);
         }
         return 0;

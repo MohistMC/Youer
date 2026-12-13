@@ -191,6 +191,7 @@ public final class NearbyPlayers {
                 final ReferenceList<ServerPlayer> players = (this.players[idx] = new ReferenceList<>(EMPTY_PLAYERS_ARRAY));
                 this.nearbyPlayers.directByChunk[idx].put(this.chunkKey, players);
                 players.add(player);
+
                 return;
             }
 

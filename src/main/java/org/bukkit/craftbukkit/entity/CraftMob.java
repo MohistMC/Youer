@@ -210,4 +210,5 @@ public abstract class CraftMob extends CraftLivingEntity implements Mob, io.pape
     public void setPersistenceRequired(final boolean persistent) {
         this.getHandle().persistenceRequired = persistent;
     }
+
 }

@@ -11,8 +11,9 @@ public interface ChunkSystemRegionFile {
 
     public int moonrise$getRecalculateCount();
 
+    // returns false if the header cannot be recalculated for this regionfile
     public boolean moonrise$recalculateHeader() throws IOException;
 
-    public @org.jspecify.annotations.Nullable Boolean moonrise$tryRecalcHeader(final int expectedRecalcCount) throws IOException;
+    public Boolean moonrise$tryRecalcHeader(final int expectedRecalcCount) throws IOException;
 
 }

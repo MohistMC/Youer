@@ -61,7 +61,7 @@ public class RAMDetails extends JList<String> {
         Vector<String> vector = new Vector<>();
 
         // Follows CraftServer#getTPS
-        double[] tps = server.getTPS(); // Purpur - diff on change
+        double[] tps = server.getTPS();
         String[] tpsAvg = new String[tps.length];
 
         for (int g = 0; g < tps.length; g++) {

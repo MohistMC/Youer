@@ -59,12 +59,10 @@ public final class PlayerAdvancementCriterionRevokeEvent extends PlayerEvent imp
         return this.advancementProgress;
     }
 
-    @Override
     public boolean isCancelled() {
         return this.cancelled;
     }
 
-    @Override
     public void setCancelled(final boolean cancel) {
         this.cancelled = cancel;
     }

@@ -4,7 +4,6 @@ import io.papermc.paper.InternalAPIBridge;
 import io.papermc.paper.registry.RegistryElement;
 import org.bukkit.Keyed;
 import org.bukkit.block.data.BlockData;
-import org.jspecify.annotations.NullMarked;
 
 /**
  * Represents a point of interest (POI).
@@ -15,7 +14,6 @@ import org.jspecify.annotations.NullMarked;
  *
  * @see PoiTypes
  */
-@NullMarked
 public interface PoiType extends RegistryElement<PoiType>, Keyed {
 
     /**

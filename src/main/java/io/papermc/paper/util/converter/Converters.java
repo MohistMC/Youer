@@ -72,7 +72,8 @@ public final class Converters {
         );
     }
 
-    public static <M, A extends Keyed> Converter<Holder<M>, A> registryElement(final ResourceKey<? extends Registry<M>> registryKey) {
+    // make sure that no custom logic run in the specialized methods under implementation
+    public static <M, A extends Keyed> Converter<Holder<M>, A> registryElement(final ResourceKey<? extends Registry<M>> registryKey) { // todo remove Keyed
         return Converter.direct(
             holder -> CraftRegistry.minecraftHolderToBukkit(holder, registryKey),
             CraftRegistry::bukkitToMinecraftHolder

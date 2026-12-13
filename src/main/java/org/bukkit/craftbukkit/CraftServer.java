@@ -930,11 +930,11 @@ public final class CraftServer implements Server {
         final Command target = this.commandMap.getCommand(args[0].toLowerCase(java.util.Locale.ENGLISH));
 
         try {
-            if (result.getParseResults().getContext().getNodes().isEmpty()) {
+            if (result.parseResults.getContext().getNodes().isEmpty()) {
                 return false;
             }
-            Commands.validateParseResults(result.getParseResults());
-            Commands.performCommand(sourceStack, result, command);
+            Commands.validateParseResults(result.parseResults);
+            Commands.performCommand(sourceStack, result, command, true);
             return true;
         } catch (CommandException ex) {
             new com.destroystokyo.paper.event.server.ServerExceptionEvent(new com.destroystokyo.paper.exception.ServerCommandException(ex, target, sender, args)).callEvent(); // Paper
@@ -957,6 +957,7 @@ public final class CraftServer implements Server {
         this.reloadCount++;
         this.commandsConfiguration = YamlConfiguration.loadConfiguration(this.getCommandsConfigFile());
 
+        this.console.settings = new DedicatedServerSettings(this.console.options);
         DedicatedServerProperties config = this.console.settings.getProperties();
 
         this.console.setMotd(config.motd.get());
@@ -1075,7 +1076,7 @@ public final class CraftServer implements Server {
 
     @Override
     public void reloadData() {
-        this.console.reloadResources(this.console.getPackRepository().getSelectedIds(), io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause.PLUGIN);
+        ReloadCommand.reload(this.console);
     }
 
     // Paper start - API for updating recipes on clients
@@ -1721,8 +1722,7 @@ public final class CraftServer implements Server {
 
     @Override
     public net.kyori.adventure.text.Component shutdownMessage() {
-        String msg = getShutdownMessage();
-        return msg != null ? ColorAPI.adventure(msg) : null;
+        return GlobalConfiguration.get().messages.kick.shutdown;
     }
 
     @Override
@@ -1884,7 +1884,6 @@ public final class CraftServer implements Server {
         return CraftItemStack.asBukkitCopy(stack);
     }
 
-    // Paper start - copied from above (uses un-deprecated StructureType type)
     @Override
     public ItemStack createExplorerMap(World world, Location location, org.bukkit.generator.structure.StructureType structureType, org.bukkit.map.MapCursor.Type mapIcon, int radius, boolean findUnexplored) {
         Preconditions.checkArgument(world != null, "World cannot be null");
@@ -1893,7 +1892,7 @@ public final class CraftServer implements Server {
         Preconditions.checkArgument(mapIcon != null, "mapIcon cannot be null");
 
         final ServerLevel level = ((CraftWorld) world).getHandle();
-        final org.bukkit.util.StructureSearchResult structureSearchResult = world.locateNearestStructure(location, structureType, radius, findUnexplored);
+        final StructureSearchResult structureSearchResult = world.locateNearestStructure(location, structureType, radius, findUnexplored);
         if (structureSearchResult == null) {
             return null;
         }
@@ -1909,7 +1908,7 @@ public final class CraftServer implements Server {
         Preconditions.checkArgument(mapIcon != null, "mapIcon cannot be null");
 
         final ServerLevel level = ((CraftWorld) world).getHandle();
-        final org.bukkit.util.StructureSearchResult structureSearchResult = world.locateNearestStructure(location, structure, radius, findUnexplored);
+        final StructureSearchResult structureSearchResult = world.locateNearestStructure(location, structure, radius, findUnexplored);
         if (structureSearchResult == null) {
             return null;
         }
@@ -1917,7 +1916,7 @@ public final class CraftServer implements Server {
         return this.createExplorerMap(level, structureSearchResult, mapIcon);
     }
 
-    private ItemStack createExplorerMap(final ServerLevel level, final org.bukkit.util.StructureSearchResult structureSearchResult, final org.bukkit.map.MapCursor.Type mapIcon) {
+    private ItemStack createExplorerMap(final ServerLevel level, final StructureSearchResult structureSearchResult, final MapCursor.Type mapIcon) {
         final Location structureLocation = structureSearchResult.getLocation();
         final BlockPos structurePos = CraftLocation.toBlockPos(structureLocation);
 
@@ -2182,10 +2181,10 @@ public final class CraftServer implements Server {
     }
 
     @Override
-    public void setDefaultGameMode(GameMode mode) {
+    public void setDefaultGameMode(final GameMode mode) {
         Preconditions.checkArgument(mode != null, "GameMode cannot be null");
 
-        for (World world : this.getWorlds()) {
+        for (final World world : this.getWorlds()) {
             ((CraftWorld) world).getHandle().serverLevelData.setGameType(GameType.byId(mode.getValue()));
         }
     }

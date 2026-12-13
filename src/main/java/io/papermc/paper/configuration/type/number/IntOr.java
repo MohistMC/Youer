@@ -12,7 +12,7 @@ import org.spongepowered.configurate.serialize.ScalarSerializer;
 
 public interface IntOr {
 
-    Logger LOGGER = com.mojang.logging.LogUtils.getClassLogger();
+    Logger LOGGER = LogUtils.getClassLogger();
 
     default int or(final int fallback) {
         return this.value().orElse(fallback);

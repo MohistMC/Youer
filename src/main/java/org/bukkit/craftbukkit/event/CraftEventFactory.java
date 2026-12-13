@@ -335,6 +335,10 @@ public class CraftEventFactory {
         } else if (sleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.TOO_FAR_AWAY) {
             failReason = PlayerBedFailEnterEvent.FailReason.TOO_FAR_AWAY;
             enterProblem = io.papermc.paper.block.bed.BedEnterProblem.TOO_FAR_AWAY;
+        } else if (sleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.EXPLOSION) {
+            failReason = PlayerBedFailEnterEvent.FailReason.EXPLOSION;
+            enterProblem = io.papermc.paper.block.bed.BedEnterProblem.EXPLOSION;
+            errorMessage = bedRule.errorMessage().orElse(null);
         } else if (bedRule.canSleep() == net.minecraft.world.attribute.BedRule.Rule.NEVER) {
             failReason = PlayerBedFailEnterEvent.FailReason.NOT_POSSIBLE_HERE;
         } else if (bedRule.canSleep() == net.minecraft.world.attribute.BedRule.Rule.WHEN_DARK) {
@@ -381,7 +385,7 @@ public class CraftEventFactory {
             (org.bukkit.entity.Player) player.getBukkitEntity(),
             actionPair.getFirst(),
             CraftBlock.at(player.level(), bed),
-            false,
+            bedSleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.EXPLOSION,
             actionPair.getSecond().errorMessage(),
             actionPair.getSecond());
         event.callEvent();
@@ -407,6 +411,10 @@ public class CraftEventFactory {
             } else if (sleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.TOO_FAR_AWAY) {
                 enterResult = BedEnterResult.TOO_FAR_AWAY;
                 enterProblem = io.papermc.paper.block.bed.BedEnterProblem.TOO_FAR_AWAY;
+            } else if (sleepingProblem == net.minecraft.world.entity.player.Player.BedSleepingProblem.EXPLOSION) {
+                enterResult = BedEnterResult.EXPLOSION;
+                enterProblem = io.papermc.paper.block.bed.BedEnterProblem.EXPLOSION;
+                errorMessage = bedRule.errorMessage().orElse(null);
             } else if (bedRule.canSleep() == net.minecraft.world.attribute.BedRule.Rule.NEVER) {
                 enterResult = BedEnterResult.NOT_POSSIBLE_HERE;
             } else if (bedRule.canSleep() == net.minecraft.world.attribute.BedRule.Rule.WHEN_DARK) {
@@ -1133,8 +1141,6 @@ public class CraftEventFactory {
         DamageCause cause;
         if (source.knownCause() != null) {
             cause = source.knownCause();
-        } else if (source.is(DamageTypes.IN_FIRE)) { // todo could be called above
-            cause = DamageCause.FIRE;
         } else if (source.is(DamageTypes.STARVE)) {
             cause = DamageCause.STARVATION;
         } else if (source.is(DamageTypes.WITHER)) {
@@ -2525,13 +2531,6 @@ public class CraftEventFactory {
             return new ClockTimeSkipEvent(bukkitClock, reason, skipAmount);
         }
         return new TimeSkipEvent(level.getWorld(), bukkitClock, reason, skipAmount);
-    }
-
-    @Deprecated
-    public static ClockTimeSkipEvent createTimeSkipEvent(final CommandSourceStack source, final long skipAmount) {
-        final Holder<net.minecraft.world.clock.WorldClock> clock = source.getLevel().dimensionType().defaultClock()
-            .orElseThrow(() -> new IllegalArgumentException("Cannot skip time in world without world clock"));
-        return createTimeSkipEvent(source, clock, skipAmount);
     }
 
     public static int callEntityIgniteEvent(Entity entity, int fuseTime) {

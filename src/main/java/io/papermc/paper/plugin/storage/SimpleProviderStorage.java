@@ -15,7 +15,7 @@ import java.util.stream.Collectors;
 
 public abstract class SimpleProviderStorage<T> implements ProviderStorage<T> {
 
-    private static final Logger LOGGER = com.mojang.logging.LogUtils.getClassLogger();
+    private static final Logger LOGGER = LogUtils.getClassLogger();
 
     protected final List<PluginProvider<T>> providers = new ArrayList<>();
     protected ProviderLoadingStrategy<T> strategy;

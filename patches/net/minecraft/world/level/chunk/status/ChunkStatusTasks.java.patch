@@ -9,7 +9,7 @@
              return context.generator()
                  .createStructures(
                      level.registryAccess(),
-@@ -223,11 +_,17 @@
+@@ -223,18 +_,57 @@
              }
  
              levelChunk.setFullStatus(holder::getFullStatus);
@@ -27,3 +27,46 @@
              return levelChunk;
          }, context.mainThreadExecutor());
      }
+ 
+     public static void postLoadProtoChunk(ServerLevel level, ValueInput.ValueInputList entities) {
+         if (!entities.isEmpty()) {
+-            level.addWorldGenChunkEntities(EntityType.loadEntitiesRecursive(entities, level, EntitySpawnReason.LOAD));
+-        }
+-    }
++            level.addWorldGenChunkEntities(EntityType.loadEntitiesRecursive(entities, level, EntitySpawnReason.LOAD).filter(entity -> !checkDupeUUID(level, entity))); // Paper - duplicate uuid resolving
++        }
++    }
++
++    // Paper start - duplicate uuid resolving
++    public static boolean checkDupeUUID(ServerLevel level, net.minecraft.world.entity.Entity entity) {
++        io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DuplicateUUID.DuplicateUUIDMode mode = level.paperConfig().entities.spawning.duplicateUuid.mode;
++        if (mode != io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DuplicateUUID.DuplicateUUIDMode.WARN
++            && mode != io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DuplicateUUID.DuplicateUUIDMode.DELETE
++            && mode != io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DuplicateUUID.DuplicateUUIDMode.SAFE_REGEN) {
++            return false;
++        }
++        net.minecraft.world.entity.Entity other = level.getEntity(entity.getUUID());
++        if (other == null || other == entity) {
++            return false;
++        }
++        if (mode == io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DuplicateUUID.DuplicateUUIDMode.SAFE_REGEN && !other.isRemoved()
++            && java.util.Objects.equals(other.getEncodeId(), entity.getEncodeId())
++            && entity.getBukkitEntity().getLocation().distance(other.getBukkitEntity().getLocation()) < level.paperConfig().entities.spawning.duplicateUuid.safeRegenDeleteRange) {
++            entity.discard(null);
++            return true;
++        }
++        if (!other.isRemoved()) {
++            switch (mode) {
++                case SAFE_REGEN -> entity.setUUID(java.util.UUID.randomUUID());
++                case DELETE -> {
++                    entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
++                    return true;
++                }
++                default -> {
++                }
++            }
++        }
++        return false;
++    }
++    // Paper end - duplicate uuid resolving
+ }

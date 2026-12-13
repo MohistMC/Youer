@@ -37,7 +37,6 @@ import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
 import net.minecraft.world.entity.vehicle.minecart.AbstractMinecart;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
-import org.spigotmc.SpigotWorldConfig;
 import java.util.List;
 import java.util.Set;
 
@@ -55,27 +54,27 @@ public final class ActivationRange {
 
     private static int checkInactiveWakeup(final Entity entity) {
         final Level world = entity.level();
-        final SpigotWorldConfig config = world.spigotConfig;
+        final io.papermc.paper.configuration.WorldConfiguration config = world.paperConfig();
         final long inactiveFor = MinecraftServer.currentTick - entity.activatedTick;
         if (entity.activationType == ActivationType.VILLAGER) {
-            if (inactiveFor > config.wakeUpInactiveVillagersEvery && world.wakeupInactiveRemainingVillagers > 0) {
+            if (inactiveFor > config.entities.activationRange.wakeUpInactive.villagersEvery && world.wakeupInactiveRemainingVillagers > 0) {
                 world.wakeupInactiveRemainingVillagers--;
-                return config.wakeUpInactiveVillagersFor;
+                return config.entities.activationRange.wakeUpInactive.villagersFor;
             }
         } else if (entity.activationType == ActivationType.ANIMAL) {
-            if (inactiveFor > config.wakeUpInactiveAnimalsEvery && world.wakeupInactiveRemainingAnimals > 0) {
+            if (inactiveFor > config.entities.activationRange.wakeUpInactive.animalsEvery && world.wakeupInactiveRemainingAnimals > 0) {
                 world.wakeupInactiveRemainingAnimals--;
-                return config.wakeUpInactiveAnimalsFor;
+                return config.entities.activationRange.wakeUpInactive.animalsFor;
             }
         } else if (entity.activationType == ActivationType.FLYING_MONSTER) {
-            if (inactiveFor > config.wakeUpInactiveFlyingEvery && world.wakeupInactiveRemainingFlying > 0) {
+            if (inactiveFor > config.entities.activationRange.wakeUpInactive.flyingMonstersEvery && world.wakeupInactiveRemainingFlying > 0) {
                 world.wakeupInactiveRemainingFlying--;
-                return config.wakeUpInactiveFlyingFor;
+                return config.entities.activationRange.wakeUpInactive.flyingMonstersFor;
             }
         } else if (entity.activationType == ActivationType.MONSTER || entity.activationType == ActivationType.RAIDER) {
-            if (inactiveFor > config.wakeUpInactiveMonstersEvery && world.wakeupInactiveRemainingMonsters > 0) {
+            if (inactiveFor > config.entities.activationRange.wakeUpInactive.monstersEvery && world.wakeupInactiveRemainingMonsters > 0) {
                 world.wakeupInactiveRemainingMonsters--;
-                return config.wakeUpInactiveMonstersFor;
+                return config.entities.activationRange.wakeUpInactive.monstersFor;
             }
         }
         return -1;
@@ -90,14 +89,14 @@ public final class ActivationRange {
      * @param config
      * @return boolean If it should always tick.
      */
-    public static boolean initializeEntityActivationState(final Entity entity, final SpigotWorldConfig config) {
-        return (entity.activationType == ActivationType.MISC && config.miscActivationRange <= 0)
-            || (entity.activationType == ActivationType.RAIDER && config.raiderActivationRange <= 0)
-            || (entity.activationType == ActivationType.ANIMAL && config.animalActivationRange <= 0)
-            || (entity.activationType == ActivationType.MONSTER && config.monsterActivationRange <= 0)
-            || (entity.activationType == ActivationType.VILLAGER && config.villagerActivationRange <= 0)
-            || (entity.activationType == ActivationType.WATER && config.waterActivationRange <= 0)
-            || (entity.activationType == ActivationType.FLYING_MONSTER && config.flyingMonsterActivationRange <= 0)
+    public static boolean initializeEntityActivationState(final Entity entity, final io.papermc.paper.configuration.WorldConfiguration config) {
+        return (entity.activationType == ActivationType.MISC && config.entities.activationRange.misc <= 0)
+            || (entity.activationType == ActivationType.RAIDER && config.entities.activationRange.raiders <= 0)
+            || (entity.activationType == ActivationType.ANIMAL && config.entities.activationRange.animals <= 0)
+            || (entity.activationType == ActivationType.MONSTER && config.entities.activationRange.monsters <= 0)
+            || (entity.activationType == ActivationType.VILLAGER && config.entities.activationRange.villagers <= 0)
+            || (entity.activationType == ActivationType.WATER && config.entities.activationRange.water <= 0)
+            || (entity.activationType == ActivationType.FLYING_MONSTER && config.entities.activationRange.flyingMonsters <= 0)
             || entity instanceof EyeOfEnder
             || entity instanceof Player
             || entity instanceof ThrowableProjectile
@@ -122,17 +121,17 @@ public final class ActivationRange {
      * @param world
      */
     public static void activateEntities(final Level world) {
-        final int miscActivationRange = world.spigotConfig.miscActivationRange;
-        final int raiderActivationRange = world.spigotConfig.raiderActivationRange;
-        final int animalActivationRange = world.spigotConfig.animalActivationRange;
-        final int monsterActivationRange = world.spigotConfig.monsterActivationRange;
-        final int waterActivationRange = world.spigotConfig.waterActivationRange;
-        final int flyingActivationRange = world.spigotConfig.flyingMonsterActivationRange;
-        final int villagerActivationRange = world.spigotConfig.villagerActivationRange;
-        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + 1, world.spigotConfig.wakeUpInactiveAnimals);
-        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + 1, world.spigotConfig.wakeUpInactiveVillagers);
-        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + 1, world.spigotConfig.wakeUpInactiveMonsters);
-        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + 1, world.spigotConfig.wakeUpInactiveFlying);
+        final int miscActivationRange = world.paperConfig().entities.activationRange.misc;
+        final int raiderActivationRange = world.paperConfig().entities.activationRange.raiders;
+        final int animalActivationRange = world.paperConfig().entities.activationRange.animals;
+        final int monsterActivationRange = world.paperConfig().entities.activationRange.monsters;
+        final int waterActivationRange = world.paperConfig().entities.activationRange.water;
+        final int flyingActivationRange = world.paperConfig().entities.activationRange.flyingMonsters;
+        final int villagerActivationRange = world.paperConfig().entities.activationRange.villagers;
+        world.wakeupInactiveRemainingAnimals = Math.min(world.wakeupInactiveRemainingAnimals + 1, world.paperConfig().entities.activationRange.wakeUpInactive.animalsMaxPerTick);
+        world.wakeupInactiveRemainingVillagers = Math.min(world.wakeupInactiveRemainingVillagers + 1, world.paperConfig().entities.activationRange.wakeUpInactive.villagersMaxPerTick);
+        world.wakeupInactiveRemainingMonsters = Math.min(world.wakeupInactiveRemainingMonsters + 1, world.paperConfig().entities.activationRange.wakeUpInactive.monstersMaxPerTick);
+        world.wakeupInactiveRemainingFlying = Math.min(world.wakeupInactiveRemainingFlying + 1, world.paperConfig().entities.activationRange.wakeUpInactive.flyingMonstersMaxPerTick);
 
         int maxRange = Math.max(monsterActivationRange, animalActivationRange);
         maxRange = Math.max(maxRange, raiderActivationRange);
@@ -140,11 +139,11 @@ public final class ActivationRange {
         maxRange = Math.max(maxRange, flyingActivationRange);
         maxRange = Math.max(maxRange, waterActivationRange);
         maxRange = Math.max(maxRange, villagerActivationRange);
-        maxRange = Math.min((world.spigotConfig.simulationDistance << 4) - 8, maxRange);
+        maxRange = Math.min((world.paperConfig().chunks.simulationDistance.or(world.getServer().getPlayerList().getSimulationDistance()) << 4) - 8, maxRange);
 
         for (final Player player : world.players()) {
             player.activatedTick = MinecraftServer.currentTick;
-            if (world.spigotConfig.ignoreSpectatorActivation && player.isSpectator()) {
+            if (world.paperConfig().entities.activationRange.ignoreSpectators && player.isSpectator()) {
                 continue;
             }
 
@@ -197,7 +196,7 @@ public final class ActivationRange {
      * @return
      */
     public static int checkEntityImmunities(final Entity entity) { // return # of ticks to get immunity
-        final SpigotWorldConfig config = entity.level().spigotConfig;
+        final io.papermc.paper.configuration.WorldConfiguration config = entity.level().paperConfig();
         final int inactiveWakeUpImmunity = checkInactiveWakeup(entity);
         if (inactiveWakeUpImmunity > -1) {
             return inactiveWakeUpImmunity;
@@ -242,7 +241,7 @@ public final class ActivationRange {
             if (entity instanceof final Villager villager) {
                 final Brain<Villager> behaviorController = villager.getBrain();
 
-                if (config.villagersActiveForPanic) {
+                if (config.entities.activationRange.villagersActiveForPanic) {
                     for (final Activity activity : VILLAGER_PANIC_IMMUNITIES) {
                         if (behaviorController.isActive(activity)) {
                             return 20 * 5;
@@ -250,9 +249,9 @@ public final class ActivationRange {
                     }
                 }
 
-                if (config.villagersWorkImmunityAfter > 0 && inactiveFor >= config.villagersWorkImmunityAfter) {
+                if (config.entities.activationRange.villagersWorkImmunityAfter > 0 && inactiveFor >= config.entities.activationRange.villagersWorkImmunityAfter) {
                     if (behaviorController.isActive(Activity.WORK)) {
-                        return config.villagersWorkImmunityFor;
+                        return config.entities.activationRange.villagersWorkImmunityFor;
                     }
                 }
             }

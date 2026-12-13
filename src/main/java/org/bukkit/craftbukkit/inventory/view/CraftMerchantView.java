@@ -32,6 +32,7 @@ public class CraftMerchantView extends CraftInventoryView<MerchantMenu, Merchant
             return;
         }
 
+        // Copy of the end of Villager#updateSpecialPrices
         this.container.updateSellItem();
         final int level = this.trader instanceof final Villager villager ? villager.getVillagerData().level() : 1;
         player.sendMerchantOffers(this.container.containerId, this.trader.getOffers(), level, this.trader.getVillagerXp(), this.trader.showProgressBar(), this.trader.canRestock());

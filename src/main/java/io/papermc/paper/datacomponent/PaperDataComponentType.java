@@ -93,6 +93,9 @@ import static io.papermc.paper.util.converter.Converters.wrapper;
 
 public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.minecraft.core.component.DataComponentType<M>, DataComponentType> implements DataComponentType {
 
+    // this is a hack around generics limitations to prevent
+    // having to define generics on each register call as seen below, making collectors easier to read:
+    //   collector.<T, A>register(...)
     private static <M, A> void register(final PaperTypedDataCollector<net.minecraft.core.component.DataComponentType<?>> collector, final net.minecraft.core.component.DataComponentType<M> dataComponentType, final Function<M, A> vanillaToApi, final Function<A, M> apiToVanilla) {
         collector.register(dataComponentType, vanillaToApi, apiToVanilla);
     }
@@ -110,6 +113,7 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
                 DataComponents.INTANGIBLE_PROJECTILE,
                 DataComponents.GLIDER,
                 DataComponents.WAXED
+                // DataComponents.CREATIVE_SLOT_LOCK
             );
             collector.dispatch(type -> Converter.identity(type.codec())).add(
                 DataComponents.MAX_STACK_SIZE,
@@ -119,6 +123,7 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
                 DataComponents.MINIMUM_ATTACK_CHARGE,
                 DataComponents.REPAIR_COST,
                 DataComponents.ENCHANTMENT_GLINT_OVERRIDE
+                // DataComponents.ADDITIONAL_TRADE_COST
             );
             collector.register(DataComponents.USE_EFFECTS, wrapper(PaperUseEffects::new));
             register(collector, DataComponents.CUSTOM_NAME, PaperAdventure::asAdventure, PaperAdventure::asVanilla);
@@ -159,6 +164,10 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
             collector.register(DataComponents.WRITTEN_BOOK_CONTENT, wrapper(PaperWrittenBookContent::new));
             collector.register(DataComponents.WRITABLE_BOOK_CONTENT, wrapper(PaperWritableBookContent::new));
             collector.register(DataComponents.TRIM, wrapper(PaperItemArmorTrim::new));
+            // debug stick state
+            // entity data
+            // bucket entity data
+            // block entity data
             register(collector, DataComponents.INSTRUMENT, component -> CraftMusicInstrument.minecraftHolderToBukkit(component.instrument()), api -> new InstrumentComponent(CraftMusicInstrument.bukkitToMinecraftHolder(api)));
             collector.register(DataComponents.PROVIDES_TRIM_MATERIAL, registryElement(Registries.TRIM_MATERIAL));
             collector.register(DataComponents.OMINOUS_BOTTLE_AMPLIFIER, wrapper(PaperOminousBottleAmplifier::new));
@@ -175,7 +184,9 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
             collector.register(DataComponents.POT_DECORATIONS, wrapper(PaperPotDecorations::new));
             collector.register(DataComponents.CONTAINER, wrapper(PaperItemContainerContents::new));
             collector.register(DataComponents.BLOCK_STATE, wrapper(PaperBlockItemDataProperties::new));
+            // bees
             collector.register(DataComponents.SULFUR_CUBE_CONTENT, wrapper(PaperSulfurCubeContent::new));
+            // register(DataComponents.LOCK, wrapper(PaperLockCode::new));
             collector.register(DataComponents.CONTAINER_LOOT, wrapper(PaperSeededContainerLoot::new));
             collector.register(DataComponents.BREAK_SOUND, CraftSound::minecraftHolderToBukkit, CraftSound::bukkitToMinecraftHolder);
             collector.register(DataComponents.BLOCKS_ATTACKS, wrapper(PaperBlocksAttacks::new));
@@ -183,6 +194,7 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
             collector.register(DataComponents.KINETIC_WEAPON, wrapper(PaperKineticWeapon::new));
             collector.register(DataComponents.ATTACK_ANIMATION, wrapper(PaperSwingAnimation::new));
             collector.register(DataComponents.INTERACT_ANIMATION, wrapper(PaperSwingAnimation::new));
+            // block transformer
             collector.register(DataComponents.VILLAGER_FOOD, wrapper(PaperVillagerFood::new));
             collector.register(DataComponents.MOB_VISIBILITY, wrapper(PaperMobVisibility::new));
             collector.register(DataComponents.VILLAGER_VARIANT, registryElement(Registries.VILLAGER_TYPE));
@@ -221,10 +233,6 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
         }
     );
 
-    static {
-        DataComponentAdapters.bootstrap();
-    }
-
     public static <T> net.minecraft.core.component.DataComponentType<T> bukkitToMinecraft(final DataComponentType type) {
         return CraftRegistry.bukkitToMinecraft(type);
     }
@@ -246,33 +254,14 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
         if (value == null) {
             return null;
         }
-        return type.getAdapter().fromVanilla(value);
+        return type.getConverter().fromVanilla(value);
     }
 
-    private final DataComponentAdapter<M, A> adapter;
     private final Converter<M, A> converter;
 
     private PaperDataComponentType(final Holder<net.minecraft.core.component.DataComponentType<M>> holder, final Converter<M, A> converter) {
-        this(holder, converter, legacyAdapter(holder));
-    }
-
-    private PaperDataComponentType(
-        final Holder<net.minecraft.core.component.DataComponentType<M>> holder,
-        final Converter<M, A> converter,
-        final DataComponentAdapter<M, A> adapter
-    ) {
         super(holder);
-        this.adapter = adapter;
         this.converter = converter;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static <M, A> DataComponentAdapter<M, A> legacyAdapter(final Holder<net.minecraft.core.component.DataComponentType<M>> holder) {
-        final DataComponentAdapter<M, A> adapter = (DataComponentAdapter<M, A>) DataComponentAdapters.ADAPTERS.get(holder.unwrapKey().orElseThrow());
-        if (adapter == null) {
-            throw new IllegalArgumentException("No adapter found for " + holder);
-        }
-        return adapter;
     }
 
     @Override
@@ -282,11 +271,6 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
 
     public Converter<M, A> getConverter() {
         return this.converter;
-    }
-
-    @Deprecated
-    public DataComponentAdapter<M, A> getAdapter() {
-        return this.adapter;
     }
 
     @SuppressWarnings("unchecked")
@@ -306,17 +290,9 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
 
         NonValuedImpl(
             final Holder<net.minecraft.core.component.DataComponentType<M>> holder,
-            final Converter<M, A> converter
+            final Converter<M, A> adapter
         ) {
-            super(holder, converter);
-        }
-
-        @Deprecated
-        NonValuedImpl(
-            final Holder<net.minecraft.core.component.DataComponentType<M>> holder,
-            final DataComponentAdapter<M, A> adapter
-        ) {
-            super(holder, direct(adapter::fromVanilla, value -> adapter.toVanilla(value, holder)), adapter);
+            super(holder, adapter);
         }
     }
 
@@ -328,14 +304,6 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
         ) {
             super(holder, converter);
         }
-
-        @Deprecated
-        ValuedImpl(
-            final Holder<net.minecraft.core.component.DataComponentType<M>> holder,
-            final DataComponentAdapter<M, A> adapter
-        ) {
-            super(holder, direct(adapter::fromVanilla, value -> adapter.toVanilla(value, holder)), adapter);
-        }
     }
 
     public static final class Unimplemented<A, M> extends PaperDataComponentType<A, M> {
@@ -345,14 +313,6 @@ public abstract class PaperDataComponentType<A, M> extends HolderableBase<net.mi
             final Converter<M, A> converter
         ) {
             super(holder, converter);
-        }
-
-        @Deprecated
-        public Unimplemented(
-            final Holder<net.minecraft.core.component.DataComponentType<M>> holder,
-            final DataComponentAdapter<M, A> adapter
-        ) {
-            super(holder, direct(adapter::fromVanilla, value -> adapter.toVanilla(value, holder)), adapter);
         }
     }
 }

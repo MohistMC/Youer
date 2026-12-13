@@ -697,18 +697,6 @@ public class CraftLivingEntity extends CraftEntity implements LivingEntity {
     }
 
     @Override
-    public boolean getRemoveWhenFarAway() {
-        return this.getHandle() instanceof Mob mob && !mob.isPersistenceRequired();
-    }
-
-    @Override
-    public void setRemoveWhenFarAway(boolean remove) {
-        if (this.getHandle() instanceof Mob mob) {
-            mob.persistenceRequired = !remove;
-        }
-    }
-
-    @Override
     public @NonNull EntityEquipment getEquipment() {
         return this.equipment;
     }
@@ -843,7 +831,7 @@ public class CraftLivingEntity extends CraftEntity implements LivingEntity {
     private net.minecraft.world.item.component.SwingAnimation getSwingAnimation(InteractionHand hand) {
         final net.minecraft.world.item.component.SwingAnimation animation = this.getHandle()
             .getItemInHand(hand)
-            .get(DataComponents.ATTACK_ANIMATION);
+            .get(net.minecraft.core.component.DataComponents.ATTACK_ANIMATION);
         return animation != null ? animation : SwingAnimation.DEFAULT;
     }
 

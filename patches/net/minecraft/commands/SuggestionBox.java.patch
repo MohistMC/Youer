@@ -1,23 +1,5 @@
 --- a/net/minecraft/commands/SuggestionBox.java
 +++ b/net/minecraft/commands/SuggestionBox.java
-@@ -10,13 +_,17 @@
- import com.mojang.brigadier.builder.ArgumentBuilder;
- import com.mojang.brigadier.builder.LiteralArgumentBuilder;
- import com.mojang.brigadier.builder.RequiredArgumentBuilder;
-+import com.mojang.brigadier.context.CommandContext;
- import com.mojang.brigadier.context.CommandContextBuilder;
- import com.mojang.brigadier.context.ParsedArgument;
-+import com.mojang.brigadier.exceptions.CommandSyntaxException;
- import com.mojang.brigadier.suggestion.SuggestionProvider;
- import com.mojang.brigadier.suggestion.Suggestions;
-+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
- import com.mojang.brigadier.tree.ArgumentCommandNode;
- import com.mojang.brigadier.tree.CommandNode;
- import com.mojang.brigadier.tree.RootCommandNode;
-+import java.util.Collection;
- import java.util.HashMap;
- import java.util.Map;
- import java.util.concurrent.CompletableFuture;
 @@ -35,12 +_,33 @@
  import org.jspecify.annotations.Nullable;
  
@@ -62,7 +44,7 @@
              return !CommandBox.canNodeRun(node, this.noPermissionSource);
          }
      };
-@@ -86,26 +_,100 @@
+@@ -86,26 +_,90 @@
          super(dispatcher);
      }
  
@@ -74,17 +56,15 @@
 +
      public static SuggestionBox fromFullTree(CommandDispatcher<CommandSourceStack> dispatcher) {
 -        return new SuggestionBox(new SuggestionBox.SuggestionNodeConverter().convert(dispatcher));
+-    }
+-
+-    public static SuggestionBox fromPacket(ClientboundCommandsPacket packet) {
+-        return new SuggestionBox(new CommandDispatcher<>(packet.getRoot(COMMAND_NODE_BUILDER)));
+-    }
+-
+-    public ClientboundCommandsPacket toPacket(ServerPlayer player) {
 +        final SuggestionBox.SuggestionNodeConverter converter = new SuggestionBox.SuggestionNodeConverter(); // Paper - Brigadier API - incremental node conversion
 +        return new SuggestionBox(converter.convert(dispatcher), converter); // Paper - Brigadier API - incremental node conversion
-     }
- 
-     public static SuggestionBox fromPacket(ClientboundCommandsPacket packet) {
-         return new SuggestionBox(new CommandDispatcher<>(packet.getRoot(COMMAND_NODE_BUILDER)));
-     }
- 
--    public ClientboundCommandsPacket toPacket(ServerPlayer player) {
-+    public static SuggestionBox fromDispatcher(final CommandDispatcher<SuggestionContext> dispatcher) {
-+        return new SuggestionBox(dispatcher);
 +    }
 +
 +    public CommandDispatcher<SuggestionContext> dispatcher() {
@@ -107,12 +87,9 @@
 +    // Paper end - Perf: Async command map building
      }
  
--    private static <S> void fillUsableCommands(CommandNode<S> source, CommandNode<S> target, S commandFilter, Map<CommandNode<S>, CommandNode<S>> converted) {
 +    /// @deprecated Neo: Replaced by our own command merging logic
 +    @Deprecated
-+    private static <S> void fillUsableCommands(
-+        final CommandNode<S> source, final CommandNode<S> target, final S commandFilter, final Map<CommandNode<S>, CommandNode<S>> converted
-+    ) {
+     private static <S> void fillUsableCommands(CommandNode<S> source, CommandNode<S> target, S commandFilter, Map<CommandNode<S>, CommandNode<S>> converted) {
          for (CommandNode<S> child : source.getChildren()) {
 +            // Paper start - Brigadier API
 +            if (child.clientNode != null) {
@@ -168,46 +145,3 @@
                  if (builder.getRedirect() != null) {
                      builder.redirect(converted.get(builder.getRedirect()));
                  }
-@@ -230,7 +_,41 @@
- 
-         @Override
-         protected ArgumentType<?> convert(ArgumentType<?> type) {
--            return SerializableArgument.castOrThrow(type);
-+            if (type instanceof SerializableArgument.BrigadierWrapper<?>) {
-+                return SerializableArgument.castOrThrow(type);
-+            }
-+            // Youer: command classes that NeoForge keeps on the plain brigadier argument types are not serializable
-+            // arguments, so wrap them instead of failing the whole command tree build.
-+            return new DelegatingArgumentType<>(type);
-+        }
-+    }
-+
-+    /// Youer: adapter allowing plain brigadier argument types to take part in the suggestion tree.
-+    private static final class DelegatingArgumentType<T> implements ArgumentType<T> {
-+        private final ArgumentType<T> original;
-+
-+        private DelegatingArgumentType(ArgumentType<T> original) {
-+            this.original = original;
-+        }
-+
-+        @Override
-+        public T parse(StringReader reader) throws CommandSyntaxException {
-+            return this.original.parse(reader);
-+        }
-+
-+        @Override
-+        public <S> T parse(StringReader reader, S source) throws CommandSyntaxException {
-+            return this.original.parse(reader);
-+        }
-+
-+        @Override
-+        public <S> CompletableFuture<Suggestions> listSuggestions(CommandContext<S> context, SuggestionsBuilder builder) {
-+            return this.original.listSuggestions(context, builder);
-+        }
-+
-+        @Override
-+        public Collection<String> getExamples() {
-+            return this.original.getExamples();
-         }
-     }
- }

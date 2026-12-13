@@ -35,15 +35,8 @@ import static ca.spottedleaf.moonrise.patches.nbt_rw.NBTConstants.*;
 
 public final class FastNBTParser {
 
-    // Mark standalone NBT streams without bypassing NbtIo's mixin invocation anchors.
-    public static class NbtInputStream extends DataInputStream {
-        public NbtInputStream(final InputStream in) {
-            super(in);
-        }
-
-        public Tag readTag(final byte type, final NbtAccounter ctx) throws IOException {
-            return parseVanilla(type, new BufferedBufferInputStream(BUFFER.get(), this), ctx);
-        }
+    private static void skipUTF(final AbstractBufferInputStream in) throws IOException {
+        in.skipNBytes((long)in.readUnsignedShort());
     }
 
     private static String readUTF(final AbstractBufferInputStream in) throws IOException {
@@ -98,6 +91,8 @@ public final class FastNBTParser {
         throw new IOException("Root tag must be a named compound tag");
     }
 
+    // matches Vanilla's NbtIo#readTagSafe: only IOExceptions thrown while reading the tag payload are wrapped,
+    // while those thrown reading the tag type or name propagate unchanged
     private static Tag parseVanillaSafe(final byte id, final AbstractBufferInputStream in, final NbtAccounter ctx) {
         try {
             return parseVanilla(id, in, ctx);
@@ -111,12 +106,10 @@ public final class FastNBTParser {
 
     public static Tag parseNamedTagVanilla(final AbstractBufferInputStream in, final NbtAccounter ctx) throws IOException {
         final byte id = in.readByte();
-        ctx.accountBytes(1);
         if (id == NBT_TAG_END) {
             return EndTag.INSTANCE;
         }
-        ctx.readUTF(in.readUTF());
-        ctx.accountBytes(4);
+        skipUTF(in);
         return parseVanillaSafe(id, in, ctx);
     }
 
@@ -191,7 +184,7 @@ public final class FastNBTParser {
     private static StringTag parseStringTag(final AbstractBufferInputStream in, final NbtAccounter ctx) throws IOException {
         ctx.accountBytes(StringTag.SELF_SIZE_IN_BYTES);
         final String ret = readUTF(in);
-        ctx.readUTF(ret);
+        ctx.accountBytes(2L, (long)ret.length());
         return StringTag.valueOf(ret);
     }
 
@@ -233,6 +226,9 @@ public final class FastNBTParser {
         }
     }
 
+    // why is this different from StringTag...?
+    private static final int MAP_STRING_SELF_SIZE = 28;
+
     private static final int MAP_ENTRY_SIZE = 36;
 
 
@@ -244,14 +240,11 @@ public final class FastNBTParser {
 
             final Map<String, Tag> ret = new it.unimi.dsi.fastutil.objects.Object2ObjectOpenHashMap<>(8, 0.8f); // Paper - Reduce memory footprint of CompoundTag
 
-            while (true) {
-                ctx.accountBytes(2);
-                final byte type = in.readByte();
-                if (type == NBT_TAG_END) {
-                    break;
-                }
-                final String key = ctx.readUTF(in.readUTF());
-                ctx.accountBytes(4);
+            byte type;
+            while ((type = in.readByte()) != NBT_TAG_END) {
+                final String key = readUTF(in);
+                ctx.accountBytes(MAP_STRING_SELF_SIZE);
+                ctx.accountBytes(2L, (long)key.length());
 
                 final Tag value = parseVanilla(type, in, ctx);
                 if (null == ret.put(key, value)) {
@@ -308,6 +301,7 @@ public final class FastNBTParser {
             }
 
             default: {
+                // matches Vanilla's TagType#createInvalid
                 throw new IOException("Invalid tag id: " + type);
             }
         }

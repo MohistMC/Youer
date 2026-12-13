@@ -1266,11 +1266,14 @@
      private boolean isEntityCollidingWithAnythingNew(LevelReader level, Entity entity, AABB oldAABB, double newX, double newY, double newZ) {
          AABB newAABB = entity.getBoundingBox().move(newX - entity.getX(), newY - entity.getY(), newZ - entity.getZ());
          Iterable<VoxelShape> newCollisions = level.getPreMoveCollisions(entity, newAABB.deflate(1.0E-5F), oldAABB.getBottomCenter());
-@@ -1315,7 +_,71 @@
+@@ -1315,23 +_,95 @@
      }
  
      public void teleport(double x, double y, double z, float yRot, float xRot) {
 -        this.teleport(new PositionMoveRotation(new Vec3(x, y, z), Vec3.ZERO, yRot, xRot), Collections.emptySet());
+-    }
+-
+-    public void teleport(PositionMoveRotation destination, Set<Relative> relatives) {
 +        // CraftBukkit start - Delegate to teleport(Location)
 +        this.teleport(x, y, z, yRot, xRot, PlayerTeleportEvent.TeleportCause.UNKNOWN);
 +    }
@@ -1311,11 +1314,11 @@
 +    }
 +
 +    public void internalTeleport(Location dest) {
-+        this.teleport(dest.getX(), dest.getY(), dest.getZ(), dest.getYaw(), dest.getPitch());
++        this.internalTeleport(dest.getX(), dest.getY(), dest.getZ(), dest.getYaw(), dest.getPitch());
 +    }
 +
-+    public void internalTeleport(double d0, double d1, double d2, float f, float f1) {
-+        this.teleport(d0, d1, d2, f, f1);
++    public void internalTeleport(double x, double y, double z, float yRot, float xRot) {
++        this.internalTeleport(new PositionMoveRotation(new Vec3(x, y, z), Vec3.ZERO, yRot, xRot), Collections.emptySet());
 +    }
 +
 +    public void internalTeleport(PositionMoveRotation destination, Set<Relative> relatives) {
@@ -1336,11 +1339,11 @@
 +
 +        this.justTeleported = true;
 +        // CraftBukkit end
-     }
- 
-     public void teleport(PositionMoveRotation destination, Set<Relative> relatives) {
-@@ -1326,12 +_,20 @@
- 
+         this.awaitingTeleportTime = this.tickCount;
+         if (++this.awaitingTeleport == Integer.MAX_VALUE) {
+             this.awaitingTeleport = 0;
+         }
+-
          this.player.teleportSetPosition(destination, relatives);
          this.awaitingPositionFromClient = this.player.position();
 +        // CraftBukkit start - update last location
@@ -1353,6 +1356,10 @@
          this.send(ClientboundPlayerPositionPacket.of(this.awaitingTeleport, destination, relatives));
      }
  
++    public void teleport(PositionMoveRotation destination, Set<Relative> relatives) {
++        this.internalTeleport(destination, relatives);
++    }
++
      @Override
      public void handlePlayerAction(ServerboundPlayerActionPacket packet) {
          PacketUtils.ensureRunningOnSameThread(packet, this, this.player.level());

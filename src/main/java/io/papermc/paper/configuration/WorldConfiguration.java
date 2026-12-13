@@ -4,7 +4,11 @@ import com.google.common.collect.HashBasedTable;
 import com.google.common.collect.Table;
 import com.mojang.logging.LogUtils;
 import io.papermc.paper.FeatureHooks;
+import io.papermc.paper.configuration.constraint.Constraints;
+import io.papermc.paper.configuration.docs.DocsCallout;
 import io.papermc.paper.configuration.mapping.MergeMap;
+import io.papermc.paper.configuration.mapping.PostLoad;
+import io.papermc.paper.configuration.mapping.SideEffect;
 import io.papermc.paper.configuration.serializer.NbtPathSerializer;
 import io.papermc.paper.configuration.serializer.collection.map.ThrowExceptions;
 import io.papermc.paper.configuration.transformation.world.FeatureSeedsGeneration;
@@ -35,7 +39,6 @@ import java.util.OptionalInt;
 import java.util.OptionalLong;
 import java.util.function.Function;
 import java.util.stream.Collectors;
-import net.minecraft.util.Util;
 import net.minecraft.commands.arguments.NbtPathArgument;
 import net.minecraft.core.Holder;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -73,7 +76,6 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.spongepowered.configurate.objectmapping.ConfigSerializable;
 import org.spongepowered.configurate.objectmapping.meta.Comment;
-import org.spongepowered.configurate.objectmapping.meta.PostProcess;
 import org.spongepowered.configurate.objectmapping.meta.Required;
 import org.spongepowered.configurate.objectmapping.meta.Setting;
 import org.spongepowered.configurate.serialize.SerializationException;
@@ -81,7 +83,7 @@ import org.spongepowered.configurate.serialize.SerializationException;
 @SuppressWarnings({"FieldCanBeLocal", "FieldMayBeFinal", "NotNullFieldNotInitialized", "InnerClassMayBeStatic"})
 public class WorldConfiguration extends ConfigurationPart {
     private static final Logger LOGGER = LogUtils.getClassLogger();
-    static final int CURRENT_VERSION = 32; // (when you change the version, change the comment, so it conflicts on rebases): merge configs
+    static final int CURRENT_VERSION = 33; // (when you change the version, change the comment, so it conflicts on rebases): split item frame map update interval
 
     private final transient Identifier worldKey;
 
@@ -93,23 +95,62 @@ public class WorldConfiguration extends ConfigurationPart {
         return this.worldKey.equals(PaperConfigurations.WORLD_DEFAULTS_KEY);
     }
 
+    /**
+     * Changes the settings whose default differs from Vanilla behavior to their Vanilla values, including the
+     * settings that fix Vanilla exploits.
+     *
+     * @param config the configuration to change
+     */
+    static void applyVanillaValues(final WorldConfiguration config) {
+        config.entities.activationRange.animals = 0;
+        config.entities.activationRange.monsters = 0;
+        config.entities.activationRange.raiders = 0;
+        config.entities.activationRange.misc = 0;
+        config.entities.activationRange.water = 0;
+        config.entities.activationRange.villagers = 0;
+        config.entities.activationRange.flyingMonsters = 0;
+        config.fixes.maxTntPerTick = 0;
+        config.entities.spawning.maxArrowDespawnInvulnerability = IntOr.Disabled.DISABLED;
+        config.entities.spawning.filterBadTileEntityNbtFromFallingBlocks = false;
+        config.entities.spawning.filteredEntityTagNbtPaths = List.of();
+        config.entities.spawning.perPlayerMobSpawns = false;
+        config.entities.spawning.countAllMobsForSpawning = true;
+        config.entities.spawning.duplicateUuid.mode = Entities.Spawning.DuplicateUUID.DuplicateUUIDMode.NOTHING;
+        config.entities.behavior.phantomsDoNotSpawnOnCreativePlayers = false;
+        config.entities.behavior.phantomsOnlyAttackInsomniacs = false;
+        config.entities.behavior.onlyMergeItemsHorizontally = true;
+        config.entities.behavior.cooldownFailedBeehiveReleases = false;
+        config.entities.behavior.stuckEntityPoiRetryDelay = IntOr.Disabled.DISABLED;
+        config.scoreboards.useVanillaWorldScoreboardNameColoring = true;
+        config.maps.itemFrameCursorLimit = Integer.MAX_VALUE;
+        config.unsupportedSettings.fixInvulnerableEndCrystalExploit = false;
+        config.unsupportedSettings.disableWorldTickingWhenEmpty = true;
+        config.hopper.cooldownWhenFull = false;
+        config.collisions.maxEntityCollisions = Integer.MAX_VALUE;
+        config.collisions.allowPlayerCrammingDamage = true;
+        config.chunks.maxAutoSaveChunksPerTick = 200;
+        config.chunks.minChunkUnloadCount = Integer.MAX_VALUE;
+        config.chunks.delayChunkUnloadsBy = Duration.of("0s");
+        config.misc.allowRemoteEnderDragonRespawning = true;
+    }
+
     @Setting(Configuration.VERSION_FIELD)
     public int version = CURRENT_VERSION;
 
-    public Anticheat anticheat = new Anticheat();
+    public Anticheat anticheat;
 
     public class Anticheat extends ConfigurationPart {
 
-        public AntiXray antiXray = new AntiXray();
+        public AntiXray antiXray;
 
         public class AntiXray extends ConfigurationPart {
             @Comment("Controls the on/off state for the Anti-Xray system.")
             public boolean enabled = false;
             @Comment("""
-                Sets the Anti-Xray engine mode. 1 replaces specified blocks (hidden-blocks) with other "fake" blocks, stone
-                (deepslate at y < 0), netherrack, or end_stone based on the dimension. In contrast, 2 will replace both
-                hidden-blocks and replacement-blocks with randomly generated hidden-blocks. Similarly to engine mode 2, mode 3
-                will replace each chunk layer with a random block from the hidden-blocks list.""")
+                Sets the Anti-Xray engine mode. 1 replaces specified blocks (`hidden-blocks`) with other "fake" blocks, stone
+                (deepslate at y < 0), netherrack, or `end_stone` based on the dimension. In contrast, 2 will replace both
+                `hidden-blocks` and `replacement-blocks` with randomly generated `hidden-blocks`. Similarly to engine mode 2,
+                mode 3 will replace each chunk layer with a random block from the `hidden-blocks` list.""")
             public EngineMode engineMode = EngineMode.HIDE;
             @Comment("""
                 Sets the maximum height (y coordinate, starting from the bottom of the world) to which anti-xray will operate.
@@ -126,18 +167,18 @@ public class WorldConfiguration extends ConfigurationPart {
                 because lava, while being mostly opaque, does not cover blocks fully at the surface.""")
             public boolean lavaObscures = false;
             @Comment("""
-                Whether to allow players with the paper.antixray.bypass permission to bypass anti-xray. Checking this
+                Whether to allow players with the `paper.antixray.bypass` permission to bypass anti-xray. Checking this
                 permission is disabled by default as legacy permission plugins may struggle with the number of checks made.
                 This should only be used with modern permission plugins.""")
             public boolean usePermission = false;
             @Comment("""
-                With engine-mode: 1, these blocks will be replaced by stone (deepslate at y < 0), netherrack, or end_stone,
-                based on the dimension. All types of air are ignored on this list.
-                With engine-mode: 2, these blocks will be randomly placed in the world, replacing both hidden-blocks and
-                replacement-blocks. Tile entities, such as chests or spawners, are not allowed on this list. Individual blocks
-                may be added multiple times, increasing their chance of being placed.
-                engine-mode: 3 is very similar to 2, but these blocks will be randomly placed where each vertical chunk layer
-                will take the same block from the list.""")
+                With `engine-mode: 1`, these blocks will be replaced by stone (deepslate at y < 0), netherrack, or
+                `end_stone`, based on the dimension. All types of air are ignored on this list.
+                With `engine-mode: 2`, these blocks will be randomly placed in the world, replacing both `hidden-blocks` and
+                `replacement-blocks`. Tile entities, such as chests or spawners, are not allowed on this list. Individual
+                blocks may be added multiple times, increasing their chance of being placed.
+                `engine-mode: 3` is very similar to 2, but these blocks will be randomly placed where each vertical chunk
+                layer will take the same block from the list.""")
             public List<Block> hiddenBlocks = List.of(
                 //<editor-fold desc="Anti-Xray Hidden Blocks" defaultstate="collapsed">
                 Blocks.COPPER_ORE,
@@ -166,25 +207,25 @@ public class WorldConfiguration extends ConfigurationPart {
                 //</editor-fold>
             );
             @Comment("""
-                With engine-mode: 1, replacement blocks are not used. Changing this list will have no effect.
-                With engine-mode: 2, both replacement-blocks and hidden-blocks are randomly replaced by hidden-blocks. While
-                tile entities are ignored in the hidden-blocks list, they may be added to the replacement-blocks list. All
-                types of air blocks are ignored here.
-                With engine-mode: 3, the behavior is the same as engine-mode: 2, but the replacement-blocks list is used to
-                determine which blocks are used for each vertical chunk layer.""")
+                With `engine-mode: 1`, replacement blocks are not used. Changing this list will have no effect.
+                With `engine-mode: 2`, both `replacement-blocks` and `hidden-blocks` are randomly replaced by `hidden-blocks`.
+                While tile entities are ignored in the `hidden-blocks` list, they may be added to the `replacement-blocks`
+                list. All types of air blocks are ignored here.
+                With `engine-mode: 3`, the behavior is the same as `engine-mode: 2`, but the `replacement-blocks` list is used
+                to determine which blocks are used for each vertical chunk layer.""")
             public List<Block> replacementBlocks = List.of(Blocks.STONE, Blocks.OAK_PLANKS, Blocks.DEEPSLATE);
         }
     }
 
-    public Entities entities = new Entities();
+    public Entities entities;
 
     public class Entities extends ConfigurationPart {
-        public MobEffects mobEffects = new MobEffects();
+        public MobEffects mobEffects;
 
         public class MobEffects extends ConfigurationPart {
             @Comment("If spiders should be immune to poison.")
             public boolean spidersImmuneToPoisonEffect = true;
-            public ImmuneToWitherEffect immuneToWitherEffect = new ImmuneToWitherEffect();
+            public ImmuneToWitherEffect immuneToWitherEffect;
 
             public class ImmuneToWitherEffect extends ConfigurationPart {
                 @Comment("If withers should be immune to the wither effect.")
@@ -200,7 +241,7 @@ public class WorldConfiguration extends ConfigurationPart {
             }
         }
 
-        public ArmorStands armorStands = new ArmorStands();
+        public ArmorStands armorStands;
 
         public class ArmorStands extends ConfigurationPart {
             @Comment("Instructs armor stand entities to do entity collision checks.")
@@ -209,14 +250,14 @@ public class WorldConfiguration extends ConfigurationPart {
             public boolean tick = true;
         }
 
-        public Markers markers = new Markers();
+        public Markers markers;
 
         public class Markers extends ConfigurationPart {
             @Comment("Disable to prevent markers from ticking. This may affect how they behave as passengers of other entities.")
             public boolean tick = true;
         }
 
-        public Sniffer sniffer = new Sniffer();
+        public Sniffer sniffer;
 
         public class Sniffer extends ConfigurationPart {
             @Comment("The non-boosted hatch time, in ticks, a sniffer egg requires to hatch.")
@@ -227,13 +268,13 @@ public class WorldConfiguration extends ConfigurationPart {
             public IntOr.Default boostedHatchTime = IntOr.Default.USE_DEFAULT;
         }
 
-        public Spawning spawning = new Spawning();
+        public Spawning spawning;
 
         public class Spawning extends ConfigurationPart {
             @Comment("The radius around a player, in chunks, that mobs may naturally spawn in.")
             public int mobSpawnRange = 8;
             @Comment("Mobs spawned by monster spawners.")
-            public SpawnerMobs spawnerMobs = new SpawnerMobs();
+            public SpawnerMobs spawnerMobs;
 
             public class SpawnerMobs extends ConfigurationPart {
                 @Comment("Spawn them without AI.")
@@ -243,7 +284,7 @@ public class WorldConfiguration extends ConfigurationPart {
             }
 
             @Comment("Zombified piglins spawned by nether portals.")
-            public PortalZombifiedPiglins portalZombifiedPiglins = new PortalZombifiedPiglins();
+            public PortalZombifiedPiglins portalZombifiedPiglins;
 
             public class PortalZombifiedPiglins extends ConfigurationPart {
                 @Comment("""
@@ -254,7 +295,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 public boolean nerf = false;
             }
 
-            @Comment("Ticks before a dropped item despawns. Per-item rates are set in alt-item-despawn-rate.")
+            @Comment("Ticks before a dropped item despawns. Per-item rates are set in `alt-item-despawn-rate`.")
             public int itemDespawnRate = 6000;
             @Comment("Ticks before a stuck arrow despawns.")
             public int arrowDespawnRate = 1200;
@@ -262,36 +303,37 @@ public class WorldConfiguration extends ConfigurationPart {
             public IntOr.Default tridentDespawnRate = IntOr.Default.USE_DEFAULT;
             @Comment("""
                 The rate, in ticks, at which arrows shot from non-player entities are despawned. The default value uses
-                arrow-despawn-rate.""")
+                `arrow-despawn-rate`.""")
             public ArrowDespawnRate nonPlayerArrowDespawnRate = ArrowDespawnRate.def(WorldConfiguration.this);
             @Comment("The rate, in ticks, at which arrows shot from players in creative mode are despawned.")
             public ArrowDespawnRate creativeArrowDespawnRate = ArrowDespawnRate.def(WorldConfiguration.this);
             @Comment("""
-                Workaround for MC-125757. Makes all arrows advance their despawn timer as if they were stuck in the ground,
-                after a delay (in ticks).""")
+                Workaround for MC-125757 (https://bugs.mojang.com/browse/MC/issues/MC-125757). Makes all arrows advance
+                their despawn timer as if they were stuck in the ground, after a delay (in ticks).""")
             public IntOr.Disabled maxArrowDespawnInvulnerability = new IntOr.Disabled(OptionalInt.of(200));
             @Comment("""
-                Instructs the server to remove certain NBT data from falling blocks. Note: Some adventure maps may require
+                Instructs the server to remove certain NBT data from falling blocks. **Note**: Some adventure maps may require
                 this to be turned off to function correctly, but we do not recommend turning it off on a public server.""")
             public boolean filterBadTileEntityNbtFromFallingBlocks = true;
             @Comment("""
-                A list of NBT tags that will be removed from the "entity_data" component on items which spawn entities. The
+                A list of NBT tags that will be removed from the `entity_data` component on items which spawn entities. The
                 format of these strings follows the same format used to select NBT tags in Vanilla commands. If the spawning
-                was directly caused by a player and the player has the minecraft.nbt.place permission, the filter list will be
-                ignored. The defaults are set to prevent entities from spawning or moving to a place other than the location
-                they were placed. For example, if Pos wasn't included, a spawn egg could place an entity at any location.
-                Note: Some adventure maps may require this to be an empty list to function correctly, but we do not recommend
-                turning it off on a public server.""")
+                was directly caused by a player and the player has the `minecraft.nbt.place` permission, the filter list will
+                be ignored. The defaults are set to prevent entities from spawning or moving to a place other than the
+                location they were placed. For example, if `Pos` wasn't included, a spawn egg could place an entity at any
+                location.
+                **Note**: Some adventure maps may require this to be an empty list to function correctly, but we do not
+                recommend turning it off on a public server.""")
             public List<NbtPathArgument.NbtPath> filteredEntityTagNbtPaths = NbtPathSerializer.fromString(List.of("Pos", "Motion", "sleeping_pos"));
             @Comment("Whether to block players from changing the type of mob spawners with a spawn egg.")
             public boolean disableMobSpawnerSpawnEggTransformation = false;
             @Comment("""
-                Determines whether the mob limit (spawn-limits) is counted per player or for the entire server. Enabling this
-                setting results in roughly the same number of mobs, but with a more even distribution that prevents one player
-                from using the entire mob cap and provides a more single-player like experience.""")
+                Determines whether the mob limit (`spawn-limits`) is counted per player or for the entire server. Enabling
+                this setting results in roughly the same number of mobs, but with a more even distribution that prevents one
+                player from using the entire mob cap and provides a more single-player like experience.""")
             public boolean perPlayerMobSpawns = true;
             @Comment("""
-                Determines if the server attempts to start the ender dragon fight. Setting this to false will make the ender
+                Determines if the server attempts to start the ender dragon fight. Setting this to `false` will make the ender
                 dragon not spawn in the end, even with a new world.""")
             public boolean scanForLegacyEnderDragon = true;
             @Comment("The constant used to determine how many mobs of each category are naturally spawned per world.")
@@ -307,22 +349,23 @@ public class WorldConfiguration extends ConfigurationPart {
             });
             @Comment("""
                 The number of blocks away from a player at which mobs of each category despawn.
-                - soft: mobs further away are randomly selected to be despawned.
-                - hard: mobs further away are forcibly despawned.
+                - `soft`: mobs further away are randomly selected to be despawned.
+                - `hard`: mobs further away are forcibly despawned.
+
                 Both take a single value that is used horizontally and vertically, or separate horizontal and vertical values.""")
             @MergeMap
             public Map<MobCategory, DespawnRangePair> despawnRanges = Arrays.stream(MobCategory.values()).collect(Collectors.toMap(Function.identity(), category -> DespawnRangePair.createDefault()));
             @Comment("""
                 The shape of the despawn range. Can be one of the following values:
-                - ELLIPSOID: The despawn range is an ellipsoid, with the horizontal and vertical despawn ranges being
+                - `ELLIPSOID`: The despawn range is an ellipsoid, with the horizontal and vertical despawn ranges being
                   separate. This is the default Minecraft behavior.
-                - CYLINDER: The vertical despawn range is checked separately from the horizontal despawn range, but the
+                - `CYLINDER`: The vertical despawn range is checked separately from the horizontal despawn range, but the
                   horizontal despawn range is a circle.""")
             public DespawnRange.Shape despawnRangeShape = DespawnRange.Shape.ELLIPSOID;
             @Comment("""
                 How many ticks there are between attempts to spawn mobs of each category:
-                ambient (bats), axolotls, creature (animals), monster (hostile monsters), underground_water_creature (glow
-                squid), water_ambient (tropical fish) and water_creature (squid, dolphins).""")
+                `ambient` (bats), `axolotls`, `creature` (animals), `monster` (hostile monsters), `underground_water_creature`
+                (glow squid), `water_ambient` (tropical fish) and `water_creature` (squid, dolphins).""")
             @MergeMap
             public Reference2IntMap<MobCategory> ticksPerSpawn = Util.make(new Reference2IntOpenHashMap<>(NaturalSpawner.SPAWNING_CATEGORIES.length), map -> {
                 map.put(MobCategory.MONSTER, 1);
@@ -352,7 +395,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 map.put(EntityTypes.LLAMA_SPIT, IntOr.Disabled.DISABLED);
             });
 
-            @PostProcess
+            @PostLoad
             public void precomputeDespawnDistances() throws SerializationException {
                 for (final Map.Entry<MobCategory, DespawnRangePair> entry : this.despawnRanges.entrySet()) {
                     final MobCategory category = entry.getKey();
@@ -362,24 +405,24 @@ public class WorldConfiguration extends ConfigurationPart {
                 }
             }
 
-            public WaterAnimalSpawnHeight wateranimalSpawnHeight = new WaterAnimalSpawnHeight();
+            public WaterAnimalSpawnHeight wateranimalSpawnHeight;
 
             public class WaterAnimalSpawnHeight extends ConfigurationPart {
                 @Comment("""
-                    The maximum height at which water animals will spawn. Note: The default value defers to Minecraft's default
-                    setting, which as of 1.12 is the sea level of the world (usually Y: 64).""")
+                    The maximum height at which water animals will spawn. **Note**: The default value defers to Minecraft's
+                    default setting, which as of 1.12 is the sea level of the world (usually Y: 64).""")
                 public IntOr.Default maximum = IntOr.Default.USE_DEFAULT;
                 @Comment("""
-                    The minimum height at which water animals will spawn. Note: The default value defers to Minecraft's default
-                    setting, which as of 1.12 is the sea level of the world (usually Y: 64).""")
+                    The minimum height at which water animals will spawn. **Note**: The default value defers to Minecraft's
+                    default setting, which as of 1.12 is the sea level of the world (usually Y: 64).""")
                 public IntOr.Default minimum = IntOr.Default.USE_DEFAULT;
             }
 
-            public SlimeSpawnHeight slimeSpawnHeight = new SlimeSpawnHeight();
+            public SlimeSpawnHeight slimeSpawnHeight;
 
             public class SlimeSpawnHeight extends ConfigurationPart {
 
-                public SurfaceSpawnableSlimeBiome surfaceBiome = new SurfaceSpawnableSlimeBiome();
+                public SurfaceSpawnableSlimeBiome surfaceBiome;
 
                 public class SurfaceSpawnableSlimeBiome extends ConfigurationPart {
                     @Comment("Sets the maximum Y position for natural Slime spawn in Surface Biomes.")
@@ -388,7 +431,7 @@ public class WorldConfiguration extends ConfigurationPart {
                     public double minimum = 50;
                 }
 
-                public SlimeChunk slimeChunk = new SlimeChunk();
+                public SlimeChunk slimeChunk;
 
                 public class SlimeChunk extends ConfigurationPart {
                     @Comment("Sets the maximum Y position for natural Slime spawn in Slime Chunks.")
@@ -396,7 +439,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 }
             }
 
-            public WanderingTrader wanderingTrader = new WanderingTrader();
+            public WanderingTrader wanderingTrader;
 
             public class WanderingTrader extends ConfigurationPart {
                 @Comment("The length of the wandering trader spawn minute in ticks.")
@@ -416,7 +459,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 actually decrease your chances of running into a Slime as they now have a much larger potential spawn area.""")
             public boolean allChunksAreSlimeChunks = false;
             @Comment("""
-                The seed used to decide which chunks are slime chunks. Set to 'default' to use the Vanilla value.""")
+                The seed used to decide which chunks are slime chunks. Set to `default` to use the Vanilla value.""")
             public LongOr.Default slimeChunkSeed = LongOr.Default.USE_DEFAULT;
             @Comment("""
                 Sets the chance that a "Skeleton Trap" (4 skeleton horsemen) will spawn in a thunderstorm. Takes a double
@@ -428,23 +471,23 @@ public class WorldConfiguration extends ConfigurationPart {
             @Comment("Determines whether spawner mobs and other misc mobs are counted towards the global mob limit.")
             public boolean countAllMobsForSpawning = false;
             @Comment("""
-                When set to "default", the Vanilla default will be used (=0). Set to 15 or greater to revert to pre-1.18
+                When set to `default`, the Vanilla default will be used (=0). Set to 15 or greater to revert to pre-1.18
                 behavior.""")
             @BelowZeroToEmpty
             public IntOr.Default monsterSpawnMaxLightLevel = IntOr.Default.USE_DEFAULT;
-            public DuplicateUUID duplicateUuid = new DuplicateUUID();
+            public DuplicateUUID duplicateUuid;
 
             public class DuplicateUUID extends ConfigurationPart {
                 @Comment("""
                     Specifies the method the server uses to resolve entities with duplicate UUIDs. This can be one of the
                     following values:
-                    - SAFE_REGEN: Regenerate a UUID for the entity, or delete it if they are close.
-                    - DELETE: Delete the entity.
-                    - NOTHING: Does nothing, not printing logs.
-                    - WARN: Does nothing, printing logs.""")
+                    - `SAFE_REGEN`: Regenerate a UUID for the entity, or delete it if they are close.
+                    - `DELETE`: Delete the entity.
+                    - `NOTHING`: Does nothing, not printing logs.
+                    - `WARN`: Does nothing, printing logs.""")
                 public DuplicateUUIDMode mode = DuplicateUUIDMode.SAFE_REGEN;
                 @Comment("""
-                    If multiple entities with duplicate UUIDs are within this many blocks, saferegen will delete all but 1 of
+                    If multiple entities with duplicate UUIDs are within this many blocks, `SAFE_REGEN` will delete all but 1 of
                     them.""")
                 public int safeRegenDeleteRange = 32;
 
@@ -452,21 +495,21 @@ public class WorldConfiguration extends ConfigurationPart {
                     SAFE_REGEN, DELETE, NOTHING, WARN;
                 }
             }
-            public AltItemDespawnRate altItemDespawnRate = new AltItemDespawnRate();
+            public AltItemDespawnRate altItemDespawnRate;
 
             public class AltItemDespawnRate extends ConfigurationPart {
                 @Comment("Determines if items will have different despawn rates.")
                 public boolean enabled = false;
                 @Comment("""
                     The time, in ticks, after which each listed item despawns. The item ids are the same as those used in the
-                    /give command.
-                    They can be viewed in-game by enabling advanced item tooltips with F3 + H; the id is shown at the bottom of an
-                    item's tooltip.""")
+                    `/give` command.
+                    They can be viewed in-game by enabling advanced item tooltips with `F3 + H`; the id is shown at the bottom of
+                    an item's tooltip.""")
                 public Reference2IntMap<Item> items = new Reference2IntOpenHashMap<>(Map.of(Items.COBBLESTONE, 300));
             }
         }
 
-        public Behavior behavior = new Behavior();
+        public Behavior behavior;
 
         public class Behavior extends ConfigurationPart {
             @Comment("Allows you to open chests even if they have a cat sitting on top of them.")
@@ -479,7 +522,7 @@ public class WorldConfiguration extends ConfigurationPart {
             @Comment("Sets whether to remove the dragon if it exists without a portal.")
             public boolean shouldRemoveDragon = false;
             @Comment("""
-                Sets whether zombies and zombified piglins should target turtle eggs. Setting this to false may help with
+                Sets whether zombies and zombified piglins should target turtle eggs. Setting this to `false` may help with
                 performance, as they won't search for nearby eggs.""")
             public boolean zombiesTargetTurtleEggs = true;
             @Comment("If piglins should attempt to guard chests when angered.")
@@ -493,8 +536,9 @@ public class WorldConfiguration extends ConfigurationPart {
 
             private static final List<EntityType<?>> ZOMBIE_LIKE = List.of(EntityTypes.ZOMBIE, EntityTypes.HUSK, EntityTypes.ZOMBIE_VILLAGER, EntityTypes.ZOMBIFIED_PIGLIN);
             @Comment("""
-                The difficulties (PEACEFUL, EASY, NORMAL, HARD) at which each listed entity type attempts to break doors.
-                Applies to vindicators and zombie-like entities (husks, zombies, zombie villagers and zombified piglins).""")
+                The difficulties (`PEACEFUL`, `EASY`, `NORMAL`, `HARD`) at which each listed entity type attempts to break
+                doors. Applies to vindicators and zombie-like entities (husks, zombies, zombie villagers and zombified
+                piglins).""")
             @MergeMap
             public Map<EntityType<?>, List<Difficulty>> doorBreakingDifficulty = Util.make(new IdentityHashMap<>(), map -> {
                 for (final EntityType<?> type : ZOMBIE_LIKE) {
@@ -524,20 +568,20 @@ public class WorldConfiguration extends ConfigurationPart {
                 off.""")
             public boolean parrotsAreUnaffectedByPlayerMovement = false;
             @Comment("""
-                Sets the chance for villager conversion to zombie villager. Set to "default" for default behavior based on
+                Sets the chance for villager conversion to zombie villager. Set to `default` for default behavior based on
                 game difficulty. Set to 0.0 to always have villagers die when killed by zombies. Set to 100.0 to always
                 convert villagers to zombie villagers.""")
             @BelowZeroToEmpty
             public DoubleOr.Default zombieVillagerInfectionChance = DoubleOr.Default.USE_DEFAULT;
-            public MobsCanAlwaysPickUpLoot mobsCanAlwaysPickUpLoot = new MobsCanAlwaysPickUpLoot();
+            public MobsCanAlwaysPickUpLoot mobsCanAlwaysPickUpLoot;
 
             public class MobsCanAlwaysPickUpLoot extends ConfigurationPart {
                 @Comment("""
-                    Instructs the server to allow zombies to pick up loot. If set to false, the probability that a zombie picks up
-                    items depends on the world's difficulty (Vanilla behavior).""")
+                    Instructs the server to allow zombies to pick up loot. If set to `false`, the probability that a zombie picks
+                    up items depends on the world's difficulty (Vanilla behavior).""")
                 public boolean zombies = false;
                 @Comment("""
-                    Instructs the server to allow skeletons to pick up loot. If set to false, the probability that a skeleton
+                    Instructs the server to allow skeletons to pick up loot. If set to `false`, the probability that a skeleton
                     picks up items depends on the world's difficulty (Vanilla behavior).""")
                 public boolean skeletons = false;
             }
@@ -546,15 +590,15 @@ public class WorldConfiguration extends ConfigurationPart {
             public boolean disablePlayerCrits = false;
             @Comment("Prevents merging items that are not on the same y level, preventing potential visual artifacts.")
             public boolean onlyMergeItemsHorizontally = false;
-            public PillagerPatrols pillagerPatrols = new PillagerPatrols();
+            public PillagerPatrols pillagerPatrols;
 
             public class PillagerPatrols extends ConfigurationPart {
                 @Comment("Disables Pillager patrols and associated AI.")
                 public boolean disable = false;
                 @Comment("Modifies the spawn chance for patrols.")
                 public double spawnChance = 0.2;
-                public SpawnDelay spawnDelay = new SpawnDelay();
-                public Start start = new Start();
+                public SpawnDelay spawnDelay;
+                public Start start;
 
                 public class SpawnDelay extends ConfigurationPart {
                     @Comment("Sets the delay to be independent for each player.")
@@ -581,7 +625,7 @@ public class WorldConfiguration extends ConfigurationPart {
             public boolean zombieAggressiveTowardsVillager = true;
 
             @Comment("The radius, in blocks, within which dropped items and experience orbs merge.")
-            public MergeRadius mergeRadius = new MergeRadius();
+            public MergeRadius mergeRadius;
 
             public class MergeRadius extends ConfigurationPart {
                 @Comment("The range, in blocks, that items combine within.")
@@ -595,8 +639,8 @@ public class WorldConfiguration extends ConfigurationPart {
 
         @Comment("""
             The horizontal distance, in blocks, at which entities of each category are sent to players.
-            Scaled by entity-broadcast-range-percentage in server.properties.""")
-        public TrackingRange trackingRange = new TrackingRange();
+            Scaled by `entity-broadcast-range-percentage` in `server.properties`.""")
+        public TrackingRange trackingRange;
 
         public class TrackingRange extends ConfigurationPart {
             public int player = 128;
@@ -608,7 +652,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
 
         @Comment("The distance, in blocks, at which entities of each category are ticked. Entities outside it are mostly frozen.")
-        public ActivationRange activationRange = new ActivationRange();
+        public ActivationRange activationRange;
 
         public class ActivationRange extends ConfigurationPart {
             public int animals = 32;
@@ -623,7 +667,7 @@ public class WorldConfiguration extends ConfigurationPart {
             public int flyingMonsters = 32;
             @Comment("The time in ticks a villager has to be inactive and working to be woken up.")
             public int villagersWorkImmunityAfter = 100;
-            @Comment("How long a villager should be woken up for, in ticks, after villagers-work-immunity-after.")
+            @Comment("How long a villager should be woken up for, in ticks, after `villagers-work-immunity-after`.")
             public int villagersWorkImmunityFor = 20;
             @Comment("Whether villagers stay active while panicking.")
             public boolean villagersActiveForPanic = true;
@@ -633,14 +677,14 @@ public class WorldConfiguration extends ConfigurationPart {
             public boolean ignoreSpectators = false;
 
             @Comment("Periodically wakes a limited number of deactivated entities so they do not stay frozen forever.")
-            public WakeUpInactive wakeUpInactive = new WakeUpInactive();
+            public WakeUpInactive wakeUpInactive;
 
             public class WakeUpInactive extends ConfigurationPart {
                 @Comment("A limit of how many inactive animals can be woken up on the same tick.")
                 public int animalsMaxPerTick = 4;
                 @Comment("""
                     How often an inactive animal outside of range will be woken up, in ticks. This is a minimum due to being
-                    limited to animals-max-per-tick.""")
+                    limited to `animals-max-per-tick`.""")
                 public int animalsEvery = 1200;
                 @Comment("How long to wake an inactive animal up for, in ticks.")
                 public int animalsFor = 100;
@@ -648,7 +692,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 public int monstersMaxPerTick = 8;
                 @Comment("""
                     How often an inactive monster outside of range will be woken up, in ticks. This is a minimum due to being
-                    limited to monsters-max-per-tick.""")
+                    limited to `monsters-max-per-tick`.""")
                 public int monstersEvery = 400;
                 @Comment("How long to wake an inactive monster up for, in ticks.")
                 public int monstersFor = 100;
@@ -656,7 +700,7 @@ public class WorldConfiguration extends ConfigurationPart {
                 public int villagersMaxPerTick = 4;
                 @Comment("""
                     How often an inactive villager outside of range will be woken up, in ticks. This is a minimum due to being
-                    limited to villagers-max-per-tick.""")
+                    limited to `villagers-max-per-tick`.""")
                 public int villagersEvery = 600;
                 @Comment("How long to wake an inactive villager up for, in ticks.")
                 public int villagersFor = 100;
@@ -664,14 +708,14 @@ public class WorldConfiguration extends ConfigurationPart {
                 public int flyingMonstersMaxPerTick = 8;
                 @Comment("""
                     How often an inactive flying monster outside of range will be woken up, in ticks. This is a minimum due to
-                    being limited to flying-monsters-max-per-tick.""")
+                    being limited to `flying-monsters-max-per-tick`.""")
                 public int flyingMonstersEvery = 200;
                 @Comment("How long to wake an inactive flying monster up for, in ticks.")
                 public int flyingMonstersFor = 100;
             }
         }
 
-        public TrackingRangeY trackingRangeY = new TrackingRangeY();
+        public TrackingRangeY trackingRangeY;
 
         public class TrackingRangeY extends ConfigurationPart {
             @Comment("Enables separate ranges for tracking ranges in the vertical (Y) direction.")
@@ -714,7 +758,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public Lootables lootables = new Lootables();
+    public Lootables lootables;
 
     public class Lootables extends ConfigurationPart {
         @Comment("""
@@ -725,41 +769,41 @@ public class WorldConfiguration extends ConfigurationPart {
         @Comment("Prevents the same players from coming back and re-looting the same containers over and over.")
         public boolean restrictPlayerReloot = true;
         @Comment("""
-            Per-player cooldown between reloots. Formatted as a duration with a single unit e.g. 10h or 25m. Supports d,
-            h, m, and s.""")
+            Per-player cooldown between reloots. Formatted as a duration with a single unit e.g. `10h` or `25m`. Supports
+            `d`, `h`, `m`, and `s`.""")
         public DurationOrDisabled restrictPlayerRelootTime = DurationOrDisabled.USE_DISABLED;
         @Comment("""
             Resets the loot seed each time the lootable is refilled, effectively randomizing the new loot items on each
             refill.""")
         public boolean resetSeedOnFill = true;
         @Comment("""
-            Sets the maximum number of times a lootable may be refilled. Note: The default value will allow a lootable to
-            refill an infinite number of times.""")
+            Sets the maximum number of times a lootable may be refilled. **Note**: The default value will allow a lootable
+            to refill an infinite number of times.""")
         public int maxRefills = -1;
         @Comment("""
             The minimum amount of time that must pass before a lootable will be eligible to be refilled. Formatted as a
-            duration with a single unit e.g. 10h or 25m. Supports d, h, m, and s.""")
+            duration with a single unit e.g. `10h` or `25m`. Supports `d`, `h`, `m`, and `s`.""")
         public Duration refreshMin = Duration.of("12h");
         @Comment("""
             The maximum amount of time that can pass before a lootable is refilled. Formatted as a duration with a single
-            unit e.g. 10h or 25m. Supports d, h, m, and s.""")
+            unit e.g. `10h` or `25m`. Supports `d`, `h`, `m`, and `s`.""")
         public Duration refreshMax = Duration.of("2d");
         @Comment("""
             Configures if breaking a shulker box via non-player means, e.g. a piston, should retain the shulker box's loot
-            table if the shulker box has not been looted yet. Setting this option to false prevents players from moving
+            table if the shulker box has not been looted yet. Setting this option to `false` prevents players from moving
             shulker boxes with potentially refilling loot tables to new locations by breaking them via the likes of
             pistons.""")
         public boolean retainUnlootedShulkerBoxLootTableOnNonPlayerBreak = true;
     }
 
-    public MaxGrowthHeight maxGrowthHeight = new MaxGrowthHeight();
+    public MaxGrowthHeight maxGrowthHeight;
 
     public class MaxGrowthHeight extends ConfigurationPart {
         @Comment("Maximum height cactus blocks will naturally grow to.")
         public int cactus = 3;
         @Comment("Maximum height sugar cane/reeds blocks will naturally grow to.")
         public int reeds = 3;
-        public Bamboo bamboo = new Bamboo();
+        public Bamboo bamboo;
 
         public class Bamboo extends ConfigurationPart {
             @Comment("Maximum height bamboo will naturally grow to.")
@@ -769,7 +813,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public Scoreboards scoreboards = new Scoreboards();
+    public Scoreboards scoreboards;
 
     public class Scoreboards extends ConfigurationPart {
         @Comment("""
@@ -785,7 +829,7 @@ public class WorldConfiguration extends ConfigurationPart {
     @Comment("""
         Percentage chance that a growth tick actually advances the plant.
         100 is vanilla speed, 50 is half as fast, 200 is twice as fast.""")
-    public GrowthModifiers growthModifiers = new GrowthModifiers();
+    public GrowthModifiers growthModifiers;
 
     public class GrowthModifiers extends ConfigurationPart {
         public int cactus = 100;
@@ -813,7 +857,7 @@ public class WorldConfiguration extends ConfigurationPart {
     }
 
     @Comment("Exhaustion added by each action. Higher values make the hunger bar drain faster.")
-    public Hunger hunger = new Hunger();
+    public Hunger hunger;
 
     public class Hunger extends ConfigurationPart {
         @Comment("How much exhaustion to give from jump walking.")
@@ -840,15 +884,15 @@ public class WorldConfiguration extends ConfigurationPart {
         Salts used when deciding where structures generate.
         Changing these changes where they appear in newly generated chunks.""")
     @Setting(StructureSeedsGeneration.STRUCTURE_SEEDS_KEY)
-    public StructureSeeds structureSeeds = new StructureSeeds();
+    public StructureSeeds structureSeeds;
 
     public class StructureSeeds extends ConfigurationPart {
-        @Comment("Fills structure-sets with a random seed for every structure set that isn't listed yet.")
+        @Comment("Fills `structure-sets` with a random seed for every structure set that isn't listed yet.")
         @SuppressWarnings("unused") // Is used in StructureSeedsGeneration
         @Setting(StructureSeedsGeneration.GENERATE_KEY)
         public boolean generateRandomSeedsForAll = false;
         @Comment("""
-            Seeds for structure sets, by structure set id, e.g. "minecraft:villages: 10387312". Structure sets that are
+            Seeds for structure sets, by structure set id, e.g. `minecraft:villages: 10387312`. Structure sets that are
             not listed use their vanilla (or datapack) value. The seed has to be a whole number between -2147483648 and
             2147483647 (32-bit). Only strongholds accept 64-bit values.
             For mineshafts and buried treasure, this replaces the salt used for their frequency check.""")
@@ -856,8 +900,8 @@ public class WorldConfiguration extends ConfigurationPart {
         public Reference2LongMap<Holder<StructureSet>> structureSets = new Reference2LongOpenHashMap<>();
         private final transient Reference2LongMap<ResourceKey<StructureSet>> seedsByKey = new Reference2LongOpenHashMap<>();
 
-        @PostProcess
-        private void postProcess() {
+        @PostLoad
+        private void postLoad() {
             this.seedsByKey.clear();
             for (final Reference2LongMap.Entry<Holder<StructureSet>> entry : this.structureSets.reference2LongEntrySet()) {
                 final Holder<StructureSet> holder = entry.getKey();
@@ -887,14 +931,14 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public Environment environment = new Environment();
+    public Environment environment;
 
     public class Environment extends ConfigurationPart {
         @Comment("Disables thunderstorms.")
         public boolean disableThunder = false;
         @Comment("""
-            The chance of lightning occurring during a thunderstorm, as a probability of 1/thunder-chance per chunk, every
-            tick.""")
+            The chance of lightning occurring during a thunderstorm, as a probability of 1/`thunder-chance` per chunk,
+            every tick.""")
         public int thunderChance = 100000;
         @Comment("Disables ice and snow formation. This also causes cauldrons to no longer be filled by rain or snow.")
         public boolean disableIceAndSnow = false;
@@ -906,11 +950,11 @@ public class WorldConfiguration extends ConfigurationPart {
         public boolean disableExplosionKnockback = false;
         @Comment("Instructs the server to generate bedrock as a single flat layer.")
         public boolean generateFlatBedrock = false;
-        @Comment("Fixes MC-119599. Vanilla places snow on a chunk while generating that chunk's features, so tree parts that neighboring chunks generate into it afterwards are left without snow, causing snowless patches of leaves with straight edges at chunk borders. Vanilla also only places snow on the top block of each column, so lower leaf layers and the ground under leaves never get snow. When enabled, snow is placed again as neighboring chunks generate their features, including on lower leaf layers and the ground under leaves. This changes world generation and only affects newly generated chunks.")
+        @Comment("Fixes MC-119599 (https://bugs.mojang.com/browse/MC/issues/MC-119599). Vanilla places snow on a chunk while generating that chunk's features, so tree parts that neighboring chunks generate into it afterwards are left without snow, causing snowless patches of leaves with straight edges at chunk borders. Vanilla also only places snow on the top block of each column, so lower leaf layers and the ground under leaves never get snow. When enabled, snow is placed again as neighboring chunks generate their features, including on lower leaf layers and the ground under leaves. This changes world generation and only affects newly generated chunks.")
         public boolean fixMissingTreeSnow = false;
-        public FrostedIce frostedIce = new FrostedIce();
+        public FrostedIce frostedIce;
         @Comment("""
-            The amount of void damage dealt per void damage attempt. May be set to disabled to completely disable void
+            The amount of void damage dealt per void damage attempt. May be set to `disabled` to completely disable void
             damage in the world.""")
         public DoubleOr.Disabled voidDamageAmount = new DoubleOr.Disabled(OptionalDouble.of(4));
         @Comment("The offset from a world's minimum build height at which entities should receive void damage.")
@@ -919,7 +963,7 @@ public class WorldConfiguration extends ConfigurationPart {
         public class FrostedIce extends ConfigurationPart {
             @Comment("Instructs the server to enable (and tick) frosted ice blocks.")
             public boolean enabled = true;
-            public Delay delay = new Delay();
+            public Delay delay;
 
             public class Delay extends ConfigurationPart {
                 @Comment("Minimum RNG value to apply frosted-ice effects at.")
@@ -929,7 +973,7 @@ public class WorldConfiguration extends ConfigurationPart {
             }
         }
 
-        public TreasureMaps treasureMaps = new TreasureMaps();
+        public TreasureMaps treasureMaps;
         public class TreasureMaps extends ConfigurationPart {
             @Comment("If villagers should trade treasure maps and treasure maps from chests should lead to a feature.")
             public boolean enabled = true;
@@ -938,10 +982,10 @@ public class WorldConfiguration extends ConfigurationPart {
             public boolean findAlreadyDiscoveredVillager = false;
             @NestedSetting({"find-already-discovered", "loot-tables"})
             @Comment("""
-                Overrides the loot table-configured check for undiscovered structures. default allows loot tables to
+                Overrides the loot table-configured check for undiscovered structures. `default` allows loot tables to
                 individually determine if the map should allow discovered locations in its search. All Vanilla loot tables
-                default to skipping discovered locations so changing this to false would override that behavior and force them
-                to search discovered locations.""")
+                default to skipping discovered locations so changing this to `false` would override that behavior and force
+                them to search discovered locations.""")
             public BooleanOrDefault findAlreadyDiscoveredLootTable = BooleanOrDefault.USE_DEFAULT;
         }
 
@@ -955,11 +999,12 @@ public class WorldConfiguration extends ConfigurationPart {
         public int portalSearchRadius = 128;
         @Comment("The maximum range the server will try to create a portal around when generating a new portal.")
         public int portalCreateRadius = 16;
-        @Comment("Whether to apply Vanilla dimension scaling to portal-search-radius.")
+        @Comment("Whether to apply Vanilla dimension scaling to `portal-search-radius`.")
         public boolean portalSearchVanillaDimensionScaling = true;
         @Comment("""
             Sets the level above which players in the nether will take void damage. This is a Vanilla-friendly way to
-            restrict players from using the nether ceiling as a buildable area. Setting to disabled disables this feature.""")
+            restrict players from using the nether ceiling as a buildable area. Setting to `disabled` disables this
+            feature.""")
         public IntOr.Disabled netherCeilingVoidDamageHeight = IntOr.Disabled.DISABLED;
         @Comment("""
             The maximum number of fluid ticks that can be processed in a single tick. This is a safety measure to prevent
@@ -973,30 +1018,32 @@ public class WorldConfiguration extends ConfigurationPart {
         public boolean locateStructuresOutsideWorldBorder = false;
     }
 
-    public Spawn spawn = new Spawn();
+    public Spawn spawn;
 
     public class Spawn extends ConfigurationPart {
         @Comment("Allows players to use signs while inside spawn protection.")
         public boolean allowUsingSignsInsideSpawnProtection = false;
     }
 
-    public Maps maps = new Maps();
+    public Maps maps;
 
     public class Maps extends ConfigurationPart {
         @Comment("The number of cursors (markers) allowed per map. A large number of cursors may be used to lag clients.")
         public int itemFrameCursorLimit = 128;
-        @Comment("""
-            The interval in ticks at which cursors on maps in item frames are updated. Setting this to a number less than
-            1 will disable updates altogether.""")
-        public int itemFrameCursorUpdateInterval = 10;
+        @Comment("How often maps in item frames are updated and their pixels sent to players who only see them in item frames. Measured in ticks. When disabled, item frames no longer update their maps, so new frame markers are not added, and those players only get the map's pixels once, when they start tracking the frame.")
+        @Constraints.Min(1)
+        public IntOr.Disabled itemFrameMapUpdateInterval = new IntOr.Disabled(OptionalInt.of(10));
+        @Comment("How often players who only see a map in item frames are sent its markers. Measured in ticks. When disabled, those players only get the markers once, when they start tracking the frame.")
+        @Constraints.Min(1)
+        public IntOr.Disabled itemFrameMapCursorUpdateInterval = new IntOr.Disabled(OptionalInt.of(50));
     }
 
-    public Fixes fixes = new Fixes();
+    public Fixes fixes;
 
     public class Fixes extends ConfigurationPart {
         @Comment("""
             Whether items should be prevented from merging through walls. Enabling this will incur a performance
-            degradation. This is only necessary when entities.behavior.merge-radius.item is large enough to merge items
+            degradation. This is only necessary when `entities.behavior.merge-radius.item` is large enough to merge items
             through walls.""")
         public boolean fixItemsMergingThroughWalls = false;
         @Comment("The maximum number of primed TNT entities ticked per tick. Set to 0 or below to disable the limit.")
@@ -1006,29 +1053,33 @@ public class WorldConfiguration extends ConfigurationPart {
         @Comment("Instructs the server to keep Primed TNT entities from moving in flowing water.")
         public boolean preventTntFromMovingInWater = false;
         @Comment("""
-            When set to false, loot tables will not attempt to split items with a stack size higher than the maximum into
-            items of smaller stack sizes. This will prevent overstacked items from being lost or causing a chunk to become
-            uninhabitable (due to players getting constantly kicked because of oversized packets) when a shulker box is
-            broken in survival.""")
+            When set to `false`, loot tables will not attempt to split items with a stack size higher than the maximum
+            into items of smaller stack sizes. This will prevent overstacked items from being lost or causing a chunk to
+            become uninhabitable (due to players getting constantly kicked because of oversized packets) when a shulker
+            box is broken in survival.""")
         public boolean splitOverstackedLoot = true;
         @Comment("""
-            The height at which falling blocks will be removed from the server. A value of disabled will disable this
+            The height at which falling blocks will be removed from the server. A value of `disabled` will disable this
             feature.""")
         public IntOr.Disabled fallingBlockHeightNerf = IntOr.Disabled.DISABLED;
         @Comment("""
-            The height at which Primed TNT entities will be removed from the server. A value of disabled will disable this
-            feature.""")
+            The height at which Primed TNT entities will be removed from the server. A value of `disabled` will disable
+            this feature.""")
         public IntOr.Disabled tntEntityHeightNerf = IntOr.Disabled.DISABLED;
     }
 
-    public UnsupportedSettings unsupportedSettings = new UnsupportedSettings();
+    @Comment("""
+        The following settings are provided by Paper but are not officially supported. Use them at your own risk and
+        they may be removed at any time.""")
+    @DocsCallout(DocsCallout.Severity.DANGER)
+    public UnsupportedSettings unsupportedSettings;
 
     public class UnsupportedSettings extends ConfigurationPart {
-        @Comment("If set to false, the creation of invulnerable end crystals will be allowed. Fixes MC-108513.")
+        @Comment("If set to `false`, the creation of invulnerable end crystals will be allowed. Fixes MC-108513 (https://bugs.mojang.com/browse/MC/issues/MC-108513).")
         public boolean fixInvulnerableEndCrystalExploit = true;
         @Comment("Stops the ticking of the world when there are no players or force loaded chunks present in the world.")
         public boolean disableWorldTickingWhenEmpty = false;
-        public Ticking ticking = new Ticking();
+        public Ticking ticking;
 
         public class Ticking extends ConfigurationPart {
             @Comment("""
@@ -1040,7 +1091,7 @@ public class WorldConfiguration extends ConfigurationPart {
         }
     }
 
-    public Hopper hopper = new Hopper();
+    public Hopper hopper;
 
     public class Hopper extends ConfigurationPart {
         @Comment("""
@@ -1052,8 +1103,8 @@ public class WorldConfiguration extends ConfigurationPart {
         @Comment("Whether hoppers may load chunks to pull from or push into containers across a chunk border.")
         public boolean canLoadChunks = false;
         @Comment("""
-            Completely disables the InventoryMoveItemEvent for hoppers. Dramatically improves hopper performance but will
-            break protection plugins and any others that depend on this event.""")
+            Completely disables the `InventoryMoveItemEvent` for hoppers. Dramatically improves hopper performance but
+            will break protection plugins and any others that depend on this event.""")
         public boolean disableMoveEvent = false;
         @Comment("""
             Determines if hoppers will ignore containers inside occluding blocks, like a hopper minecart inside a sand
@@ -1061,65 +1112,65 @@ public class WorldConfiguration extends ConfigurationPart {
         public boolean ignoreOccludingBlocks = false;
     }
 
-    public Collisions collisions = new Collisions();
+    public Collisions collisions;
 
     public class Collisions extends ConfigurationPart {
         @Comment("Only calculate collisions if a player is one of the two entities colliding.")
         public boolean onlyPlayersCollide = false;
-        @Comment("Whether vehicles should also be able to collide while only-players-collide is enabled.")
+        @Comment("Whether vehicles should also be able to collide while `only-players-collide` is enabled.")
         public boolean allowVehicleCollisions = true;
         @Comment("""
-            Sets whether climbing should bypass the entity cramming limit(maxEntityCramming game rule). If set to true,
-            climbing entities will also be counted towards the entity cramming limit so that they can take suffocation
-            damage.""")
+            Sets whether climbing should bypass the entity cramming limit (`max_entity_cramming` game rule). If set to
+            `true`, climbing entities will also be counted towards the entity cramming limit so that they can take
+            suffocation damage.""")
         public boolean fixClimbingBypassingCrammingRule = false;
         @Comment("Instructs the server to stop processing collisions after this value is reached.")
         public int maxEntityCollisions = 8;
         @Comment("""
             Allows players to take damage from cramming when colliding with more entities than set in the
-            maxEntityCramming game rule.""")
+            `max_entity_cramming` game rule.""")
         public boolean allowPlayerCrammingDamage = false;
     }
 
-    public Chunks chunks = new Chunks();
+    public Chunks chunks;
 
     public class Chunks extends ConfigurationPart {
         @Comment("Ticks between saves of this world. Set to 0 or below to disable automatic saving.")
         public int autoSaveInterval = 6000;
-        @Comment("Per-world view distance. Defaults to the server.properties value.")
+        @Comment("Per-world view distance. Defaults to the `server.properties` value.")
         public IntOr.Default viewDistance = IntOr.Default.USE_DEFAULT;
-        @Comment("Per-world simulation distance. Defaults to the server.properties value.")
+        @Comment("Per-world simulation distance. Defaults to the `server.properties` value.")
         public IntOr.Default simulationDistance = IntOr.Default.USE_DEFAULT;
-        @Comment("Experimental option that controls whether chunks can unload while ticks are frozen via /tick freeze.")
+        @Comment("Experimental option that controls whether chunks can unload while ticks are frozen via `/tick freeze`.")
         public boolean unloadFrozenChunks = false;
         @Comment("The maximum number of chunks the auto-save system will save in a single tick.")
         public int maxAutoSaveChunksPerTick = 24;
         @Comment("""
             If 0 or greater, set the chunk inhabited time to a fixed number. Fixed in this instance means static or
-            unchanging. This is not fixing a bug. The timer is increased when chunks are kept loaded because of player
+            unchanging. This is **not** fixing a bug. The timer is increased when chunks are kept loaded because of player
             activity.""")
         public int fixedChunkInhabitedTime = -1;
         @Comment("""
             The minimum number of eligible chunks to unload each tick. The chunks will unload from world chunk map, and
             save to disk asynchronously.
-            See min-chunk-unload-fraction for more. Increasing these takes more tick time on chunk unloading, but may help
-            with memory usage in specific scenarios.""")
+            See `min-chunk-unload-fraction` for more. Increasing these takes more tick time on chunk unloading, but may
+            help with memory usage in specific scenarios.""")
         public int minChunkUnloadCount = 50;
         @Comment("""
             The minimum fraction of eligible chunks to unload each tick.
-            The final number of chunk unloads per tick is the maximum of min-chunk-unload-count and eligible-chunks *
-            min-chunk-unload-fraction.""")
+            The final number of chunk unloads per tick is the maximum of `min-chunk-unload-count` and
+            `eligible-chunks * min-chunk-unload-fraction`.""")
         public double minChunkUnloadFraction = 0.05;
         @Comment("Sets whether the server will prevent players from moving into unloaded chunks or not.")
         public boolean preventMovingIntoUnloadedChunks = false;
         @Comment("""
-            Delays chunk unloads by the specified time. Formatted as a duration with a single unit e.g. 10h or 25m.
-            Supports d, h, m, and s.""")
+            Delays chunk unloads by the specified time. Formatted as a duration with a single unit e.g. `10h` or `25m`.
+            Supports `d`, `h`, `m`, and `s`.""")
         public Duration delayChunkUnloadsBy = Duration.of("10s");
         @Comment("""
             Limits the number of entities of each listed type that are saved and loaded per chunk. A value of -1 disables
             the limit for that type.
-            Any entity type may be added, beyond the listed defaults.""")
+            **Any entity type may be added**, beyond the listed defaults.""")
         public Reference2IntMap<EntityType<?>> entityPerChunkSaveLimit = Util.make(new Reference2IntOpenHashMap<>(BuiltInRegistries.ENTITY_TYPE.size()), map -> {
             map.defaultReturnValue(-1);
             map.put(EntityTypes.EXPERIENCE_ORB, -1);
@@ -1132,13 +1183,13 @@ public class WorldConfiguration extends ConfigurationPart {
         @Comment("Sets whether the server will flush chunks to disk when they are saved. This may have a performance impact.")
         public boolean flushRegionsOnSave = false;
 
-        @PostProcess
-        private void postProcess() {
+        @SideEffect
+        private void apply() {
             FeatureHooks.setPlayerChunkUnloadDelay(this.delayChunkUnloadsBy.ticks());
         }
     }
 
-    public FishingTimeRange fishingTimeRange = new FishingTimeRange();
+    public FishingTimeRange fishingTimeRange;
 
     public class FishingTimeRange extends ConfigurationPart {
         @Comment("The minimum number of RNG ticks needed to catch a fish.")
@@ -1147,7 +1198,7 @@ public class WorldConfiguration extends ConfigurationPart {
         public int maximum = 600;
     }
 
-    public TickRates tickRates = new TickRates();
+    public TickRates tickRates;
 
     public class TickRates extends ConfigurationPart {
         @Comment("""
@@ -1158,7 +1209,8 @@ public class WorldConfiguration extends ConfigurationPart {
         public int hopperTransfer = 8;
         @Comment("""
             Ticks a hopper waits before trying again after it could not move any item. 1 tries every tick, like vanilla.
-            Keep this below hopper-transfer, otherwise a hopper can miss items that the hopper above it pushes onwards first.""")
+            Keep this below `hopper-transfer`, otherwise a hopper can miss items that the hopper above it pushes onwards
+            first.""")
         public int hopperCheck = 1;
         @Comment("Ticks between checks whether a hanging entity (item frame, painting) is still attached.")
         public int hangingEntityCheck = 100;
@@ -1191,8 +1243,8 @@ public class WorldConfiguration extends ConfigurationPart {
             between updates!""")
         public Table<EntityType<?>, String, Integer> behavior = Util.make(HashBasedTable.create(), table -> table.put(EntityTypes.VILLAGER, "validatenearbypoi", -1));
 
-        @PostProcess
-        private void postProcess() {
+        @PostLoad
+        private void postLoad() {
             if (Configurations.WORLD_DEFAULTS_KEY.equals(WorldConfiguration.this.worldKey)) {
                 return; // reported for each world that ends up with these values
             }
@@ -1206,7 +1258,7 @@ public class WorldConfiguration extends ConfigurationPart {
     }
 
     @Setting(FeatureSeedsGeneration.FEATURE_SEEDS_KEY)
-    public FeatureSeeds featureSeeds = new FeatureSeeds();
+    public FeatureSeeds featureSeeds;
 
     public class FeatureSeeds extends ConfigurationPart {
         @Comment("""
@@ -1218,17 +1270,17 @@ public class WorldConfiguration extends ConfigurationPart {
         @Comment("""
             The population seed of each listed feature, by feature id. Takes any whole number in the 64-bit range
             (-9223372036854775808 to 9223372036854775807). If set to -1, the Vanilla population seed stays unchanged
-            and will not be overridden by generate-random-seeds-for-all.""")
+            and will not be overridden by `generate-random-seeds-for-all`.""")
         @Setting(FeatureSeedsGeneration.FEATURES_KEY)
         public Reference2LongMap<Holder<Feature>> features = new Reference2LongOpenHashMap<>();
 
-        @PostProcess
-        private void postProcess() {
+        @PostLoad
+        private void postLoad() {
             this.features.defaultReturnValue(-1);
         }
     }
 
-    public CommandBlocks commandBlocks = new CommandBlocks();
+    public CommandBlocks commandBlocks;
 
     public class CommandBlocks extends ConfigurationPart {
         @Comment("Default Vanilla permission level for command blocks.")
@@ -1237,17 +1289,19 @@ public class WorldConfiguration extends ConfigurationPart {
             Require that command blocks meet both the Bukkit permission requirements and the Vanilla permission level.
             Otherwise, only 1 of those is required.""")
         public boolean forceFollowPermLevel = true;
-        @Comment("The time format to use in command block outputs, accepts any DateTimeFormatter pattern.")
+        @Comment("""
+            The time format to use in command block outputs, accepts any `DateTimeFormatter` pattern.
+            See https://docs.oracle.com/en/java/javase/25/docs/api/java.base/java/time/format/DateTimeFormatter.html.""")
         public DateTimeFormatterOrDefault timeFormatPattern = DateTimeFormatterOrDefault.USE_DEFAULT;
     }
 
-    public Misc misc = new Misc();
+    public Misc misc;
 
     public class Misc extends ConfigurationPart {
         @Comment("""
             The number of blocks that these sounds are audible in. Set to 0 to use the Vanilla default (64 blocks).
-            Has no effect while the global_sound_events game rule is true, which is the default.""")
-        public SoundRadius soundRadius = new SoundRadius();
+            Has no effect while the `global_sound_events` game rule is `true`, which is the default.""")
+        public SoundRadius soundRadius;
 
         public class SoundRadius extends ConfigurationPart {
             public int dragonDeath = 0;
@@ -1267,19 +1321,21 @@ public class WorldConfiguration extends ConfigurationPart {
             Specifies the redstone implementation that the server uses. Alternative implementations can greatly reduce the
             lag caused by redstone dust by optimizing power calculations and reducing the number of block and shape
             updates emitted.
-            - VANILLA: The Vanilla redstone implementation.
-            - EIGENCRAFT: The Eigencraft redstone implementation by theosib.
-            - ALTERNATE_CURRENT: The Alternate Current redstone implementation by Space Walker.
+            - `VANILLA`: The Vanilla redstone implementation.
+            - `EIGENCRAFT`: The Eigencraft redstone implementation by theosib.
+            - `ALTERNATE_CURRENT`: The Alternate Current redstone implementation by Space Walker.
+
             Both the Eigencraft and Alternate Current implementations change the behavior of redstone dust.
+            For Eigencraft, see theosib's comments at https://bugs.mojang.com/browse/MC/issues/MC-81098#comment-id-71035.
             For Alternate Current, see https://github.com/SpaceWalkerRS/alternate-current/blob/main/README.md.""")
         public RedstoneImplementation redstoneImplementation = RedstoneImplementation.VANILLA;
         @Comment("""
             Controls the order in which Alternate Current updates wires and neighboring blocks. Only has an effect when
-            using the "ALTERNATE_CURRENT" redstone implementation. This can be one of the following values:
-            - HORIZONTAL_FIRST_OUTWARD
-            - HORIZONTAL_FIRST_INWARD
-            - VERTICAL_FIRST_OUTWARD
-            - VERTICAL_FIRST_INWARD""")
+            using the `ALTERNATE_CURRENT` redstone implementation. This can be one of the following values:
+            - `HORIZONTAL_FIRST_OUTWARD`
+            - `HORIZONTAL_FIRST_INWARD`
+            - `VERTICAL_FIRST_OUTWARD`
+            - `VERTICAL_FIRST_INWARD`""")
         public AlternateCurrentUpdateOrder alternateCurrentUpdateOrder = AlternateCurrentUpdateOrder.HORIZONTAL_FIRST_OUTWARD;
         @Comment("Instructs the server to never send the end game credits when leaving the End.")
         public boolean disableEndCredits = false;
@@ -1288,8 +1344,8 @@ public class WorldConfiguration extends ConfigurationPart {
             break.""")
         public DoubleOr.Default maxLeashDistance = DoubleOr.Default.USE_DEFAULT;
         @Comment("""
-            Determines if the server will interrupt a sprinting player if they are attacked. When set to true, you may be
-            subject to a Vanilla bug where sprinting is stopped and started when attacking players.""")
+            Determines if the server will interrupt a sprinting player if they are attacked. When set to `true`, you may
+            be subject to a Vanilla bug where sprinting is stopped and started when attacking players.""")
         public boolean disableSprintInterruptionOnAttack = false;
         @Comment("Instructs the server to ignore shooter velocity when calculating the velocity of a fired arrow.")
         public boolean disableRelativeProjectileVelocity = false;

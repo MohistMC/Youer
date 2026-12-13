@@ -10,8 +10,8 @@ import org.jetbrains.annotations.ApiStatus;
  * in the future, or inlined, anonymous values that already exist. This type (and subtypes) represent
  * that structure.
  *
- * @param <API> the registry's type
- * @param <ENTRY> the type of the registry entry (for inlined values)
+ * @param <T> the registry's type
+ * @param <E> the type of the registry entry (for inlined values)
  */
 @ApiStatus.Experimental
 public sealed interface RegistryHolder<T extends RegistryElement.Buildable<T, E, ?>, E> permits RegistryHolder.Reference, RegistryHolder.Inlined {
@@ -43,8 +43,8 @@ public sealed interface RegistryHolder<T extends RegistryElement.Buildable<T, E,
      * <p>
      * Two references are equal if their {@link #key()}s are equal.
      *
-     * @param <API> the registry's type
-     * @param <ENTRY> the type of the registry entry
+     * @param <T> the registry's type
+     * @param <E> the type of the registry entry
      */
     @ApiStatus.NonExtendable
     non-sealed interface Reference<T extends RegistryElement.Buildable<T, E, ?>, E> extends RegistryHolder<T, E> {
@@ -60,8 +60,8 @@ public sealed interface RegistryHolder<T extends RegistryElement.Buildable<T, E,
     /**
      * A holder that contains an inlined registry entry, an anonymous value (does not have a key).
      *
-     * @param <API> the registry's type
-     * @param <ENTRY> the type of the registry entry
+     * @param <T> the registry's type
+     * @param <E> the type of the registry entry
      */
     @ApiStatus.NonExtendable
     non-sealed interface Inlined<T extends RegistryElement.Buildable<T, E, ?>, E> extends RegistryHolder<T, E> {

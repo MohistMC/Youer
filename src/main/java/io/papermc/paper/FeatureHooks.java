@@ -65,7 +65,7 @@ public final class FeatureHooks {
     }
 
     public static PalettedContainer<BlockState> emptyPalettedBlockContainer() {
-        return new PalettedContainer<>(Blocks.AIR.defaultBlockState(), Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), 0); // Paper - Anti-Xray - Add preset block states
+        return new PalettedContainer<>(Blocks.AIR.defaultBlockState(), Strategy.createForBlockStates(Block.BLOCK_STATE_REGISTRY), null); // Paper - Anti-Xray - Add preset block states
     }
 
     public static Set<Long> getSentChunkKeys(final ServerPlayer player) {
@@ -97,18 +97,6 @@ public final class FeatureHooks {
     public static boolean isCollidingWithWorldBorder(final Entity entity) {
         final net.minecraft.world.level.border.WorldBorder border = entity.level().getWorldBorder();
         return ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isCollidingWithBorder(border, entity.getBoundingBox().inflate(ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.COLLISION_EPSILON)) && border.isInsideCloseToBorder(entity, entity.getBoundingBox()); // Paper - rewrite collision system
-    }
-
-    public static boolean isMapMarkerHiddenFrom(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data, final String decorationKey, final String viewerName) {
-        return data.isMarkerHiddenFrom(decorationKey, viewerName); // Paper - Rework map holder tracking
-    }
-
-    public static void markMapDirty(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data) {
-        net.minecraft.server.MinecraftServer.getServer().mapDataCache.markDirty(data); // Paper - Unload unused map data
-    }
-
-    public static void markMapUsed(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data) {
-        net.minecraft.server.MinecraftServer.getServer().mapDataCache.markUsed(data); // Paper - Unload unused map data
     }
 
     public static void dumpAllChunkLoadInfo(net.minecraft.server.MinecraftServer server, boolean isLongTimeout) {
@@ -307,10 +295,21 @@ public final class FeatureHooks {
             return io.papermc.paper.world.chunk.ChunkGenerationState.OUTDATED;
         }
 
-        final net.minecraft.world.level.chunk.status.ChunkStatus status = data.read("Status", net.minecraft.world.level.chunk.status.ChunkStatus.CODEC).orElse(net.minecraft.world.level.chunk.status.ChunkStatus.EMPTY);
-        return status.isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FULL)
-            ? io.papermc.paper.world.chunk.ChunkGenerationState.GENERATED
-            : io.papermc.paper.world.chunk.ChunkGenerationState.PARTIAL;
+        final net.minecraft.world.level.chunk.status.ChunkStatus status = data.read(net.minecraft.world.level.chunk.storage.SerializableChunkData.STATUS_TAG, net.minecraft.world.level.chunk.status.ChunkStatus.CODEC).orElse(net.minecraft.world.level.chunk.status.ChunkStatus.EMPTY);
+        final net.minecraft.world.level.levelgen.RetroGen retrogen = data.read("retrogen", net.minecraft.world.level.levelgen.RetroGen.CODEC).orElse(null);
+        if (retrogen == null) {
+            return status.isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FULL)
+                ? io.papermc.paper.world.chunk.ChunkGenerationState.GENERATED
+                : io.papermc.paper.world.chunk.ChunkGenerationState.PARTIAL;
+        }
+        // retrogen lowers the persisted status of previously generated chunks, and keeps their original status as the target.
+        // upgraded pre-1.18 chunks are stored with an empty status, and their original status as the retrogen target;
+        // pre-1.18 full chunks get a target of heightmaps, later remapped to spawn
+        if (status.isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FULL) || retrogen.targetStatus().isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.FULL)
+            || (retrogen.hasBelowZeroRetroGen() && retrogen.targetStatus().isOrAfter(net.minecraft.world.level.chunk.status.ChunkStatus.SPAWN))) {
+            return io.papermc.paper.world.chunk.ChunkGenerationState.OUTDATED;
+        }
+        return io.papermc.paper.world.chunk.ChunkGenerationState.PARTIAL;
     }
     // Paper end - rewrite chunk system
 
@@ -329,6 +328,18 @@ public final class FeatureHooks {
             }
         }
         // Paper end - add explicit flush method
+    }
+
+    public static boolean isMapMarkerHiddenFrom(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data, final String decorationKey, final String viewerName) {
+        return data.isMarkerHiddenFrom(decorationKey, viewerName); // Paper - Rework map holder tracking
+    }
+
+    public static void markMapDirty(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data) {
+        net.minecraft.server.MinecraftServer.getServer().mapDataCache.markDirty(data); // Paper - Unload unused map data
+    }
+
+    public static void markMapUsed(final net.minecraft.world.level.saveddata.maps.MapItemSavedData data) {
+        net.minecraft.server.MinecraftServer.getServer().mapDataCache.markUsed(data); // Paper - Unload unused map data
     }
 
 }

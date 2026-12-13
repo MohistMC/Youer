@@ -2,10 +2,10 @@ package org.bukkit.craftbukkit.inventory;
 
 import com.google.common.collect.Lists;
 import com.google.common.base.Preconditions;
-import io.papermc.paper.util.BoundChecker;
 import java.util.HashMap;
 import java.util.List;
 import java.util.ListIterator;
+import io.papermc.paper.util.BoundChecker;
 import net.minecraft.world.Container;
 import net.minecraft.world.inventory.CraftingContainer;
 import net.minecraft.world.inventory.MerchantContainer;

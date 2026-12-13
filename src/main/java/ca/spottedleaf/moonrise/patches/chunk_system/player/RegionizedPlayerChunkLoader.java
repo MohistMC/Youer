@@ -37,6 +37,7 @@ import net.minecraft.world.level.chunk.ChunkAccess;
 import net.minecraft.world.level.chunk.LevelChunk;
 import net.minecraft.world.level.chunk.status.ChunkStatus;
 import net.minecraft.world.level.gamerules.GameRules;
+import net.minecraft.world.level.levelgen.RetroGen;
 import java.lang.invoke.VarHandle;
 import java.util.ArrayDeque;
 import java.util.concurrent.TimeUnit;
@@ -527,12 +528,6 @@ public final class RegionizedPlayerChunkLoader {
             }
         };
 
-        private static boolean wantChunkSent(final int centerX, final int centerZ, final int chunkX, final int chunkZ,
-                                             final int sendRadius) {
-            // sendRadius is the view distance, includeNeighbors adds the extra ring as Vanilla does
-            return ChunkTrackingView.isWithinDistance(centerX, centerZ, sendRadius, chunkX, chunkZ, true);
-        }
-
         private static int getClientViewDistance(final ServerPlayer player) {
             final Integer vd = player.requestedViewDistance();
             return vd == null ? -1 : Math.max(0, vd.intValue());
@@ -623,6 +618,12 @@ public final class RegionizedPlayerChunkLoader {
             configLimit = configLimit - this.generatingQueue.size();
 
             return configLimit;
+        }
+
+        private static boolean wantChunkSent(final int centerX, final int centerZ, final int chunkX, final int chunkZ,
+                                             final int sendRadius) {
+            // sendRadius is the view distance, includeNeighbors adds the extra ring as Vanilla does
+            return ChunkTrackingView.isWithinDistance(centerX, centerZ, sendRadius, chunkX, chunkZ, true);
         }
 
         private boolean wantChunkSent(final int chunkX, final int chunkZ) {
@@ -905,7 +906,12 @@ public final class RegionizedPlayerChunkLoader {
         }
 
         private boolean isLoadedChunkGeneratable(final ChunkAccess chunkAccess) {
-            return chunkAccess != null && chunkAccess.getPersistedStatus() == ChunkStatus.FULL;
+            final RetroGen retroGen;
+            // see PortalForcer#findPortalAround
+            return chunkAccess != null && (
+                chunkAccess.getPersistedStatus() == ChunkStatus.FULL ||
+                    ((retroGen = chunkAccess.getRetroGen()) != null && retroGen.targetStatus().isOrAfter(ChunkStatus.SPAWN))
+            );
         }
 
         void update() {

@@ -10,6 +10,7 @@ import com.mojang.authlib.minecraft.client.MinecraftClient;
 import com.mojang.authlib.services.response.NameAndId;
 import com.mojang.authlib.services.response.ProfileSearchResultsResponse;
 import com.mojang.authlib.services.response.discovery.Service;
+
 import java.net.Proxy;
 import java.util.Arrays;
 import java.util.HashSet;
@@ -18,6 +19,7 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
+
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -32,11 +34,7 @@ public class MinecraftServicesProfileRepository implements GameProfileRepository
     private final MinecraftServicesDiscoveryService discoveryService;
 
     public MinecraftServicesProfileRepository(final Proxy proxy, final MinecraftServicesDiscoveryService discoveryService) {
-        this(proxy, discoveryService, discoveryService.getClientVersion());
-    }
-
-    public MinecraftServicesProfileRepository(final Proxy proxy, final MinecraftServicesDiscoveryService discoveryService, final String clientVersion) {
-        this.client = MinecraftClient.unauthenticated(proxy, clientVersion);
+        this.client = MinecraftClient.unauthenticated(proxy, discoveryService.getClientVersion());
         this.discoveryService = discoveryService;
     }
 
@@ -116,11 +114,9 @@ public class MinecraftServicesProfileRepository implements GameProfileRepository
             return Optional.ofNullable(client.get(HttpDiscoveryService.constantURL(discoveryService.getUrl(Service.PROFILES, "getByName").replace("{name}", normalizeName(name))), NameAndId.class));
         } catch (final MinecraftClientException e) {
             // Paper start - only log details when debug is enabled
-            final net.minecraft.server.MinecraftServer server = net.minecraft.server.MinecraftServer.getServer();
-            final boolean debugging = server != null && server.isDebugging();
-            if (debugging && e instanceof com.mojang.authlib.exceptions.MinecraftClientHttpException httpException) {
+            if (net.minecraft.server.MinecraftServer.getServer().isDebugging() && e instanceof com.mojang.authlib.exceptions.MinecraftClientHttpException httpException) {
                 LOGGER.warn("Couldn't find profile with name: {}. Received status {} - {}", name, httpException.getStatus(), httpException.getMessage(), e);
-            } else if (debugging) {
+            } else if (net.minecraft.server.MinecraftServer.getServer().isDebugging()) {
                 LOGGER.warn("Couldn't find profile with name: {}", name, e);
             } else {
                 LOGGER.warn("Couldn't find profile with name: {}", name);

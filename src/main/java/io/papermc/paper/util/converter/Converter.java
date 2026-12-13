@@ -31,17 +31,16 @@ public interface Converter<M, A> {
             private static final Converter<?, ?> NO_OP = direct(Function.identity(), Function.identity());
         }
 
-        @SuppressWarnings("unchecked")
-        final Converter<I, I> converter = (Converter<I, I>) Holder.NO_OP;
-        return converter;
+        //noinspection unchecked
+        return (Converter<I, I>) Holder.NO_OP;
     }
 
     static <I> Converter<I, I> identity(final @Nullable Encoder<I> serializer) {
-        final Converter<I, I> converter = identity();
+        final Converter<I, I> i = identity();
         if (serializer == null) {
-            return converter;
+            return i;
         }
-        return converter.serializable(serializer);
+        return i.serializable(serializer);
     }
 
     default Converter<M, A> serializable(final Encoder<M> serializer) {

@@ -65,7 +65,7 @@ import java.util.function.Predicate;
 
 public final class ChunkHolderManager {
 
-    private static final Logger LOGGER = com.mojang.logging.LogUtils.getClassLogger();
+    private static final Logger LOGGER = LogUtils.getClassLogger();
 
     public static final int FULL_LOADED_TICKET_LEVEL    = ChunkLevel.FULL_CHUNK_LEVEL;
     public static final int BLOCK_TICKING_TICKET_LEVEL  = ChunkLevel.BLOCK_TICKING_LEVEL;
@@ -968,25 +968,6 @@ public final class ChunkHolderManager {
     // as processTicketUpdates may call plugin logic; in every other case a ticket is appropriate
     private NewChunkHolder getOrCreateChunkHolder(final int chunkX, final int chunkZ) {
         return this.getOrCreateChunkHolder(CoordinateUtils.getChunkKey(chunkX, chunkZ));
-    }
-
-    /** Youer - lets the vanilla ticket tracker reuse a Moonrise-backed vanilla holder. */
-    public NewChunkHolder youer$getOrCreateChunkHolder(final int chunkX, final int chunkZ) {
-        final long position = CoordinateUtils.getChunkKey(chunkX, chunkZ);
-        final boolean hasTicketLock = this.ticketLockArea.isHeldByCurrentThread(chunkX, chunkZ);
-        final boolean hasScheduleLock = this.taskScheduler.schedulingLockArea.isHeldByCurrentThread(chunkX, chunkZ);
-        final ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock.Node ticketLock = hasTicketLock ? null : this.ticketLockArea.lock(chunkX, chunkZ, 0);
-        final ca.spottedleaf.concurrentutil.lock.ReentrantAreaLock.Node scheduleLock = hasScheduleLock ? null : this.taskScheduler.schedulingLockArea.lock(chunkX, chunkZ, 0);
-        try {
-            return this.getOrCreateChunkHolder(position);
-        } finally {
-            if (scheduleLock != null) {
-                this.taskScheduler.schedulingLockArea.unlock(scheduleLock);
-            }
-            if (ticketLock != null) {
-                this.ticketLockArea.unlock(ticketLock);
-            }
-        }
     }
 
     private NewChunkHolder getOrCreateChunkHolder(final long position) {

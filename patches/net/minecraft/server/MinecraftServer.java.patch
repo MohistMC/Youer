@@ -428,10 +428,37 @@
          if (profiledDuration != null) {
              profiledDuration.finish(true);
          }
-@@ -417,6 +_,64 @@
+@@ -417,6 +_,92 @@
      protected void forceDifficulty() {
      }
  
++    // Paper start - rework world loading process
++    protected void initPostWorld() {
++        com.mohistmc.youer.feature.YouerPlugin.init(); // Youer init mohist plugins
++        final ServerScoreboard scoreboard = this.getScoreboard();
++        final java.util.Collection<String> toRemove = scoreboard.getPlayerTeams().stream().filter(team -> team.getName().startsWith("collideRule_")).map(net.minecraft.world.scores.PlayerTeam::getName).collect(java.util.stream.Collectors.toList());
++        for (String teamName : toRemove) {
++            scoreboard.removePlayerTeam(scoreboard.getPlayerTeam(teamName));
++        }
++        if (!io.papermc.paper.configuration.GlobalConfiguration.get().collisions.enablePlayerCollisions) {
++            this.getPlayerList().collideRuleTeamName = org.apache.commons.lang3.StringUtils.left("collideRule_" + java.util.concurrent.ThreadLocalRandom.current().nextInt(), 16);
++            net.minecraft.world.scores.PlayerTeam collideTeam = scoreboard.addPlayerTeam(this.getPlayerList().collideRuleTeamName);
++            collideTeam.setSeeFriendlyInvisibles(false);
++        }
++        this.server.enablePlugins(org.bukkit.plugin.PluginLoadOrder.POSTWORLD);
++        io.papermc.paper.command.brigadier.PaperCommands.INSTANCE.setValid();
++        io.papermc.paper.plugin.lifecycle.event.LifecycleEventRunner.INSTANCE.callReloadableRegistrarEvent(
++            io.papermc.paper.plugin.lifecycle.event.types.LifecycleEvents.COMMANDS,
++            io.papermc.paper.command.brigadier.PaperCommands.INSTANCE,
++            org.bukkit.plugin.Plugin.class,
++            io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.INITIAL
++        );
++        this.server.getCommandMap().registerServerAliases();
++        ((org.bukkit.craftbukkit.help.SimpleHelpMap) this.server.getHelpMap()).initializeCommands();
++        this.server.getPluginManager().callEvent(new org.bukkit.event.server.ServerLoadEvent(org.bukkit.event.server.ServerLoadEvent.LoadType.STARTUP));
++    }
++    // Paper end - rework world loading process
++
 +    // Paper start - rework world loading process
 +    public void createLevel(
 +        LevelStem levelStem,
@@ -441,6 +468,7 @@
 +        final WorldOptions worldOptions = worldDataAndGenSettings.genSettings().options();
 +        final ResourceKey<Level> dimensionKey = loading.info().dimensionKey();
 +        final SavedDataStorage savedDataStorage = new SavedDataStorage(this.storageSource.getDimensionPath(dimensionKey).resolve(LevelResource.DATA.id()), this.getFixerUpper(), this.registryAccess());
++        savedDataStorage.set(WorldGenSettings.TYPE, new WorldGenSettings(worldDataAndGenSettings.genSettings().options(), worldDataAndGenSettings.genSettings().dimensions())); // Paper - save world gen settings per dimension
 +        List<CustomSpawner> overworldCustomSpawners = ImmutableList.of(
 +            new PhantomSpawner(), new PatrolSpawner(), new CatSpawner(), new VillageSiege(), new WanderingTraderSpawner(savedDataStorage)
 +        );
@@ -467,7 +495,7 @@
 +                overworldCustomSpawners, true, loading.info().stemKey(), loading.info().environment(), chunkGenerator, biomeProvider,
 +                savedDataStorage, loading.data()
 +            );
-+            this.worldData.setGameType(((net.minecraft.server.dedicated.DedicatedServer) this).getProperties().gameMode.get());
++            this.worldData.setGameType(((net.minecraft.server.dedicated.DedicatedServer) this).getProperties().gameMode.get()); // From DedicatedServer.init
 +            this.scoreboard.load(this.savedDataStorage.computeIfAbsent(ScoreboardSaveData.TYPE).getData());
 +            this.commandStorage = new CommandStorage(this.savedDataStorage);
 +            this.stopwatches = this.savedDataStorage.computeIfAbsent(Stopwatches.TYPE);
@@ -527,17 +555,30 @@
              } else {
                  level = overworld;
              }
-@@ -487,6 +_,9 @@
+@@ -487,6 +_,22 @@
              levelData.setSpawn(LevelData.RespawnData.of(level.dimension(), BlockPos.ZERO.above(80), 0.0F, 0.0F));
          } else {
              ServerChunkCache chunkSource = level.getChunkSource();
 +            if (net.neoforged.neoforge.event.EventHooks.onCreateWorldSpawn(level, levelData)) {
 +                return;
 +            }
++            // CraftBukkit start - use Bukkit generator fixed spawn location
++            if (level.generator != null) {
++                java.util.Random rand = new java.util.Random(level.getSeed());
++                org.bukkit.Location spawn = level.generator.getFixedSpawnLocation(level.getWorld(), rand);
++                if (spawn != null && spawn.getWorld() != null) {
++                    if (spawn.getWorld() != level.getWorld()) {
++                        throw new IllegalStateException("Cannot set spawn point for " + levelData.getLevelName() + " to be in another world (" + spawn.getWorld().key().asString() + ")");
++                    }
++                    levelData.setSpawn(LevelData.RespawnData.of(level.dimension(), org.bukkit.craftbukkit.util.CraftLocation.toBlockPos(spawn), spawn.getYaw(), spawn.getPitch()));
++                    return;
++                }
++            }
++            // CraftBukkit end
              ChunkPos spawnChunk = chunkSource.getGenerator().getOrigin(chunkSource.randomState());
              levelLoadListener.start(LevelLoadListener.Stage.PREPARE_GLOBAL_SPAWN, 0);
              levelLoadListener.updateFocus(level.dimension(), spawnChunk);
-@@ -532,41 +_,54 @@
+@@ -532,41 +_,92 @@
          }
      }
  
@@ -560,10 +601,48 @@
  
 -    private void prepareLevels() {
 +    public void initWorld(ServerLevel overworld, org.bukkit.@Nullable WorldCreator worldCreator) {
++        final net.minecraft.world.level.storage.ServerLevelData levelData = overworld.serverLevelData;
++        final WorldOptions worldOptions = this.worldGenSettings.options();
++        final boolean isDebug = this.worldData.isDebugWorld();
++        if (overworld.generator != null) {
++            overworld.getWorld().getPopulators().addAll(overworld.generator.getDefaultPopulators(overworld.getWorld()));
++        }
 +        overworld.getWorldBorder().world = overworld;
 +        overworld.getWorldBorder().setAbsoluteMaxSize(this.getAbsoluteMaxWorldSize());
 +        this.getPlayerList().addWorldborderListener(overworld);
 +        this.server.getPluginManager().callEvent(new org.bukkit.event.world.WorldInitEvent(overworld.getWorld()));
++        // Paper start - rework world loading process
++        if (!levelData.isInitialized()) {
++            try {
++                if (worldCreator != null && worldCreator.forcedSpawnPosition() != null) {
++                    levelData.setSpawn(LevelData.RespawnData.of(overworld.dimension(),
++                        io.papermc.paper.util.MCUtil.toBlockPos(worldCreator.forcedSpawnPosition()),
++                        java.util.Objects.requireNonNullElse(worldCreator.forcedSpawnYaw(), LevelData.RespawnData.DEFAULT.yaw()),
++                        java.util.Objects.requireNonNullElse(worldCreator.forcedSpawnPitch(), LevelData.RespawnData.DEFAULT.pitch())
++                    ));
++                } else {
++                    setInitialSpawn(overworld, levelData, worldOptions.generateBonusChest(), isDebug, this.levelLoadListener); // Paper - per world level load listener
++                }
++                levelData.setInitialized(true);
++                if (isDebug) {
++                    this.setupDebugLevel(this.worldData, overworld); // Paper - per-level GameRules
++                }
++            } catch (Throwable t) {
++                CrashReport report = CrashReport.forThrowable(t, "Exception initializing level");
++                try {
++                    overworld.fillReportDetails(report);
++                } catch (Throwable var15) {
++                }
++                throw new ReportedException(report);
++            }
++            levelData.setInitialized(true);
++        }
++        if (isDebug) {
++            this.tickRateManager.setFrozen(true);
++        }
++        GlobalPos focusPos = this.selectLevelLoadFocusPos();
++        this.levelLoadListener.updateFocus(focusPos.dimension(), ChunkPos.containing(focusPos.pos())); // Paper - per world load listener
++        // Paper end - rework world loading process
 +    }
 +
 +    // CraftBukkit start

@@ -10,11 +10,12 @@ public final class CraftDimensionUtil {
     }
 
     public static ResourceKey<Level> getMainDimensionKey(Level world) {
-        if (world.dimension() == Level.OVERWORLD) {
+        ResourceKey<LevelStem> typeKey = world.getTypeKey();
+        if (typeKey == LevelStem.OVERWORLD) {
             return Level.OVERWORLD;
-        } else if (world.dimension() == Level.NETHER) {
+        } else if (typeKey == LevelStem.NETHER) {
             return Level.NETHER;
-        } else if (world.dimension() == Level.END) {
+        } else if (typeKey == LevelStem.END) {
             return Level.END;
         }
 

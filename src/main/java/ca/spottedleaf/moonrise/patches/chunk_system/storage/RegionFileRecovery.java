@@ -4,15 +4,16 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtUtils;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.chunk.storage.RegionStorageInfo;
-import org.jspecify.annotations.Nullable;
 import java.nio.file.Path;
 import java.util.BitSet;
 
 public final class RegionFileRecovery {
 
+    // the Level tag was removed in this data version
     private static final int LEVEL_TAG_REMOVAL_VERSION = 2842;
 
-    public static boolean isChunkStorage(final @Nullable RegionStorageInfo info) {
+    // types used by vanilla for chunk data, including the force upgrade storage types
+    public static boolean isChunkStorage(final RegionStorageInfo info) {
         if (info == null) {
             return false;
         }
@@ -21,6 +22,7 @@ public final class RegionFileRecovery {
         return "chunk".equals(type) || "chunksource".equals(type) || "chunktarget".equals(type);
     }
 
+    // TODO check on update
     private static CompoundTag getChunkRoot(final CompoundTag chunkData) {
         if (NbtUtils.getDataVersion(chunkData) < LEVEL_TAG_REMOVAL_VERSION) {
             return chunkData.getCompoundOrEmpty("Level");
@@ -37,7 +39,8 @@ public final class RegionFileRecovery {
         return getChunkRoot(chunkData).getLongOr("LastUpdate", 0L);
     }
 
-    public static @Nullable ChunkPos getRegionFileCoordinates(final Path file) {
+    // returns the lowest chunk coordinate contained in the regionfile
+    public static ChunkPos getRegionFileCoordinates(final Path file) {
         final String fileName = file.getFileName().toString();
         if (!fileName.startsWith("r.") || !fileName.endsWith(".mca")) {
             return null;
