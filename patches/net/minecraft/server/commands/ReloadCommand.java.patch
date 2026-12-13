@@ -9,11 +9,23 @@
              LOGGER.warn("Failed to execute reload", throwable);
              source.sendFailure(Component.translatable("commands.reload.failure"));
              return null;
-@@ -35,6 +_,7 @@
+@@ -35,8 +_,19 @@
              }
          }
  
 +        net.neoforged.neoforge.resource.ResourcePackLoader.reorderNewlyDiscoveredPacks(selected, currentPacks, packRepository);
          return selected;
      }
++
++    // CraftBukkit start
++    public static void reload(MinecraftServer server) {
++        PackRepository packRepository = server.getPackRepository();
++        WorldData worldData = server.getWorldData();
++        Collection<String> selectedIds = packRepository.getSelectedIds();
++        Collection<String> collection = discoverNewPacks(packRepository, worldData, selectedIds);
++        server.reloadResources(collection, io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause.PLUGIN); // Paper - Add ServerResourcesReloadedEvent
++    }
++    // CraftBukkit end
  
+     public static void register(CommandDispatcher<CommandSourceStack> dispatcher) {
+         dispatcher.register(Commands.literal("reload").requires(Commands.hasPermission(CommandPermissionLevels.LEVEL_GAMEMASTERS)).executes(s -> {

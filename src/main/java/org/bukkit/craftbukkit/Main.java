@@ -204,14 +204,12 @@ public class Main {
 
             try {
                 if (options.has("nojline")) {
-                    System.setProperty(net.minecrell.terminalconsole.TerminalConsoleAppender.JLINE_OVERRIDE_PROPERTY, "false");
                     useJline = false;
                 }
 
                 if (options.has("noconsole")) {
                     Main.useConsole = false;
                     useJline = false; // Paper
-                    System.setProperty(net.minecrell.terminalconsole.TerminalConsoleAppender.JLINE_OVERRIDE_PROPERTY, "false"); // Paper
                 }
 
                 System.setProperty("library.jansi.version", "Paper"); // Paper - set meaningless jansi version to prevent git builds from crashing on Windows

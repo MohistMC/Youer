@@ -54,11 +54,9 @@
      private final EntityTickList entityTickList = new EntityTickList();
      private final ServerWaypointManager waypointManager;
      private EnvironmentAttributeSystem environmentAttributes;
-@@ -216,13 +_,363 @@
-     private final List<BlockEventData> blockEventsToReschedule = new ArrayList<>(64);
+@@ -217,12 +_,362 @@
      private boolean handlingTick;
      private final List<CustomSpawner> customSpawners;
-+    private net.minecraft.resources.ResourceKey<LevelStem> typeKey; // Paper - level stem
      private @Nullable EnderDragonFight dragonFight;
 -    private final Int2ObjectMap<EnderDragonPart> dragonParts = new Int2ObjectOpenHashMap<>();
 +    // Neo: widen generic to support non-dragon part entities
@@ -77,6 +75,7 @@
 +    public boolean hasEntityMoveEvent; // Paper - Add EntityMoveEvent
 +    public String bukkitName; // Paper - CraftBukkit world name
 +    public java.util.UUID uuid; // Paper - CraftBukkit world uuid
++
 +    // Paper start - rewrite chunk system
 +    private ca.spottedleaf.moonrise.patches.chunk_system.level.entity.EntityLookup moonrise$entityLookup;
 +    private final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable<ca.spottedleaf.moonrise.patches.chunk_system.level.chunk.ChunkData> moonrise$chunkData = ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.createWithCapacity(ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2ReferenceHashTable.defaultCapacity(), 0.25f);
@@ -1782,14 +1781,36 @@
              this.blockEntityTickers.size(),
              getTypeCount(this.blockEntityTickers, TickingBlockEntity::getType),
              this.getBlockTicks().count(),
-@@ -1810,6 +_,7 @@
+@@ -1810,15 +_,26 @@
  
      @Override
      public LevelEntityGetter<Entity> getEntities() {
+-        return this.entityManager.getEntityGetter();
 +        org.spigotmc.AsyncCatcher.catchOp("Chunk getEntities call"); // Spigot
-         return this.entityManager.getEntityGetter();
++        return this.moonrise$getEntityLookup(); // Paper - rewrite chunk system
      }
  
+     public void addLegacyChunkEntities(Stream<Entity> loaded) {
+-        this.entityManager.addLegacyChunkEntities(loaded);
++        // Paper start - add chunkpos param
++        this.addLegacyChunkEntities(loaded, null);
++    }
++    public void addLegacyChunkEntities(final Stream<Entity> loaded, ChunkPos chunkPos) {
++        // Paper end - add chunkpos param
++        this.moonrise$getEntityLookup().addLegacyChunkEntities(loaded.toList(), chunkPos); // Paper - rewrite chunk system
+     }
+ 
+     public void addWorldGenChunkEntities(Stream<Entity> loaded) {
+-        this.entityManager.addWorldGenChunkEntities(loaded);
++        // Paper start - add chunkpos param
++        this.addWorldGenChunkEntities(loaded, null);
++    }
++    public void addWorldGenChunkEntities(final Stream<Entity> loaded, ChunkPos chunkPos) {
++        // Paper end - add chunkpos param
++        this.moonrise$getEntityLookup().addWorldGenChunkEntities(loaded.toList(), chunkPos); // Paper - rewrite chunk system
+     }
+ 
+     public void startTickingChunk(LevelChunk levelChunk) {
 @@ -1835,8 +_,8 @@
  
      public void waitForEntities(ChunkPos centerChunk, int radius) {
@@ -1801,10 +1822,24 @@
  
              for (ChunkPos chunk : chunks) {
                  if (!this.areEntitiesLoaded(chunk.pack())) {
-@@ -1867,20 +_,26 @@
-         return this.entityManager;
+@@ -1855,32 +_,38 @@
+     @Override
+     public void close() throws IOException {
+         super.close();
+-        this.entityManager.close();
++        //this.entityManager.close(); // Paper - rewrite chunk system
      }
  
+     public String gatherChunkSourceStats() {
+-        return "Chunks[S] W: " + this.chunkSource.gatherStats() + " E: " + this.entityManager.gatherStats();
++        return "Chunks[S] W: " + this.chunkSource.gatherStats() + " E: " + this.moonrise$getEntityLookup().getDebugInfo(); // Paper - rewrite chunk system
+     }
+ 
+     @VisibleForTesting
+     public PersistentEntitySectionManager<Entity> getEntityManager() {
+-        return this.entityManager;
+-    }
+-
 -    public boolean areEntitiesLoaded(long chunkKey) {
 -        return this.entityManager.areEntitiesLoaded(chunkKey);
 -    }
@@ -1819,6 +1854,9 @@
 -
 -    public boolean areEntitiesActuallyLoadedAndTicking(ChunkPos pos) {
 -        return this.entityManager.isTicking(pos) && this.entityManager.areEntitiesLoaded(pos.pack());
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
++    }
++
 +    public boolean areEntitiesLoaded(final long chunkKey) {
 +        return this.moonrise$getAnyChunkIfLoaded(
 +            ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkX(chunkKey),

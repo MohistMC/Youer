@@ -966,7 +966,7 @@ public final class ChunkHolderManager {
     // because this function creates the chunk holder without a ticket, it is the caller's responsibility to ensure
     // the chunk holder eventually unloads. this should only be used to avoid using processTicketUpdates to create chunkholders,
     // as processTicketUpdates may call plugin logic; in every other case a ticket is appropriate
-    private NewChunkHolder getOrCreateChunkHolder(final int chunkX, final int chunkZ) {
+    public NewChunkHolder getOrCreateChunkHolder(final int chunkX, final int chunkZ) {
         return this.getOrCreateChunkHolder(CoordinateUtils.getChunkKey(chunkX, chunkZ));
     }
 

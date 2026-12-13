@@ -9,7 +9,15 @@
              return context.generator()
                  .createStructures(
                      level.registryAccess(),
-@@ -223,18 +_,57 @@
+@@ -216,25 +_,68 @@
+             } else {
+                 levelChunk = new LevelChunk(level, protoChunk, lc -> {
+                     try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(chunk.problemPath(), LOGGER)) {
+-                        postLoadProtoChunk(level, TagValueInput.create(reporter, level.registryAccess(), protoChunk.getEntities()));
++                        postLoadProtoChunk(level, TagValueInput.create(reporter, level.registryAccess(), protoChunk.getEntities()), protoChunk.getPos()); // Paper - rewrite chunk system
+                     }
+                 });
+                 holder.replaceProtoChunk(new ImposterProtoChunk(levelChunk));
              }
  
              levelChunk.setFullStatus(holder::getFullStatus);
@@ -28,12 +36,17 @@
          }, context.mainThreadExecutor());
      }
  
-     public static void postLoadProtoChunk(ServerLevel level, ValueInput.ValueInputList entities) {
+-    public static void postLoadProtoChunk(ServerLevel level, ValueInput.ValueInputList entities) {
++    public static void postLoadProtoChunk(final ServerLevel level, final ValueInput.ValueInputList entities, final ChunkPos pos) { // Paper - rewrite chunk system - add ChunkPos param
          if (!entities.isEmpty()) {
 -            level.addWorldGenChunkEntities(EntityType.loadEntitiesRecursive(entities, level, EntitySpawnReason.LOAD));
 -        }
 -    }
-+            level.addWorldGenChunkEntities(EntityType.loadEntitiesRecursive(entities, level, EntitySpawnReason.LOAD).filter(entity -> !checkDupeUUID(level, entity))); // Paper - duplicate uuid resolving
++            // Paper start - duplicate uuid resolving
++            level.addWorldGenChunkEntities(EntityType.loadEntitiesRecursive(entities, level, EntitySpawnReason.LOAD).filter((entity) -> {
++                return !checkDupeUUID(level, entity);
++            }), pos); // Paper - rewrite chunk system
++            // Paper end - duplicate uuid resolving
 +        }
 +    }
 +

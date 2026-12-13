@@ -48,21 +48,20 @@
          try (
              InputStream in = Files.newInputStream(dataFile);
              PushbackInputStream inputStream = new PushbackInputStream(new FastBufferedInputStream(in), 2);
-@@ -116,13 +_,24 @@
-             if (this.isGzip(inputStream)) {
+@@ -117,12 +_,23 @@
                  tag = NbtIo.readCompressed(inputStream, NbtAccounter.unlimitedHeap());
              } else {
--                try (DataInputStream dis = new DataInputStream(inputStream)) {
-+                try (DataInputStream dis = new FastNBTParser.NbtInputStream(inputStream)) {
-                     tag = NbtIo.read(dis);
+                 try (DataInputStream dis = new DataInputStream(inputStream)) {
+-                    tag = NbtIo.read(dis);
++                    tag = ca.spottedleaf.moonrise.patches.nbt_rw.FastNBTParser.nbtIoRead(dis); // Paper - Optimize NBT reading/writing
                  }
-             }
- 
++            }
++
 +            // Neo: bail early if not data fix type is provided
 +            if (type == null) {
 +                return tag;
-+            }
-+
+             }
+ 
              int version = NbtUtils.getDataVersion(tag, 1343);
              return type.update(this.fixerUpper, tag, version, newVersion);
 +        } finally {

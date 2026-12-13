@@ -138,29 +138,116 @@
      }
  
      public String getChunkDebugData(ChunkPos pos) {
-@@ -370,13 +_,21 @@
-             if (chunk != null) {
-                 chunk.setTicketLevel(level);
-             } else {
--                chunk = new ChunkHolder(ChunkPos.unpack(node), level, this.level, this.lightEngine, this::onLevelChange, this);
-+                final ChunkPos chunkPos = ChunkPos.unpack(node);
-+                final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder moonriseHolder =
-+                    ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level)
-+                        .moonrise$getChunkTaskScheduler().chunkHolderManager.youer$getOrCreateChunkHolder(chunkPos.x(), chunkPos.z());
-+                chunk = moonriseHolder == null
-+                    ? new ChunkHolder(chunkPos, level, this.level, this.lightEngine, this::onLevelChange, this)
-+                    : moonriseHolder.vanillaChunkHolder;
-+                chunk.setTicketLevel(level);
-             }
- 
-             this.updatingChunkMap.put(node, chunk);
-             this.modified = true;
-         }
- 
-+        net.neoforged.neoforge.event.EventHooks.fireChunkTicketLevelUpdated(this.level, node, oldLevel, level, chunk);
-         return chunk;
+@@ -280,47 +_,7 @@
      }
  
+     CompletableFuture<ChunkResult<List<ChunkAccess>>> getChunkRangeFuture(ChunkHolder centerChunk, int range, IntFunction<ChunkStatus> distanceToStatus) {
+-        if (range == 0) {
+-            ChunkStatus status = distanceToStatus.apply(0);
+-            return centerChunk.scheduleChunkGenerationTask(status, this).thenApply(r -> r.map(List::of));
+-        }
+-
+-        int chunkCount = Mth.square(range * 2 + 1);
+-        List<CompletableFuture<ChunkResult<ChunkAccess>>> deps = new ArrayList<>(chunkCount);
+-        ChunkPos centerPos = centerChunk.getPos();
+-
+-        for (int z = -range; z <= range; z++) {
+-            for (int x = -range; x <= range; x++) {
+-                int distance = Math.max(Math.abs(x), Math.abs(z));
+-                long chunkNode = ChunkPos.pack(centerPos.x() + x, centerPos.z() + z);
+-                ChunkHolder chunk = this.getUpdatingChunkIfPresent(chunkNode);
+-                if (chunk == null) {
+-                    return UNLOADED_CHUNK_LIST_FUTURE;
+-                }
+-
+-                ChunkStatus depStatus = distanceToStatus.apply(distance);
+-                deps.add(chunk.scheduleChunkGenerationTask(depStatus, this));
+-            }
+-        }
+-
+-        return Util.sequence(deps).thenApply(chunkResults -> {
+-            List<ChunkAccess> chunks = new ArrayList<>(chunkResults.size());
+-
+-            for (ChunkResult<ChunkAccess> chunkResult : chunkResults) {
+-                if (chunkResult == null) {
+-                    throw this.debugFuturesAndCreateReportedException(new IllegalStateException("At least one of the chunk futures were null"), "n/a");
+-                }
+-
+-                ChunkAccess chunkx = chunkResult.orElse(null);
+-                if (chunkx == null) {
+-                    return UNLOADED_CHUNK_LIST_RESULT;
+-                }
+-
+-                chunks.add(chunkx);
+-            }
+-
+-            return ChunkResult.of(chunks);
+-        });
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
+     }
+ 
+     public ReportedException debugFuturesAndCreateReportedException(IllegalStateException exception, String details) {
+@@ -333,9 +_,9 @@
+             }
+         });
+         sb.append("Updating:").append(System.lineSeparator());
+-        this.updatingChunkMap.values().forEach(addToDebug);
++        ca.spottedleaf.moonrise.common.PlatformHooks.get().getUpdatingChunkHolders(this.level).forEach(addToDebug); // Paper
+         sb.append("Visible:").append(System.lineSeparator());
+-        this.visibleChunkMap.values().forEach(addToDebug);
++        ca.spottedleaf.moonrise.common.PlatformHooks.get().getVisibleChunkHolders(this.level).forEach(addToDebug); // Paper
+         CrashReport report = CrashReport.forThrowable(exception, "Chunk loading");
+         CrashReportCategory category = report.addCategory("Chunk loading");
+         category.setDetail("Details", details);
+@@ -344,45 +_,15 @@
+     }
+ 
+     public CompletableFuture<ChunkResult<LevelChunk>> prepareEntityTickingChunk(ChunkHolder chunk) {
+-        return this.getChunkRangeFuture(chunk, 2, distance -> ChunkStatus.FULL)
+-            .thenApply(chunkResult -> chunkResult.map(list -> (LevelChunk)list.get(list.size() / 2)));
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
+     }
+ 
+     private @Nullable ChunkHolder updateChunkScheduling(long node, int level, @Nullable ChunkHolder chunk, int oldLevel) {
+-        if (!ChunkLevel.isLoaded(oldLevel) && !ChunkLevel.isLoaded(level)) {
+-            return chunk;
+-        }
+-
+-        if (chunk != null) {
+-            chunk.setTicketLevel(level);
+-        }
+-
+-        if (chunk != null) {
+-            if (!ChunkLevel.isLoaded(level)) {
+-                this.toDrop.add(node);
+-            } else {
+-                this.toDrop.remove(node);
+-            }
+-        }
+-
+-        if (ChunkLevel.isLoaded(level) && chunk == null) {
+-            chunk = this.pendingUnloads.remove(node);
+-            if (chunk != null) {
+-                chunk.setTicketLevel(level);
+-            } else {
+-                chunk = new ChunkHolder(ChunkPos.unpack(node), level, this.level, this.lightEngine, this::onLevelChange, this);
+-            }
+-
+-            this.updatingChunkMap.put(node, chunk);
+-            this.modified = true;
+-        }
+-
+-        return chunk;
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
+     }
+ 
+     private void onLevelChange(ChunkPos pos, IntSupplier oldLevel, int newLevel, IntConsumer setQueueLevel) {
+-        this.worldgenTaskDispatcher.onLevelChange(pos, oldLevel, newLevel, setQueueLevel);
+-        this.lightTaskDispatcher.onLevelChange(pos, oldLevel, newLevel, setQueueLevel);
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
+     }
+ 
+     @Override
 @@ -511,9 +_,13 @@
  
                      this.save(chunk);

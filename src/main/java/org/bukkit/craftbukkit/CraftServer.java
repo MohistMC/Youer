@@ -247,6 +247,7 @@ import org.bukkit.inventory.SmokingRecipe;
 import org.bukkit.inventory.StonecuttingRecipe;
 import org.bukkit.inventory.TransmuteRecipe;
 import org.bukkit.loot.LootTable;
+import org.bukkit.map.MapCursor;
 import org.bukkit.map.MapPalette;
 import org.bukkit.map.MapView;
 import org.bukkit.packs.ResourcePack;
@@ -264,6 +265,7 @@ import org.bukkit.profile.PlayerProfile;
 import org.bukkit.scheduler.BukkitWorker;
 import org.bukkit.scoreboard.Criteria;
 import org.bukkit.structure.StructureManager;
+import org.bukkit.util.StructureSearchResult;
 import org.bukkit.util.permissions.DefaultPermissions;
 import org.jetbrains.annotations.ApiStatus;
 import org.jetbrains.annotations.NotNull;
@@ -930,10 +932,10 @@ public final class CraftServer implements Server {
         final Command target = this.commandMap.getCommand(args[0].toLowerCase(java.util.Locale.ENGLISH));
 
         try {
-            if (result.parseResults.getContext().getNodes().isEmpty()) {
+            if (result.getParseResults().getContext().getNodes().isEmpty()) {
                 return false;
             }
-            Commands.validateParseResults(result.parseResults);
+            Commands.validateParseResults(result.getParseResults());
             Commands.performCommand(sourceStack, result, command, true);
             return true;
         } catch (CommandException ex) {

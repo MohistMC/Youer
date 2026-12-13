@@ -37,7 +37,7 @@ public final class BrigadierCommandHighlighter implements Highlighter {
         final ParseBox.Result results = this.server.getCommands().parseBox().parse(new StringReader(buffer), ParseContext.of(this.commandSourceStack.get()));
         int pos = 0;
         int component = -1;
-        for (final ParsedCommandNode<ParseContext> node : results.parseResults.getContext().getLastChild().getNodes()) {
+        for (final ParsedCommandNode<ParseContext> node : results.getParseResults().getContext().getLastChild().getNodes()) {
             if (node.getRange().getStart() >= buffer.length()) {
                 break;
             }

@@ -97,7 +97,96 @@
          System.arraycopy(this.colors, 0, result.colors, 0, this.colors.length);
          return result;
      }
-@@ -198,30 +_,104 @@
+@@ -157,40 +_,55 @@
+         return stack -> stack == mapStack ? true : stack.is(mapStack.getItem()) && Objects.equals(mapId, stack.get(DataComponents.MAP_ID));
+     }
+ 
+-    public void tickCarriedBy(Player tickingPlayer, ItemStack itemStack, @Nullable ItemFrame placedInFrame) {
+-        if (!this.carriedByPlayers.containsKey(tickingPlayer)) {
+-            MapItemSavedData.HoldingPlayer holdingPlayer = new MapItemSavedData.HoldingPlayer(tickingPlayer);
+-            this.carriedByPlayers.put(tickingPlayer, holdingPlayer);
+-            this.carriedBy.add(holdingPlayer);
+-        }
+-
+-        Predicate<ItemStack> mapMatcher = mapMatcher(itemStack);
+-        if (!tickingPlayer.getInventory().contains(mapMatcher)) {
+-            this.removeDecoration(tickingPlayer.getPlainTextName());
+-        }
+-
+-        for (int i = 0; i < this.carriedBy.size(); i++) {
+-            MapItemSavedData.HoldingPlayer otherHoldingPlayer = this.carriedBy.get(i);
+-            Player otherPlayer = otherHoldingPlayer.player;
+-            String otherPlayerName = otherPlayer.getPlainTextName();
+-            if (!otherPlayer.isRemoved() && (placedInFrame != null || otherPlayer.getInventory().contains(mapMatcher))) {
+-                if (placedInFrame == null && otherPlayer.level().dimension() == this.dimension && this.trackingPosition) {
+-                    this.addDecoration(
+-                        MapDecorationTypes.PLAYER, otherPlayer.level(), otherPlayerName, otherPlayer.getX(), otherPlayer.getZ(), otherPlayer.getYRot(), null
+-                    );
+-                }
++    // Paper start - Rework map holder tracking - frames use tickFrame; only update the ticking player, the map is in their inventory since it is ticked from there
++    public void tickCarriedBy(final Player tickingPlayer, final ItemStack itemStack) {
++        final MapItemSavedData.HoldingPlayer holdingPlayer = this.getOrCreateHolder(tickingPlayer);
++        if (!holdingPlayer.inInventory) {
++            holdingPlayer.inInventory = true;
++            tickingPlayer.inventoryMaps.add(this);
++        }
++        // The player's marker only depends on the player, update it once even if several stacks of this map are ticked
++        if (!holdingPlayer.inventoryTicked) {
++            holdingPlayer.inventoryTicked = true;
++
++            final String name = tickingPlayer.getPlainTextName();
++            if (tickingPlayer.level().dimension() == this.dimension && this.trackingPosition) {
++                this.addDecoration(
++                    MapDecorationTypes.PLAYER, tickingPlayer.level(), name, tickingPlayer.getX(), tickingPlayer.getZ(), tickingPlayer.getYRot(), null
++                );
+             } else {
+-                this.carriedByPlayers.remove(otherPlayer);
+-                this.carriedBy.remove(otherHoldingPlayer);
+-                this.removeDecoration(otherPlayerName);
+-            }
+-
+-            if (!otherPlayer.equals(tickingPlayer) && hasMapInvisibilityItemEquipped(otherPlayer)) {
+-                this.removeDecoration(otherPlayerName);
+-            }
+-        }
+-
+-        if (placedInFrame != null && this.trackingPosition) {
++                this.removeDecoration(name);
++            }
++
++            final boolean hiddenChanged = hasMapInvisibilityItemEquipped(tickingPlayer) ? this.hiddenPlayerMarkers.add(name) : this.hiddenPlayerMarkers.remove(name);
++            if (hiddenChanged) {
++                this.setDecorationsDirty();
++            }
++        }
++
++        this.addStaticDecorations(tickingPlayer.level(), itemStack);
++    }
++
++    // Called for a map on the player's cursor, which is not ticked, after their inventory and equipment were ticked.
++    // Like vanilla, the player's marker is not shown while the map is only on the cursor, but a carrier stays
++    // subscribed so that moving the map with the cursor does not resend it.
++    public void tickOnCursor(final Player player) {
++        final MapItemSavedData.HoldingPlayer holdingPlayer = this.carriedByPlayers.get(player);
++        if (holdingPlayer == null || !holdingPlayer.inInventory || holdingPlayer.inventoryTicked) {
++            // not carried, or a copy in the inventory was ticked and updated the marker
++            return;
++        }
++        holdingPlayer.inventoryTicked = true;
++        final String name = player.getPlainTextName();
++        this.removeDecoration(name);
++        this.hiddenPlayerMarkers.remove(name);
++    }
++
++    // Frame logic split from tickCarriedBy, runs once per frame instead of once per viewer
++    public void tickFrame(final ItemFrame placedInFrame, final ItemStack itemStack) {
++        final Level level = placedInFrame.level();
++        if (this.trackingPosition) {
++            // Paper end - Rework map holder tracking
+             BlockPos pos = placedInFrame.getPos();
+             MapFrame existingFrame = this.frameMarkers.get(MapFrame.frameId(pos));
+             if (existingFrame != null && placedInFrame.getId() != existingFrame.entityId() && this.frameMarkers.containsKey(existingFrame.getId())) {
+@@ -198,30 +_,116 @@
              }
  
              MapFrame mapFrame = new MapFrame(pos, placedInFrame.getDirection().get2DDataValue() * 90, placedInFrame.getId());
@@ -110,38 +199,49 @@
 -                placedInFrame.getDirection().get2DDataValue() * 90,
 -                null
 -            );
-+            if (this.decorations.size() < tickingPlayer.level().paperConfig().maps.itemFrameCursorLimit) { // Paper - Limit item frame cursors on maps
+-            MapFrame oldFrame = this.frameMarkers.put(mapFrame.getId(), mapFrame);
+-            if (!mapFrame.equals(oldFrame)) {
+-                this.setDirty();
+-            }
++            if (this.decorations.size() < level.paperConfig().maps.itemFrameCursorLimit) { // Paper - Limit item frame cursors on maps // Paper - Rework map holder tracking
 +                this.addDecoration(
 +                    MapDecorationTypes.FRAME,
-+                    tickingPlayer.level(),
++                    level, // Paper - Rework map holder tracking
 +                    getFrameKey(placedInFrame.getId()),
 +                    pos.getX(),
 +                    pos.getZ(),
 +                    placedInFrame.getDirection().get2DDataValue() * 90,
 +                    null
 +                );
-+            }
-             MapFrame oldFrame = this.frameMarkers.put(mapFrame.getId(), mapFrame);
-             if (!mapFrame.equals(oldFrame)) {
-                 this.setDirty();
-             }
++                MapFrame oldFrame = this.frameMarkers.put(mapFrame.getId(), mapFrame);
++                if (!mapFrame.equals(oldFrame)) {
++                    this.setDirty();
++                }
++            } // Paper - Limit item frame cursors on maps
          }
  
-+        this.addStaticDecorations(tickingPlayer.level(), itemStack);
++        // Paper start - Rework map holder tracking
++        this.addStaticDecorations(level, itemStack);
 +    }
 +
++    // Static decorations come from the stack, which may differ between stacks of this map, so this runs for every stack
 +    private void addStaticDecorations(final Level level, final ItemStack itemStack) {
++        // Paper end - Rework map holder tracking
          MapDecorations staticDecorations = itemStack.getOrDefault(DataComponents.MAP_DECORATIONS, MapDecorations.EMPTY);
          if (!this.decorations.keySet().containsAll(staticDecorations.decorations().keySet())) {
              staticDecorations.decorations().forEach((id, entry) -> {
                  if (!this.decorations.containsKey(id)) {
 -                    this.addDecoration(entry.type(), tickingPlayer.level(), id, entry.x(), entry.z(), entry.rotation(), null);
-+                    this.addDecoration(entry.type(), level, id, entry.x(), entry.z(), entry.rotation(), null);
++                    this.addDecoration(entry.type(), level, id, entry.x(), entry.z(), entry.rotation(), null); // Paper - Rework map holder tracking
                  }
              });
          }
      }
 +
++    // Paper start - Rework map holder tracking
++    // A player is a holder of (subscribed to) this map while it is in their inventory or equipment, or while a framed copy of it is tracking them.
++    // carriedBy/carriedByPlayers therefore also contain frame viewers that do not carry the map.
++    // A holder is only updated from its own player's inventory tick or from tracking of frames that player views, so no update reads another player's state.
 +    private MapItemSavedData.HoldingPlayer getOrCreateHolder(final Player player) {
 +        MapItemSavedData.HoldingPlayer holdingPlayer = this.carriedByPlayers.get(player);
 +        if (holdingPlayer == null) {
@@ -161,6 +261,7 @@
 +        }
 +    }
 +
++    // Does not update the player's inventoryMaps, the caller must
 +    private void removeFromInventory(final MapItemSavedData.HoldingPlayer holdingPlayer) {
 +        final String name = holdingPlayer.player.getPlainTextName();
 +        holdingPlayer.inInventory = false;
@@ -169,6 +270,8 @@
 +        this.removeHolderIfUnused(holdingPlayer);
 +    }
 +
++    // Called for each of the player's inventoryMaps after their inventory and equipment were ticked:
++    // the map has left their inventory if it was not ticked since the last check. Returns whether it is still in their inventory.
 +    public boolean checkStillInInventory(final Player player) {
 +        final MapItemSavedData.HoldingPlayer holdingPlayer = this.carriedByPlayers.get(player);
 +        if (holdingPlayer == null || !holdingPlayer.inInventory) {
@@ -193,6 +296,7 @@
 +        }
 +    }
 +
++    // Called when the player is removed from the world
 +    public void removeHolder(final Player player) {
 +        final MapItemSavedData.HoldingPlayer holdingPlayer = this.carriedByPlayers.remove(player);
 +        player.subscribedMaps.remove(this);
@@ -205,6 +309,7 @@
 +        }
 +    }
 +
++    // Players wearing map invisibility equipment are hidden from every viewer but themselves
 +    public boolean isMarkerHiddenFrom(final String decorationKey, final String viewerName) {
 +        return !decorationKey.equals(viewerName) && this.hiddenPlayerMarkers.contains(decorationKey);
 +    }
@@ -212,6 +317,15 @@
  
      private static boolean hasMapInvisibilityItemEquipped(Player player) {
          for (EquipmentSlot equipmentSlot : EquipmentSlot.values()) {
+@@ -241,7 +_,7 @@
+             this.trackedDecorationCount--;
+         }
+ 
+-        this.setDecorationsDirty();
++        if (decoration != null) this.setDecorationsDirty(); // Paper - only mark dirty if a change occurs
+     }
+ 
+     public static void addTargetDecoration(ItemStack itemStack, BlockPos position, String key, Holder<MapDecorationType> decorationType) {
 @@ -346,27 +_,27 @@
          return holdingPlayer == null ? null : holdingPlayer.nextUpdatePacket(id);
      }

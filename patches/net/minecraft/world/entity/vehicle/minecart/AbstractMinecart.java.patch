@@ -47,6 +47,34 @@
          }
      }
  
+@@ -144,6 +_,27 @@
+         }
+     }
+ 
++    public static @Nullable AbstractMinecart createMinecart(
++        Level level, double x, double y, double z, EntitySpawnReason reason, ItemStack itemStack, @Nullable Player player, EntityType<?> type
++    ) {
++        if (type == null) {
++            return null;
++        }
++        if (type.create(level, reason) instanceof AbstractMinecart entity) {
++            entity.setInitialPos(x, y, z);
++            EntityType.<AbstractMinecart>createDefaultStackConfig(level, itemStack, player).apply(entity);
++            if (entity.getBehavior() instanceof NewMinecartBehavior newMinecartBehavior) {
++                BlockPos currentPos = entity.getCurrentBlockPosOrRailBelow();
++                BlockState currentState = level.getBlockState(currentPos);
++                newMinecartBehavior.adjustToRails(currentPos, currentState, true);
++            }
++
++            return entity;
++        } else {
++            return null;
++        }
++    }
++
+     public MinecartBehavior getBehavior() {
+         return this.behavior;
+     }
 @@ -162,11 +_,19 @@
  
      @Override

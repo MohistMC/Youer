@@ -12,20 +12,34 @@
  import com.google.common.annotations.VisibleForTesting;
  import java.io.BufferedOutputStream;
  import java.io.DataInput;
-@@ -38,11 +_,11 @@
-     }
- 
-     private static DataInputStream createDecompressorStream(InputStream in) throws IOException {
--        return new DataInputStream(new FastBufferedInputStream(new GZIPInputStream(in)));
-+        return new FastNBTParser.NbtInputStream(new GZIPInputStream(in));
-     }
- 
-     private static DataOutputStream createCompressorStream(OutputStream out) throws IOException {
--        return new DataOutputStream(new BufferedOutputStream(new GZIPOutputStream(out)));
-+        return new DataOutputStream(new GZIPOutputStream(out));
+@@ -46,9 +_,11 @@
      }
  
      public static CompoundTag readCompressed(InputStream in, NbtAccounter accounter) throws IOException {
+-        try (DataInputStream dis = createDecompressorStream(in)) {
+-            return read(dis, accounter);
++        // Paper start - Optimize NBT reading/writing
++        try (GZIPInputStream stream = new GZIPInputStream(in)) {
++            return FastNBTParser.nbtIoReadStream(stream, accounter);
+         }
++        // Paper end - Optimize NBT reading/writing
+     }
+ 
+     public static void parseCompressed(Path file, StreamTagVisitor output, NbtAccounter accounter) throws IOException {
+@@ -76,9 +_,11 @@
+     }
+ 
+     public static void writeCompressed(CompoundTag tag, OutputStream out) throws IOException {
+-        try (DataOutputStream dos = createCompressorStream(out)) {
+-            write(tag, dos);
++        // Paper start - Optimize NBT reading/writing
++        try (GZIPOutputStream stream = new GZIPOutputStream(out)) {
++            writeTag(tag, stream, "", true);
+         }
++        // Paper end - Optimize NBT reading/writing
+     }
+ 
+     public static void write(CompoundTag tag, Path file) throws IOException {
 @@ -108,7 +_,12 @@
          return read(input, NbtAccounter.unlimitedHeap());
      }
@@ -40,7 +54,7 @@
          if (readUnnamedTag(input, accounter) instanceof CompoundTag compoundTag) {
              return compoundTag;
          } else {
-@@ -147,20 +_,101 @@
+@@ -147,20 +_,105 @@
          return type == 0 ? EndTag.INSTANCE : readTagSafe(input, accounter, type);
      }
  
@@ -85,6 +99,10 @@
 +            writeTagV(tag, output, name);
 +            return;
 +        }
++        writeTag(tag, stream, name, stringFallback);
++    }
++
++    private static void writeTag(final Tag tag, final OutputStream stream, final String name, final boolean stringFallback) throws IOException {
 +        final AbstractBufferOutputStream toFlush;
 +        final boolean writeBuffer;
 +        final CopyingOutputStream copy;
