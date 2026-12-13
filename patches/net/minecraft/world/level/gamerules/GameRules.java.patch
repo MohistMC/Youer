@@ -32,14 +32,21 @@
              }
          }
      }
-@@ -146,6 +_,24 @@
+@@ -146,6 +_,31 @@
      public GameRules copy(FeatureFlagSet enabledFeatures) {
          return new GameRules(enabledFeatures, GameRuleMap.copyOf(this.rules));
      }
 +
 +    // Paper start - per-world game rules
 +    public <T> void set(GameRule<T> gameRule, T value, @Nullable ServerLevel level) {
-+        this.set(gameRule, value, level == null ? null : level.getServer());
++        if (!this.rules.has(gameRule)) {
++            LOGGER.warn("Tried to set invalid game rule '{}' to value '{}'", gameRule.getIdentifierWithFallback(), value);
++        } else {
++            this.rules.set(gameRule, value);
++            if (level != null) {
++                level.getServer().onGameRuleChanged(level, gameRule, value);
++            }
++        }
 +    }
 +
 +    public void setAll(GameRules other, @Nullable ServerLevel level) {

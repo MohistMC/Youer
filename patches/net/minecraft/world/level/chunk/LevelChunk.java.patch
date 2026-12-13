@@ -82,13 +82,22 @@
      @Override
      public void markUnsaved() {
          boolean wasUnsaved = this.isUnsaved();
-@@ -207,10 +_,50 @@
+@@ -207,27 +_,63 @@
  
      @Override
      public BlockState getBlockState(BlockPos pos) {
 -        int x = pos.getX();
 -        int y = pos.getY();
 -        int z = pos.getZ();
+-
+-        try {
+-            int sectionIndex = this.getSectionIndex(y);
+-            if (sectionIndex >= 0 && sectionIndex < this.sections.length) {
+-                LevelChunkSection currentSection = this.sections[sectionIndex];
+-                if (!currentSection.hasOnlyAir()) {
+-                    return currentSection.getBlockState(x & 15, y & 15, z & 15);
+-                }
+-            }
 -
 +        return this.getBlockState(pos.getX(), pos.getY(), pos.getZ());
 +    }
@@ -132,11 +141,29 @@
 +        return this.getFluidState(x, y, z);
 +    }
 +
++    // Paper start - Perf: Reduce instructions and provide final method
 +    @Override
 +    public BlockState getBlockState(final int x, final int y, final int z) {
-         try {
-             int sectionIndex = this.getSectionIndex(y);
-             if (sectionIndex >= 0 && sectionIndex < this.sections.length) {
++        return this.getBlockStateFinal(x, y, z);
++    }
++
++    public BlockState getBlockStateFinal(final int x, final int y, final int z) {
++        final int sectionIndex = this.getSectionIndex(y);
++        if (sectionIndex < 0 || sectionIndex >= this.sections.length
++            || this.sections[sectionIndex].hasOnlyAir()) {
+             return Blocks.AIR.defaultBlockState();
+-        } catch (Throwable t) {
+-            CrashReport report = CrashReport.forThrowable(t, "Getting block state");
+-            CrashReportCategory category = report.addCategory("Block being got");
+-            category.setDetail("Location", () -> CrashReportUtil.formatLocation(this, x, y, z));
+-            throw new ReportedException(report);
+         }
++        return this.sections[sectionIndex].getBlockState(x & 15, y & 15, z & 15);
+     }
++    // Paper end - Perf: Reduce instructions and provide final method
+ 
+     @Override
+     public FluidState getFluidState(BlockPos pos) {
 @@ -281,10 +_,11 @@
              this.level.getChunkSource().onSectionEmptinessChanged(this.chunkPos.x(), SectionPos.blockToSectionCoord(y), this.chunkPos.z(), isEmpty);
          }

@@ -1,16 +1,19 @@
 --- a/net/minecraft/core/dispenser/PlaceBoatDispenseBehavior.java
 +++ b/net/minecraft/core/dispenser/PlaceBoatDispenseBehavior.java
-@@ -35,21 +_,29 @@
+@@ -5,6 +_,7 @@
+ import net.minecraft.core.Direction;
+ import net.minecraft.server.level.ServerLevel;
+ import net.minecraft.tags.FluidTags;
++import net.minecraft.world.entity.Entity;
+ import net.minecraft.world.entity.EntitySpawnReason;
+ import net.minecraft.world.entity.EntityType;
+ import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+@@ -35,23 +_,50 @@
          double spawnY = center.y() + direction.getStepY() * 1.125F;
          double spawnZ = center.z() + direction.getStepZ() * justOutsideDispenser;
          BlockPos frontPos = source.pos().relative(direction);
 +        // Neo: Move the creation (but not addition to the level) of the boat entity earlier for use in various checks
-+        var entity = type.create(level, EntitySpawnReason.DISPENSER);
-+        if (entity instanceof AbstractBoat boat) {
-+            boat.setInitialPos(spawnX, spawnY, spawnZ);
-+            EntityType.<AbstractBoat>createDefaultStackConfig(level, dispensed, null).apply(boat);
-+            boat.setYRot(direction.toYRot());
-+        }
++        Entity entity = type.create(level, EntitySpawnReason.DISPENSER);
          double yOffset;
 -        if (level.getFluidState(frontPos).is(FluidTags.WATER)) {
 +        // Neo: check whether the fluid in front of the dispenser supports boating
@@ -27,14 +30,41 @@
          }
  
 -        if (type.create(level, EntitySpawnReason.DISPENSER) instanceof AbstractBoat boat) {
++        // CraftBukkit start
++        ItemStack singleItemStack = dispensed.copyWithCount(1);
++        org.bukkit.block.Block block = org.bukkit.craftbukkit.block.CraftBlock.at(level, source.pos());
++        org.bukkit.inventory.ItemStack craftItem = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(singleItemStack);
++
++        org.bukkit.event.block.BlockDispenseEvent event = new org.bukkit.event.block.BlockDispenseEvent(block, craftItem.clone(), new org.bukkit.util.Vector(spawnX, spawnY + yOffset, spawnZ));
++        level.getCraftServer().getPluginManager().callEvent(event);
++
++        if (event.isCancelled()) return DispenseResult.stoppingFailure();
++
++        boolean shrink = true;
++        ItemStack eventStack = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getItem());
++        if (!event.getItem().equals(craftItem)) {
++            shrink = false;
++            // Chain to handler for new item
++            if (source.behaviourLookup().changedDispenseBehaviour(dispensed, eventStack)) return DispenseResult.redispense(eventStack);
++            EntityType<?> eventType = TypedEntityData.getType(eventStack);
++            if (eventType == null) return DispenseResult.redispense(eventStack);
++            entity = eventType.create(level, EntitySpawnReason.DISPENSER);
++            if (!(entity instanceof AbstractBoat)) return DispenseResult.failure();
++        }
++        // CraftBukkit end
++
 +        // Neo: use entity created above
 +        if (entity instanceof AbstractBoat boat) {
              boat.setInitialPos(spawnX, spawnY + yOffset, spawnZ);
 -            EntityType.<AbstractBoat>createDefaultStackConfig(level, dispensed, null).apply(boat);
--            boat.setYRot(direction.toYRot());
-             level.addFreshEntity(boat);
-             dispensed.shrink(1);
++            EntityType.<AbstractBoat>createDefaultStackConfig(level, eventStack, null).apply(boat);
+             boat.setYRot(direction.toYRot());
+-            level.addFreshEntity(boat);
+-            dispensed.shrink(1);
++            if (level.addFreshEntity(boat) && shrink) dispensed.shrink(1); // Paper - if entity add was successful and supposed to shrink
              return DispenseBehavior.DispenseResult.success(dispensed);
+         } else {
+             return DispenseBehavior.DispenseResult.failure();
 @@ -61,5 +_,13 @@
      @Override
      public MapCodec<PlaceBoatDispenseBehavior> codec() {

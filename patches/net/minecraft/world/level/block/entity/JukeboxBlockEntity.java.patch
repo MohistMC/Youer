@@ -9,7 +9,7 @@
  import java.util.Optional;
  import java.util.OptionalInt;
  import net.minecraft.core.BlockPos;
-@@ -27,6 +_,9 @@
+@@ -27,8 +_,47 @@
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.Vec3;
  import net.minecraft.world.ticks.ContainerSingleItem;
@@ -18,7 +18,45 @@
 +import org.bukkit.entity.HumanEntity;
  
  public class JukeboxBlockEntity extends BlockEntity implements ContainerSingleItem.BlockContainerSingleItem {
++    // CraftBukkit start - add fields and methods
++    public java.util.List<org.bukkit.entity.HumanEntity> transaction = new java.util.ArrayList<>();
++    private int maxStack = 1;
++
++    @Override
++    public java.util.List<net.minecraft.world.item.ItemStack> getContents() {
++        return java.util.Collections.singletonList(this.item);
++    }
++
++    @Override
++    public void onOpen(org.bukkit.craftbukkit.entity.CraftHumanEntity player) {
++        this.transaction.add(player);
++    }
++
++    @Override
++    public void onClose(org.bukkit.craftbukkit.entity.CraftHumanEntity player) {
++        this.transaction.remove(player);
++    }
++
++    @Override
++    public java.util.List<org.bukkit.entity.HumanEntity> getViewers() {
++        return this.transaction;
++    }
++
++    @Override
++    public void setMaxStackSize(int size) {
++        this.maxStack = size;
++    }
++
++    @Override
++    public org.bukkit.@org.jspecify.annotations.Nullable Location getLocation() {
++        if (this.level == null) return null;
++        return org.bukkit.craftbukkit.util.CraftLocation.toBukkit(this.worldPosition, this.level);
++    }
++    // CraftBukkit end
++
      public static final String SONG_ITEM_TAG_ID = "RecordItem";
+     public static final String TICKS_SINCE_SONG_STARTED_TAG_ID = "ticks_since_song_started";
+     public static final String PLAYLIST_POSITION = "playlist_position";
 @@ -56,6 +_,13 @@
      private ItemStack item = ItemStack.EMPTY;
      private OptionalInt playlistPosition = OptionalInt.empty();
@@ -33,7 +71,7 @@
  
      public JukeboxBlockEntity(BlockPos worldPosition, BlockState blockState) {
          super(BlockEntityTypes.JUKEBOX, worldPosition, blockState);
-@@ -164,8 +_,30 @@
+@@ -164,8 +_,31 @@
      }
  
      @Override
@@ -56,6 +94,7 @@
 +    @Override
      public void setTheItem(ItemStack itemStack) {
          this.item = itemStack;
++        if (this.level == null) return; // Paper - for unplaced block state
 +        this.itemChanged();
 +    }
 +
@@ -64,6 +103,15 @@
          boolean itemWasInserted = !this.item.isEmpty();
          Optional<Holder<JukeboxSong>> maybeSong = JukeboxSong.fromStack(this.item);
          this.notifyItemChangedInJukebox(itemWasInserted);
+@@ -185,7 +_,7 @@
+ 
+     @Override
+     public int getMaxStackSize() {
+-        return 1;
++        return this.maxStack; // CraftBukkit
+     }
+ 
+     @Override
 @@ -213,6 +_,21 @@
          this.item = itemStack;
          JukeboxSong.fromStack(itemStack).ifPresent(song -> this.jukeboxSongPlayer.setSongWithoutPlaying((Holder<JukeboxSong>)song, 0L));

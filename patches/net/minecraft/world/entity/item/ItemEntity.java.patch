@@ -91,7 +91,7 @@
                  }
  
                  this.setDeltaMovement(this.getDeltaMovement().multiply(groundFriction, airDrag, groundFriction));
-@@ -177,7 +_,16 @@
+@@ -177,7 +_,22 @@
                  }
              }
  
@@ -102,7 +102,13 @@
 +                // Neo: clamping to MAX_VALUE -1 as age is a Short and going above that would produce an infinite lifespan implicitly (accidentally)
 +                this.lifespan = Math.clamp(this.lifespan + net.neoforged.neoforge.event.EventHooks.onItemExpire(this), 0, Short.MAX_VALUE - 1);
 +                if (this.age >= this.lifespan) {
-+                    this.discard();
++                    // CraftBukkit start - fire ItemDespawnEvent
++                    if (org.bukkit.craftbukkit.event.CraftEventFactory.callItemDespawnEvent(this).isCancelled()) {
++                        this.age = 0;
++                        return;
++                    }
++                    // CraftBukkit end
++                    this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DESPAWN); // CraftBukkit - add Bukkit remove cause
 +                }
 +            }
 +            if (item.isEmpty() && !this.isRemoved()) {

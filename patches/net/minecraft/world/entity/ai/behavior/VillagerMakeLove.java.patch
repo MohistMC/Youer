@@ -9,10 +9,24 @@
  
  public class VillagerMakeLove extends Behavior<Villager> {
      private long birthTimestamp;
-@@ -109,6 +_,10 @@
+@@ -104,11 +_,21 @@
+             return Optional.empty();
+         }
+ 
+-        source.setAge(6000);
+-        target.setAge(6000);
++        // Paper - Move age setting down
          child.setAge(-24000);
          child.snapTo(source.getX(), source.getY(), source.getZ(), 0.0F, 0.0F);
-         level.addFreshEntityWithPassengers(child);
+-        level.addFreshEntityWithPassengers(child);
++        // CraftBukkit start - call EntityBreedEvent
++        if (org.bukkit.craftbukkit.event.CraftEventFactory.callEntityBreedEvent(child, source, target, null, null, 0).isCancelled()) {
++            return Optional.empty();
++        }
++        source.setAge(6000);
++        target.setAge(6000);
++        level.addFreshEntityWithPassengers(child, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.BREEDING);
++        // CraftBukkit end - call EntityBreedEvent
 +        // Neo: If villager is blocked from spawning (e.g., FinalizeSpawnEvent), then breed should be unsuccessful
 +        if (!child.isAddedToLevel()) {
 +            return Optional.empty();

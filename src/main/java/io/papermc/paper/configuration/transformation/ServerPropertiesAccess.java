@@ -26,7 +26,7 @@ public interface ServerPropertiesAccess {
         return of(server.settings, server.registryAccess(), server.options);
     }
 
-    static ServerPropertiesAccess of(final DedicatedServerSettings settings, final HolderGetter.Provider registries, final OptionSet options) {
+    static ServerPropertiesAccess of(final DedicatedServerSettings settings, final net.minecraft.core.RegistryAccess registries, final OptionSet options) {
         return new ServerPropertiesAccess() {
             @Override
             public DedicatedServerProperties current() {

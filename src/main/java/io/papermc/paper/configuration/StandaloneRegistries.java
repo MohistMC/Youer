@@ -46,11 +46,11 @@ public final class StandaloneRegistries {
             final List<Registry.PendingTags<?>> pendingTags = TagLoader.loadTagsForExistingRegistries(resourceManager, layers.getLayer(RegistryLayer.STATIC));
 
             final List<HolderLookup.RegistryLookup<?>> staticLookups = TagLoader.buildUpdatedLookups(layers.getAccessForLoading(RegistryLayer.WORLD), pendingTags);
-            final RegistryAccess.Frozen worldRegistries = RegistryDataLoader.load(resourceManager, staticLookups, RegistryDataLoader.WORLD_REGISTRIES, Util.backgroundExecutor(), ReloadableRegistrarEvent.Cause.INITIAL).join();
+            final RegistryAccess.Frozen worldRegistries = RegistryDataLoader.load(resourceManager, staticLookups, RegistryDataLoader.WORLD_REGISTRIES, Util.backgroundExecutor(), pendingTags).join();
             layers = layers.replaceFrom(RegistryLayer.WORLD, worldRegistries);
 
             final List<HolderLookup.RegistryLookup<?>> worldLookups = Stream.concat(staticLookups.stream(), worldRegistries.listRegistries()).toList();
-            final RegistryAccess.Frozen dimensionRegistries = RegistryDataLoader.load(resourceManager, worldLookups, RegistryDataLoader.DIMENSION_REGISTRIES, Util.backgroundExecutor(), ReloadableRegistrarEvent.Cause.INITIAL).join();
+            final RegistryAccess.Frozen dimensionRegistries = RegistryDataLoader.load(resourceManager, worldLookups, RegistryDataLoader.DIMENSION_REGISTRIES, Util.backgroundExecutor(), pendingTags).join();
             layers = layers.replaceFrom(RegistryLayer.DIMENSIONS, dimensionRegistries);
 
             ReloadableServerResources.loadResources(

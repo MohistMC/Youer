@@ -16,7 +16,7 @@
      public static LevelSettings parse(Dynamic<?> input, WorldDataConfiguration loadConfig) {
          GameType gameType = GameType.byId(input.get("GameType").asInt(0));
          return new LevelSettings(
-@@ -16,15 +_,18 @@
+@@ -16,16 +_,28 @@
              input.get("difficulty_settings").read(LevelSettings.DifficultySettings.CODEC).result().orElse(LevelSettings.DifficultySettings.DEFAULT),
              input.get("allowCommands").asBoolean(gameType == GameType.CREATIVE),
              loadConfig
@@ -32,11 +32,22 @@
  
      public LevelSettings withAllowCommands(boolean allowCommands) {
 -        return new LevelSettings(this.levelName, this.gameType, this.difficultySettings, allowCommands, this.dataConfiguration);
+-    }
 +        // Neo: copy the lifecycle
 +        return new LevelSettings(this.levelName, this.gameType, this.difficultySettings, allowCommands, this.dataConfiguration, this.lifecycle);
-     }
++    }
++
++    // Paper start
++    public LevelSettings withLevelName(String name) {
++        return new LevelSettings(name, this.gameType, this.difficultySettings, this.allowCommands, this.dataConfiguration
++            // Neo: copy the lifecycle
++            , this.lifecycle
++        );
++    }
++    // Paper end
  
      public LevelSettings withDifficulty(Difficulty difficulty) {
+         return new LevelSettings(
 @@ -34,6 +_,19 @@
              new LevelSettings.DifficultySettings(difficulty, this.difficultySettings.hardcore(), this.difficultySettings.locked()),
              this.allowCommands,

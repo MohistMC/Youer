@@ -1,5 +1,13 @@
 --- a/net/minecraft/world/level/storage/PlayerDataStorage.java
 +++ b/net/minecraft/world/level/storage/PlayerDataStorage.java
+@@ -31,6 +_,7 @@
+     }
+ 
+     public void save(Player player) {
++        if (io.papermc.paper.configuration.GlobalConfiguration.get().players.disableSaving) return; // Spigot
+         try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(player.problemPath(), LOGGER)) {
+             TagValueOutput output = TagValueOutput.createWithContext(reporter, player.registryAccess());
+             player.saveWithoutId(output);
 @@ -41,8 +_,10 @@
              Path realFile = playerDirPath.resolve(player.getStringUUID() + ".dat");
              Path oldFile = playerDirPath.resolve(player.getStringUUID() + ".dat_old");
@@ -12,6 +20,33 @@
          }
      }
  
+@@ -62,9 +_,25 @@
+ 
+     private Optional<CompoundTag> load(NameAndId nameAndId, String suffix) {
+         File realFile = new File(this.playerDir, nameAndId.id() + suffix);
++        // Spigot start
++        boolean usingWrongFile = false;
++        if (org.bukkit.Bukkit.getOnlineMode() && !realFile.exists()) { // Paper - Check online mode first
++            realFile = new File(this.playerDir, net.minecraft.core.UUIDUtil.createOfflinePlayerUUID(nameAndId.name()) + suffix);
++            if (realFile.exists()) {
++                usingWrongFile = true;
++                LOGGER.warn("Using offline mode UUID file for player {} as it is the only copy we can find.", nameAndId.name());
++            }
++        }
++        // Spigot end
+         if (realFile.exists() && realFile.isFile()) {
+             try {
+-                return Optional.of(NbtIo.readCompressed(realFile.toPath(), NbtAccounter.unlimitedHeap()));
++                // Spigot start
++                Optional<CompoundTag> optional = Optional.of(NbtIo.readCompressed(realFile.toPath(), NbtAccounter.unlimitedHeap()));
++                if (usingWrongFile) {
++                    realFile.renameTo(new File(realFile.getPath() + ".offline-read"));
++                }
++                return optional;
++                // Spigot end
+             } catch (Exception ignored) {
+                 LOGGER.warn("Failed to load player data for {}", nameAndId.name());
+             }
 @@ -81,7 +_,12 @@
  
          return optTag.or(() -> this.load(nameAndId, ".dat_old")).map(tag -> {

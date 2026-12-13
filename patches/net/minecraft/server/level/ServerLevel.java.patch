@@ -42,10 +42,14 @@
      public static final BlockPos END_SPAWN_POINT = new BlockPos(100, 50, 0);
      public static final IntProvider RAIN_DELAY = UniformInt.of(12000, 180000);
      public static final IntProvider RAIN_DURATION = UniformInt.of(12000, 24000);
-@@ -197,6 +_,11 @@
+@@ -197,6 +_,15 @@
      private final ServerChunkCache chunkSource;
      private final MinecraftServer server;
      public final ServerLevelData serverLevelData;
++    // Paper start - CraftBukkit
++    private ResourceKey<LevelStem> typeKey;
++    public WorldGenSettings worldGenSettings;
++    // Paper end - CraftBukkit
 +    public final net.minecraft.world.level.timers.TimerQueue<net.minecraft.server.MinecraftServer> scheduledEvents; // Paper - per-level scheduledEvents
 +    private final ServerClockManager clockManager; // Paper - per-world time
 +    private final net.minecraft.world.level.saveddata.WeatherData weatherData; // Paper - per-level WeatherData
@@ -54,7 +58,7 @@
      private final EntityTickList entityTickList = new EntityTickList();
      private final ServerWaypointManager waypointManager;
      private EnvironmentAttributeSystem environmentAttributes;
-@@ -217,12 +_,362 @@
+@@ -217,12 +_,376 @@
      private boolean handlingTick;
      private final List<CustomSpawner> customSpawners;
      private @Nullable EnderDragonFight dragonFight;
@@ -200,6 +204,19 @@
 +    public final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader moonrise$getPlayerChunkLoader() {
 +        return this.chunkLoader;
 +    }
++
++    // Paper start - CraftBukkit
++    @Override
++    public ResourceKey<LevelStem> getTypeKey() {
++        return this.typeKey;
++    }
++
++    public final void loadChunks(final int minChunkX, final int minChunkZ, final int maxChunkX, final int maxChunkZ,
++                                 final ca.spottedleaf.concurrentutil.util.Priority priority,
++                                 final java.util.function.Consumer<java.util.List<net.minecraft.world.level.chunk.ChunkAccess>> onLoad) {
++        this.moonrise$loadChunksAsync(minChunkX, maxChunkX, minChunkZ, maxChunkZ, priority, onLoad);
++    }
++    // Paper end - CraftBukkit
 +
 +    public final void loadChunksForMoveAsync(net.minecraft.world.phys.AABB box, ca.spottedleaf.concurrentutil.util.Priority priority, java.util.function.Consumer<java.util.List<net.minecraft.world.level.chunk.ChunkAccess>> onLoad) { // Paper
 +        int minBlockX = Mth.floor(box.minX - 1.0E-7) - 3;
@@ -413,12 +430,13 @@
 +        io.papermc.paper.world.PaperWorldLoader.LoadedWorldData loadedWorldData
 +    ) {
 +        this(server, executor, levelStorage, loadedWorldData.levelOverrides(), dimension, levelStem, customSpawners, tickTime, env, gen, biomeProvider, loadedWorldData.bukkitName(), loadedWorldData.uuid());
-+        this.typeKey = typeKey;
++        this.typeKey = typeKey; // Paper - CraftBukkit
++        this.worldGenSettings = worldGenSettings; // Paper - CraftBukkit
 +    }
  
      public ServerLevel(
          MinecraftServer server,
-@@ -232,14 +_,46 @@
+@@ -232,14 +_,47 @@
          ResourceKey<Level> dimension,
          LevelStem levelStem,
          List<CustomSpawner> customSpawners,
@@ -433,6 +451,7 @@
 -        super(levelData, dimension, server.registryAccess(), levelStem.type(), false, server.getMaxChainedNeighborUpdates());
 +        // Neo: set seed override asap because things like the chunk cache constructor check level.getSeed()
 +        this.seedOverride = levelStem.seedOverride();
++        this.typeKey = net.minecraft.core.registries.Registries.levelToLevelStem(dimension); // Paper - CraftBukkit
 +        super(levelData, dimension, server.registryAccess(), levelStem.type(), false, server.getMaxChainedNeighborUpdates(),
 +            () -> server.paperConfigurations.createWorldConfig(io.papermc.paper.configuration.PaperConfigurations.createWorldContextMap(server, dimension, new net.minecraft.world.level.gamerules.GameRules(server.getWorldData().enabledFeatures(), server.getDataStorage().computeIfAbsent(net.minecraft.world.level.gamerules.GameRuleMap.TYPE)))), // Paper - create paper world configs
 +            bukkitName, env, org.bukkit.craftbukkit.util.CraftNamespacedKey.fromMinecraft(dimension.identifier())); // Purpur - Purpur config files
@@ -468,7 +487,7 @@
          boolean syncWrites = server.forceSynchronousWrites();
          DataFixer fixerUpper = server.getFixerUpper();
          EntityPersistentStorage<Entity> entityStorage = new EntityStorage(
-@@ -264,14 +_,17 @@
+@@ -264,23 +_,29 @@
              server.getPlayerList().getViewDistance(),
              server.getPlayerList().getSimulationDistance(),
              syncWrites,
@@ -488,9 +507,10 @@
          this.raids = this.getDataStorage().computeIfAbsent(Raids.TYPE);
          if (!server.isSingleplayer()) {
              levelData.setGameType(server.getDefaultGameType());
-@@ -279,8 +_,10 @@
+         }
  
          WorldGenSettings worldGenSettings = server.getWorldGenSettings();
++        this.worldGenSettings = worldGenSettings; // Paper - CraftBukkit
          WorldOptions options = worldGenSettings.options();
 -        long seed = options.seed();
 +        // Neo: use the seed override here too
@@ -816,7 +836,22 @@
          }
      }
  
-@@ -832,16 +_,24 @@
+@@ -828,20 +_,39 @@
+         }
+     }
+ 
++    // Paper start - log detailed entity tick information
++    static final java.util.concurrent.atomic.AtomicReference<Entity> currentlyTickingEntity = new java.util.concurrent.atomic.AtomicReference<>();
++
++    public static List<Entity> getCurrentlyTickingEntities() {
++        Entity ticking = currentlyTickingEntity.get();
++        List<Entity> ret = java.util.Arrays.asList(ticking == null ? new Entity[0] : new Entity[]{ticking});
++
++        return ret;
++    }
++    // Paper end - log detailed entity tick information
++
+     public void tickNonPassenger(Entity entity) {
          ProfilerFiller profiler = Profiler.get();
          profiler.push(entity.typeHolder()::getRegisteredName);
          profiler.incrementCounter("tickNonPassenger");

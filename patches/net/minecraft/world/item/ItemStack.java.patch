@@ -135,7 +135,7 @@
              return 0;
          } else {
              return amount > 0 ? EnchantmentHelper.processDurabilityChange(level, this, amount) : amount;
-@@ -470,7 +_,12 @@
+@@ -470,13 +_,23 @@
      }
  
      private void applyDamage(int newDamage, @Nullable ServerPlayer player, Consumer<ItemStack> onBreak) {
@@ -149,6 +149,17 @@
              CriteriaTriggers.ITEM_DURABILITY_CHANGED.trigger(player, this, newDamage);
          }
  
+         this.setDamageValue(newDamage);
+         if (this.isBroken()) {
+             ItemStack broken = this.copy();
++            // CraftBukkit start - Check for item breaking
++            if (this.getCount() == 1 && entity instanceof final ServerPlayer serverPlayer) {
++                org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerItemBreakEvent(serverPlayer, this);
++            }
++            // CraftBukkit end
+             this.shrink(1);
+             onBreak.accept(broken);
+         }
 @@ -489,7 +_,26 @@
                  return;
              }

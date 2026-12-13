@@ -17,6 +17,49 @@
  
      protected AbstractCubeMob(EntityType<? extends AbstractCubeMob> type, Level level) {
          super(type, level);
+@@ -58,6 +_,10 @@
+ 
+     @Override
+     protected void registerGoals() {
++        // Purpur start - Ridables
++        this.goalSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this));
++        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this));
++        // Purpur end - Ridables
+         this.goalSelector.addGoal(1, new AbstractCubeMob.CubeMobFloatGoal(this));
+         this.goalSelector.addGoal(4, new AbstractCubeMob.CubeMobRandomDirectionGoal(this));
+         this.goalSelector.addGoal(5, new AbstractCubeMob.CubeMobKeepOnJumpingGoal(this));
+@@ -92,6 +_,31 @@
+         this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(actualSize * actualSize);
+     }
+ 
++    // Purpur start - Configurable entity base attributes
++    protected abstract String getMaxHealthEquation();
++
++    protected abstract String getAttackDamageEquation();
++
++    protected abstract java.util.Map<Integer, Double> getMaxHealthCache();
++
++    protected abstract java.util.Map<Integer, Double> getAttackDamageCache();
++
++    protected double getFromCache(java.util.function.Supplier<String> equation, java.util.function.Supplier<java.util.Map<Integer, Double>> cache, java.util.function.Supplier<Double> defaultValue) {
++        int size = getSize();
++        Double value = cache.get().get(size);
++        if (value == null) {
++            try {
++                value = ((Number) scriptEngine.eval("let size = " + size + "; " + equation.get())).doubleValue();
++            } catch (javax.script.ScriptException e) {
++                e.printStackTrace();
++                value = defaultValue.get();
++            }
++            cache.get().put(size, value);
++        }
++        return value;
++    }
++    // Purpur end - Configurable entity base attributes
++
+     public int getSize() {
+         return this.entityData.get(ID_SIZE);
+     }
 @@ -125,6 +_,8 @@
              float size = this.getDimensions(this.getPose()).width() * 2.0F;
              float radius = size / 2.0F;

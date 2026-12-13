@@ -321,8 +321,23 @@ public final class FeatureHooks {
 
         for (final org.apache.logging.log4j.core.Appender appender : context.getConfiguration().getAppenders().values()) {
             if (appender instanceof org.apache.logging.log4j.core.appender.AsyncAppender asyncAppender) {
-                final boolean flushed = asyncAppender.flush(100, java.util.concurrent.TimeUnit.MILLISECONDS);
-                if (!flushed) {
+                // Paper: log4j 2.26 does not expose an explicit flush on AsyncAppender, so drain the
+                // async queue first and then flush the downstream output streams directly.
+                final long deadline = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(100L);
+                while (asyncAppender.getQueueSize() > 0 && System.nanoTime() < deadline) {
+                    try {
+                        Thread.sleep(1L);
+                    } catch (final InterruptedException ignored) {
+                        Thread.currentThread().interrupt();
+                        break;
+                    }
+                }
+                for (final org.apache.logging.log4j.core.Appender child : asyncAppender.getAppenders()) {
+                    if (child instanceof org.apache.logging.log4j.core.appender.AbstractOutputStreamAppender<?> outputStreamAppender) {
+                        outputStreamAppender.getManager().flush();
+                    }
+                }
+                if (asyncAppender.getQueueSize() > 0) {
                     net.minecraft.server.MinecraftServer.LOGGER.warn("Failed to flush log messages before plugin unload.");
                 }
             }

@@ -9,19 +9,28 @@
      public static final IntegerProperty AGE = BlockStateProperties.AGE_15;
      private static final VoxelShape SHAPE = Block.column(12.0, 0.0, 16.0);
  
-@@ -50,8 +_,12 @@
+@@ -48,12 +_,17 @@
+                 height++;
+             }
  
-             if (height < 3) {
+-            if (height < 3) {
++            if (height < level.paperConfig().maxGrowthHeight.reeds) { // Paper - Configurable cactus/bamboo/reed growth height
                  int age = state.getValue(AGE);
+-                if (age == 15) {
+-                    level.setBlockAndUpdate(pos.above(), this.defaultBlockState());
++                int modifier = level.paperConfig().growthModifiers.cane; // Spigot - SPIGOT-7159: Better modifier resolution
 +                if (!net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos, state, true)) {
 +                    return;
 +                }
-                 if (age == 15) {
-                     level.setBlockAndUpdate(pos.above(), this.defaultBlockState());
++                if (age >= 15 || (modifier != 100 && random.nextFloat() < (modifier / (100.0F * 16)))) { // Spigot - SPIGOT-7159: Better modifier resolution
++                    org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockGrowEvent(level, pos.above(), this.defaultBlockState(), Block.UPDATE_ALL); // CraftBukkit
 +                    net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, pos.above(), this.defaultBlockState());
                      level.setBlock(pos, state.setValue(AGE, 0), 260);
-                 } else {
+-                } else {
++                } else if (modifier == 100 || random.nextFloat() < (modifier / (100.0F * 16))) { // Spigot - SPIGOT-7159: Better modifier resolution
                      level.setBlock(pos, state.setValue(AGE, age + 1), 260);
+                 }
+             }
 @@ -79,19 +_,25 @@
      }
  

@@ -21,7 +21,7 @@
      private int skyDarken;
      protected int randValue = RandomSource.createThreadLocalInstance().nextInt();
      protected final int addend = 1013904223;
-@@ -130,6 +_,90 @@
+@@ -130,6 +_,91 @@
      private final PalettedContainerFactory palettedContainerFactory;
      private long subTickCount;
  
@@ -91,6 +91,7 @@
 +    }
 +    // Purpur end
 +    public static @org.jspecify.annotations.Nullable BlockPos lastPhysicsProblem;
++    public final java.util.Map<ServerExplosion.CacheKey, Float> explosionDensityCache = new java.util.HashMap<>(); // Paper - Optimize explosions
 +    public java.util.ArrayDeque<net.minecraft.world.level.block.RedstoneTorchBlock.Toggle> redstoneUpdateInfos;
 +    // CraftBukkit end
 +    /// Neo: holds the order in which neighbor updates should be triggered
@@ -303,12 +304,50 @@
  
      @Override
      public @Nullable ChunkAccess getChunk(int chunkX, int chunkZ, ChunkStatus status, boolean loadOrGenerate) {
-@@ -215,11 +_,33 @@
+@@ -209,17 +_,77 @@
+ 
+     @Override
+     public boolean setBlock(BlockPos pos, BlockState blockState, @Block.UpdateFlags int updateFlags, int updateLimit) {
++        // CraftBukkit start - tree generation
++        if (this.captureTreeGeneration) {
++            // Paper start - Protect Bedrock and End Portal/Frames from being destroyed
++            BlockState type = getBlockState(pos);
++            if (!type.isDestroyable()) return false;
++            // Paper end - Protect Bedrock and End Portal/Frames from being destroyed
++            CraftBlockState blockstate = this.capturedBlockStates.get(pos);
++            if (blockstate == null) {
++                blockstate = org.bukkit.craftbukkit.block.CapturedBlockState.getTreeBlockState(this, pos, updateFlags);
++                this.capturedBlockStates.put(pos.immutable(), blockstate);
++            }
++            blockstate.setBlock(blockState);
++            blockstate.setFlags(updateFlags);
++            return true;
++        }
++        // CraftBukkit end
+         if (!this.isInValidBounds(pos)) {
+             return false;
+         }
  
          LevelChunk chunk = this.getChunkAt(pos);
          Block block = blockState.getBlock();
 +
 +        pos = pos.immutable(); // Neo - prevent mutable BlockPos leaks
++
++        // CraftBukkit start - capture blockstates
++        boolean captured = false;
++        if (this.captureBlockStates) {
++            final CraftBlockState snapshot;
++            if (!this.capturedBlockStates.containsKey(pos)) {
++                snapshot = (CraftBlockState) org.bukkit.craftbukkit.block.CraftBlock.at(this, pos).getState(); // Paper - use CB getState to get a suitable snapshot
++                this.capturedBlockStates.put(pos.immutable(), snapshot);
++                captured = true;
++            } else {
++                snapshot = this.capturedBlockStates.get(pos);
++            }
++            snapshot.setFlags(updateFlags); // Paper - always set the flag of the most recent call to mitigate issues with multiple update at the same pos with different flags
++        }
++        // CraftBukkit end - capture blockstates
++
 +        net.neoforged.neoforge.common.util.BlockSnapshot blockSnapshot = null;
 +        if (this.captureBlockSnapshots && !this.isClientSide) {
 +            blockSnapshot = net.neoforged.neoforge.common.util.BlockSnapshot.create(this.dimension, this, pos, updateFlags);
@@ -320,11 +359,17 @@
 +            if (blockSnapshot != null) {
 +                this.capturedBlockSnapshots.remove(blockSnapshot);
 +            }
++            // CraftBukkit start - remove blockstate if failed (or the same)
++            if (this.captureBlockStates && captured) {
++                this.capturedBlockStates.remove(pos);
++            }
++            // CraftBukkit end
              return false;
          }
  
 +        // Neo: Don't notify clients or update physics while capturing blockstates
-+        if (blockSnapshot == null) {
++        // Paper: the CraftBukkit blockstate capture suppresses the same notifications
++        if (blockSnapshot == null && !this.captureBlockStates) {
 +            this.markAndNotifyBlock(pos, chunk, oldState, blockState, updateFlags, updateLimit);
 +        }
 +
@@ -358,7 +403,18 @@
      }
  
      public void updatePOIOnBlockStateChange(BlockPos pos, BlockState oldState, BlockState newState) {
-@@ -268,13 +_,37 @@
+@@ -263,18 +_,52 @@
+ 
+     @Override
+     public boolean destroyBlock(BlockPos pos, boolean dropResources, @Nullable Entity breaker, int updateLimit) {
++        return this.destroyBlock(pos, dropResources, breaker, updateLimit, null); // Paper - Add BlockBreakBlockEvent
++    }
++
++    // Paper start - Add BlockBreakBlockEvent
++    @Override
++    public boolean destroyBlock(BlockPos pos, boolean dropResources, @Nullable Entity breaker, int updateLimit, @Nullable BlockPos source) {
+         BlockState blockState = this.getBlockState(pos);
+         if (blockState.isAir()) {
              return false;
          }
  
@@ -371,7 +427,7 @@
 +        boolean hasListeners = com.destroystokyo.paper.event.block.BlockDestroyEvent.getHandlerList().getRegisteredListeners().length > 0;
 +        int xp = 0;
 +        if (hasListeners) {
-+            xp = blockState.getExpDrop(this, pos, blockEntity, breaker, ItemStack.EMPTY);
++            xp = blockState.getBlock().getExpDrop(blockState, (ServerLevel) this, pos, ItemStack.EMPTY, true);
 +            com.destroystokyo.paper.event.block.BlockDestroyEvent event = new com.destroystokyo.paper.event.block.BlockDestroyEvent(org.bukkit.craftbukkit.block.CraftBlock.at(this, pos), fluidState.createLegacyBlock().asBlockData(), effectType.asBlockData(), xp, dropResources);
 +            if (!event.callEvent()) {
 +                return false;
@@ -389,11 +445,15 @@
          if (dropResources) {
 -            BlockEntity blockEntity = blockState.hasBlockEntity() ? this.getBlockEntity(pos) : null;
 -            Block.dropResources(blockState, this, pos, blockEntity, breaker, ItemStack.EMPTY);
-+            if (hasListeners) {
++            // Paper start - Add BlockBreakBlockEvent
++            if (source != null) {
++                Block.dropResources(blockState, this, pos, blockEntity, source);
++            } else if (hasListeners) {
 +                Block.dropResources(blockState, this, pos, blockEntity, breaker, ItemStack.EMPTY, xp); // Paper - Properly handle xp dropping
 +            } else {
 +                Block.dropResources(blockState, this, pos, blockEntity, breaker, ItemStack.EMPTY);
 +            }
++            // Paper end - Add BlockBreakBlockEvent
          }
  
 -        FluidState fluidState = this.getFluidState(pos);
@@ -503,6 +563,18 @@
                  ? null
                  : this.getChunkAt(pos).getBlockEntity(pos, LevelChunk.EntityCreationType.IMMEDIATE);
          }
+@@ -617,6 +_,11 @@
+     public void setBlockEntity(BlockEntity blockEntity) {
+         BlockPos pos = blockEntity.getBlockPos();
+         if (this.isInValidBounds(pos)) {
++            // CraftBukkit start
++            if (this.captureBlockStates) {
++                this.capturedBlockEntities.put(pos.immutable(), blockEntity);
++            }
++            // CraftBukkit end
+             this.getChunkAt(pos).addAndRegisterBlockEntity(blockEntity);
+         }
+     }
 @@ -625,6 +_,8 @@
          if (this.isInValidBounds(pos)) {
              this.getChunkAt(pos).removeBlockEntity(pos);
@@ -605,6 +677,19 @@
                          this.neighborChanged(state, relativePos, changedBlock, null, false);
                      }
                  }
+@@ -953,6 +_,12 @@
+         return this.dimension;
+     }
+ 
++    // Paper start - CraftBukkit - getTypeKey()
++    public ResourceKey<net.minecraft.world.level.dimension.LevelStem> getTypeKey() {
++        return net.minecraft.core.registries.Registries.levelToLevelStem(this.dimension);
++    }
++    // Paper end - CraftBukkit - getTypeKey()
++
+     @Override
+     public RandomSource getRandom() {
+         return this.random;
 @@ -980,7 +_,7 @@
          return false;
      }

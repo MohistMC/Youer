@@ -248,7 +248,7 @@
 +        if (itemStack.getItem() instanceof net.minecraft.world.item.MapItem) {
 +            final net.minecraft.world.level.saveddata.maps.MapItemSavedData data = net.minecraft.world.item.MapItem.getSavedData(itemStack, this.level());
 +            if (data != null) {
-+                data.tickCarriedBy(this, itemStack, null);
++                data.tickCarriedBy(this, itemStack);
 +            }
 +        }
 +    }
@@ -526,7 +526,7 @@
                          }
  
                          this.attackVisualEffects(entity, criticalAttack, sweepAttack, fullStrengthAttack, false, magicBoost);
-@@ -1006,6 +_,8 @@
+@@ -1006,12 +_,27 @@
  
                  this.postPiercingAttack();
              }
@@ -535,6 +535,27 @@
          }
      }
  
+     private void playServerSideSound(SoundEvent sound) {
+-        this.level().playSound(null, this.getX(), this.getY(), this.getZ(), sound, this.getSoundSource());
+-    }
++        sendSoundEffect(this, this.getX(), this.getY(), this.getZ(), sound, this.getSoundSource()); // Paper - send while respecting visibility
++    }
++
++    // Paper start - send while respecting visibility
++    private static void sendSoundEffect(Player fromEntity, double x, double y, double z, SoundEvent soundEffect, SoundSource soundCategory) {
++        sendSoundEffect(fromEntity, x, y, z, soundEffect, soundCategory, 1.0F, 1.0F);
++    }
++
++    private static void sendSoundEffect(Player fromEntity, double x, double y, double z, SoundEvent soundEffect, SoundSource soundCategory, float volume, float pitch) {
++        fromEntity.level().playSound(fromEntity, x, y, z, soundEffect, soundCategory, volume, pitch); // This will not send the effect to the entity itself
++        if (fromEntity instanceof ServerPlayer serverPlayer) {
++            serverPlayer.connection.send(new net.minecraft.network.protocol.game.ClientboundSoundPacket(net.minecraft.core.registries.BuiltInRegistries.SOUND_EVENT.wrapAsHolder(soundEffect), soundCategory, x, y, z, volume, pitch, fromEntity.random.nextLong()));
++        }
++    }
++    // Paper end - send while respecting visibility
+ 
+     private DamageSource createAttackSource(ItemStack attackingItemStack) {
+         return attackingItemStack.getDamageSource(this);
 @@ -1021,18 +_,19 @@
          return !entity.isAttackable() ? true : entity.skipAttackInteraction(this);
      }
@@ -823,7 +844,7 @@
          if (this.experienceLevel < 0) {
              this.experienceLevel = 0;
              this.experienceProgress = 0.0F;
-@@ -1544,6 +_,12 @@
+@@ -1544,6 +_,13 @@
      }
  
      public void giveExperienceLevels(int amount) {
@@ -833,9 +854,27 @@
 +        }
 +        amount = event.getLevels();
 +
++        int oldLevel = this.experienceLevel; // CraftBukkit
          this.experienceLevel = IntMath.saturatedAdd(this.experienceLevel, amount);
          if (this.experienceLevel < 0) {
              this.experienceLevel = 0;
+@@ -1553,9 +_,15 @@
+ 
+         if (amount > 0 && this.experienceLevel % 5 == 0 && this.lastLevelUpTime < this.tickCount - 100.0F) {
+             float vol = this.experienceLevel > 30 ? 1.0F : this.experienceLevel / 30.0F;
+-            this.level().playSound(null, this.getX(), this.getY(), this.getZ(), SoundEvents.PLAYER_LEVELUP, this.getSoundSource(), vol * 0.75F, 1.0F);
++            Player.sendSoundEffect(this, this.getX(), this.getY(), this.getZ(), SoundEvents.PLAYER_LEVELUP, this.getSoundSource(), vol * 0.75F, 1.0F); // Paper - send while respecting visibility
+             this.lastLevelUpTime = this.tickCount;
+         }
++
++        // CraftBukkit start
++        if (oldLevel != this.experienceLevel) {
++            org.bukkit.craftbukkit.event.CraftEventFactory.callPlayerLevelChangeEvent((org.bukkit.entity.Player) this.getBukkitEntity(), oldLevel, this.experienceLevel);
++        }
++        // CraftBukkit end
+     }
+ 
+     public int getXpNeededForNextLevel() {
 @@ -1567,15 +_,23 @@
      }
  

@@ -6,6 +6,7 @@ import io.papermc.paper.world.saveddata.PaperWorldMetadata;
 import io.papermc.paper.world.saveddata.PaperWorldPDC;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Locale;
 import java.util.UUID;
 import net.minecraft.core.Registry;
@@ -151,7 +152,8 @@ public record PaperWorldLoader(MinecraftServer server, String levelId) {
             : loadWorldGenSettings(
             this.server.storageSource,
             this.server.worldLoaderContext.datapackWorldRegistries(),
-            loading.info().dimensionKey()
+            loading.info().dimensionKey(),
+            this.server.getWorldGenSettings()
         );
         final var worldDataAndGenSettings = new LevelDataAndDimensions.WorldDataAndGenSettings(this.server.getWorldData(), worldGenSettings);
 
@@ -175,8 +177,14 @@ public record PaperWorldLoader(MinecraftServer server, String levelId) {
     }
 
     public static WorldGenSettings loadWorldGenSettings(
-        final LevelStorageSource.LevelStorageAccess access, final net.minecraft.core.HolderLookup.Provider registryAccess, final ResourceKey<Level> dimension
+        final LevelStorageSource.LevelStorageAccess access, final net.minecraft.core.HolderLookup.Provider registryAccess, final ResourceKey<Level> dimension,
+        final WorldGenSettings fallback
     ) {
+        final Path dataLocation = WorldGenSettings.TYPE.id().withSuffix(".dat")
+            .resolveAgainst(access.getDimensionPath(dimension).resolve(LevelResource.DATA.id()));
+        if (Files.notExists(dataLocation, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+            return fallback;
+        }
         return LevelStorageSource.readExistingSavedData(access, dimension, registryAccess, WorldGenSettings.TYPE)
             .getOrThrow(err -> new IllegalStateException("Unable to read or access the world gen settings file for dimension " + dimension.identifier() + ". " + err));
     }

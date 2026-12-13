@@ -11,7 +11,7 @@
      private final Thread runningThread;
      private boolean closed;
  
-@@ -27,10 +_,48 @@
+@@ -27,11 +_,67 @@
  
      public <T extends PacketListener & PacketProcessor.Handler> void scheduleIfPossible(T listener, Packet<? super T> packet) {
          if (this.closed) {
@@ -44,6 +44,7 @@
 +        }
 +
 +        task.handle();
++        totalMainThreadPacketsProcessed.incrementAndGet(); // Paper - detailed watchdog information
 +        return true;
 +    }
 +    // Paper end - improve tick loop
@@ -54,11 +55,31 @@
 +    public void scheduleIfPossible(Runnable task) {
 +        if (this.closed) {
              throw new RejectedExecutionException("Server already shutting down");
-+        } else {
-+            this.packetsToBeHandled.add(new net.neoforged.neoforge.network.handling.QueuedPacket.CustomPayload(task));
-         }
+-        }
 -
 -        this.packetsToBeHandled.add(new PacketProcessor.ListenerAndPacket<>(listener, packet));
-     }
+-    }
++        } else {
++            this.packetsToBeHandled.add(new net.neoforged.neoforge.network.handling.QueuedPacket.CustomPayload(task));
++        }
++    }
++
++    // Paper start - detailed watchdog information
++    static final java.util.concurrent.atomic.AtomicLong totalMainThreadPacketsProcessed = new java.util.concurrent.atomic.AtomicLong();
++
++    public static long getTotalProcessedPackets() {
++        return totalMainThreadPacketsProcessed.get();
++    }
++
++    public static java.util.List<PacketListener> getCurrentPacketProcessors() {
++        java.util.List<PacketListener> listeners = new java.util.ArrayList<>(4);
++        for (PacketListener listener : packetProcessing) {
++            listeners.add(listener);
++        }
++
++        return listeners;
++    }
++    // Paper end - detailed watchdog information
  
      public void processQueuedPackets() {
+         if (!this.closed) {

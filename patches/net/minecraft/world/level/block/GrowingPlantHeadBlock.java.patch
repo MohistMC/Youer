@@ -1,18 +1,40 @@
 --- a/net/minecraft/world/level/block/GrowingPlantHeadBlock.java
 +++ b/net/minecraft/world/level/block/GrowingPlantHeadBlock.java
-@@ -40,10 +_,11 @@
+@@ -40,13 +_,32 @@
  
      @Override
      protected void randomTick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
 -        if (state.getValue(AGE) < 25 && random.nextDouble() < this.growPerTickProbability) {
-+        if (state.getValue(AGE) < 25 && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos.relative(this.growthDirection), state, random.nextDouble() < this.growPerTickProbability)) {
++        // Spigot start
++        int modifier = 100;
++        if (this == Blocks.KELP) {
++            modifier = level.paperConfig().growthModifiers.kelp;
++        } else if (this == Blocks.TWISTING_VINES) {
++            modifier = level.paperConfig().growthModifiers.twistingVines;
++        } else if (this == Blocks.WEEPING_VINES) {
++            modifier = level.paperConfig().growthModifiers.weepingVines;
++        } else if (this == Blocks.CAVE_VINES) {
++            modifier = level.paperConfig().growthModifiers.caveVines;
++        }
++        if (state.getValue(AGE) < 25 && net.neoforged.neoforge.common.CommonHooks.canCropGrow(level, pos.relative(this.growthDirection), state, random.nextDouble() < ((modifier / 100.0) * this.growPerTickProbability))) { // Spigot - SPIGOT-7159: Better modifier resolution
++            // Spigot end
              BlockPos growthPos = pos.relative(this.growthDirection);
              if (this.canGrowInto(level.getBlockState(growthPos))) {
-                 level.setBlockAndUpdate(growthPos, this.getGrowIntoState(state, level.getRandom()));
+-                level.setBlockAndUpdate(growthPos, this.getGrowIntoState(state, level.getRandom()));
++                org.bukkit.craftbukkit.event.CraftEventFactory.handleBlockSpreadEvent(level, pos, growthPos, this.getGrowIntoState(state, level.getRandom(), level), Block.UPDATE_ALL); // CraftBukkit // Paper - Fix Spigot growth modifiers
 +                net.neoforged.neoforge.common.CommonHooks.fireCropGrowPost(level, growthPos, level.getBlockState(growthPos));
              }
          }
      }
++
++    // Paper start - Fix Spigot growth modifiers
++    protected BlockState getGrowIntoState(BlockState state, RandomSource random, @org.jspecify.annotations.Nullable Level level) {
++        return this.getGrowIntoState(state, random);
++    }
++    // Paper end - Fix Spigot growth modifiers
+ 
+     protected BlockState getGrowIntoState(BlockState growFromState, RandomSource random) {
+         return growFromState.cycle(AGE);
 @@ -112,19 +_,19 @@
      public boolean isBonemealSuccess(Level level, RandomSource random, BlockPos pos, BlockState state, BonemealSource source) {
          return true;

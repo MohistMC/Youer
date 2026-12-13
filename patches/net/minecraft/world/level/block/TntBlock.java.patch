@@ -16,27 +16,31 @@
      public TntBlock(BlockBehaviour.Properties properties) {
          super(properties);
          this.registerDefaultState(this.defaultBlockState().setValue(UNSTABLE, false));
-@@ -45,7 +_,8 @@
+@@ -45,23 +_,33 @@
      @Override
      protected void onPlace(BlockState state, Level level, BlockPos pos, BlockState oldState, boolean movedByPiston) {
          if (!oldState.is(state.getBlock())) {
 -            if (level.hasNeighborSignal(pos) && prime(level, pos)) {
 +            // Neo: allow subclasses to override TNT priming
-+            if (level.hasNeighborSignal(pos) && this.onCaughtFire(state, level, pos, null, null, ItemStack.EMPTY)) {
++            // CraftBukkit start - TNTPrimeEvent
++            if (level.hasNeighborSignal(pos) && this.onCaughtFire(state, level, pos, null, null, ItemStack.EMPTY, PrimeCause.REDSTONE)) {
                  level.removeBlock(pos, false);
              }
++            // CraftBukkit end
          }
-@@ -53,7 +_,8 @@
+     }
  
      @Override
      protected void neighborChanged(BlockState state, Level level, BlockPos pos, Block block, @Nullable Orientation orientation, boolean movedByPiston) {
 -        if (level.hasNeighborSignal(pos) && prime(level, pos)) {
 +        // Neo: allow subclasses to override TNT priming
-+        if (level.hasNeighborSignal(pos) && this.onCaughtFire(state, level, pos, null, null, ItemStack.EMPTY)) {
++        // CraftBukkit start - TNTPrimeEvent
++        if (level.hasNeighborSignal(pos) && this.onCaughtFire(state, level, pos, null, null, ItemStack.EMPTY, PrimeCause.REDSTONE)) {
              level.removeBlock(pos, false);
          }
++        // CraftBukkit end
      }
-@@ -61,7 +_,11 @@
+ 
      @Override
      public BlockState playerWillDestroy(Level level, BlockPos pos, BlockState state, Player player) {
          if (!level.isClientSide() && !player.getAbilities().instabuild && state.getValue(UNSTABLE)) {
@@ -44,12 +48,12 @@
 +            // CraftBukkit start - TNTPrimeEvent
 +            if (org.bukkit.craftbukkit.event.CraftEventFactory.callTNTPrimeEvent(level, pos, PrimeCause.BLOCK_BREAK, player, null)) {
 +                onCaughtFire(state, level, pos, null, null, ItemStack.EMPTY);
-+            }
++            } // CraftBukkit - TNTPrimeEvent
 +            // CraftBukkit end
          }
  
          return super.playerWillDestroy(level, pos, state, player);
-@@ -76,10 +_,14 @@
+@@ -76,17 +_,37 @@
          }
      }
  
@@ -62,15 +66,39 @@
 +    /// @deprecated Neo: use [net.neoforged.neoforge.common.extensions.IBlockStateExtension#onCaughtFire(Level,BlockPos,net.minecraft.core.Direction,LivingEntity,ItemStack)] instead
 +    @Deprecated
      public static boolean prime(Level level, BlockPos pos, @Nullable LivingEntity source, ItemStack itemStack) {
++        // Paper start
++        return prime(level, pos, source, itemStack, () -> true);
++    }
++
++    public static boolean prime(Level level, BlockPos pos, java.util.function.BooleanSupplier event) {
++        return prime(level, pos, null, ItemStack.EMPTY, event);
++    }
++
++    public static boolean prime(Level level, BlockPos pos, ItemStack itemStack, java.util.function.BooleanSupplier event) {
++        return prime(level, pos, null, itemStack, event);
++    }
++
++    public static boolean prime(Level level, BlockPos pos, @Nullable LivingEntity source, ItemStack itemStack, java.util.function.BooleanSupplier event) {
++        // Paper end
          if (!(level instanceof ServerLevel serverLevel && serverLevel.getGameRules().get(GameRules.TNT_EXPLODES))) {
              return false;
-@@ -104,7 +_,8 @@
+         } else if (source instanceof Player player
+             && player.gameMode() == GameType.ADVENTURE
+             && !itemStack.canBreakBlockInAdventureMode(new BlockInWorld(level, pos, false))) {
+             return false;
++        } else if (!event.getAsBoolean()) { // Paper - event supplier
++            return false; // Paper - event supplier
+         } else {
+             PrimedTnt tnt = new PrimedTnt(level, pos.getX() + 0.5, pos.getY(), pos.getZ() + 0.5, source);
+             level.addFreshEntity(tnt);
+@@ -104,7 +_,9 @@
              return super.useItemOn(itemStack, state, level, pos, player, hand, hitResult);
          }
  
 -        if (prime(level, pos, player, itemStack)) {
 +        // Neo: allow subclasses to override TNT priming
-+        if (this.onCaughtFire(state, level, pos, hitResult.getDirection(), player, itemStack)) {
++        // CraftBukkit start - TNTPrimeEvent
++        if (this.onCaughtFire(state, level, pos, hitResult.getDirection(), player, itemStack, PrimeCause.PLAYER)) {
              level.setBlock(pos, Blocks.AIR.defaultBlockState(), 11);
              Item item = itemStack.getItem();
              if (itemStack.is(Items.FLINT_AND_STEEL)) {
@@ -88,7 +116,7 @@
                      owner instanceof LivingEntity livingEntity ? livingEntity : null,
                      projectile instanceof AbstractArrow arr ? arr.getPickupItemStackOrigin() : ItemStack.EMPTY
                  )) {
-@@ -150,5 +_,11 @@
+@@ -150,5 +_,21 @@
      @Override
      protected void createBlockStateDefinition(StateDefinition.Builder<Block, BlockState> builder) {
          builder.add(UNSTABLE);
@@ -97,6 +125,16 @@
 +    /// Neo: handle TNT ignition
 +    @Override
 +    public boolean onCaughtFire(BlockState state, Level world, BlockPos pos, net.minecraft.core.@Nullable Direction face, @Nullable LivingEntity igniter, ItemStack ignitionItem) {
-+        return prime(world, pos, igniter, ignitionItem);
++        return this.onCaughtFire(state, world, pos, face, igniter, ignitionItem, null);
++    }
++
++    /// Paper: overload allowing the caller to specify the [PrimeCause] of the priming
++    public boolean onCaughtFire(BlockState state, Level world, BlockPos pos, net.minecraft.core.@Nullable Direction face, @Nullable LivingEntity igniter, ItemStack ignitionItem, @Nullable PrimeCause cause) {
++        if (cause == null) {
++            return prime(world, pos, igniter, ignitionItem);
++        }
++        // CraftBukkit start - TNTPrimeEvent
++        return prime(world, pos, igniter, ignitionItem, () -> org.bukkit.craftbukkit.event.CraftEventFactory.callTNTPrimeEvent(world, pos, cause, igniter, null));
++        // CraftBukkit end
      }
  }

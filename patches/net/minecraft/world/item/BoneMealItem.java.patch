@@ -1,26 +1,30 @@
 --- a/net/minecraft/world/item/BoneMealItem.java
 +++ b/net/minecraft/world/item/BoneMealItem.java
-@@ -1,5 +_,6 @@
- package net.minecraft.world.item;
+@@ -34,13 +_,66 @@
  
-+import com.mohistmc.youer.feature.ban.bans.BanItem;
- import net.minecraft.core.BlockPos;
- import net.minecraft.core.Direction;
- import net.minecraft.core.Holder;
-@@ -38,9 +_,55 @@
+     @Override
+     public InteractionResult useOn(UseOnContext context) {
++        // CraftBukkit start - extract bonemeal application logic to separate, static method
++        return BoneMealItem.applyBonemeal(context);
++    }
++    public static InteractionResult applyBonemeal(final UseOnContext context) {
++        // CraftBukkit end
+         Level level = context.getLevel();
          BlockPos pos = context.getClickedPos();
          BlockPos relative = pos.relative(context.getClickedFace());
          ItemStack boneMealStack = context.getItemInHand();
 -        if (growCrop(boneMealStack, level, pos)) {
 +        net.minecraft.world.entity.player.Player player = context.getPlayer();
 +        // Paper start - fire StructureGrowEvent/BlockFertilizeEvent for player bone meal usage
++        // Note: Paper performs this capture in ItemStack#useOn; NeoForge owns that method here (CommonHooks#onPlaceItemIntoWorld),
++        // so the capture is kept at the bonemeal entry point instead. Level#setBlock populates capturedBlockStates while captureTreeGeneration is set.
 +        boolean bonemealApplied;
 +        if (player != null && !level.isClientSide() && level instanceof ServerLevel serverLevel) {
 +            serverLevel.captureTreeGeneration = true;
 +            java.util.List<org.bukkit.craftbukkit.block.CraftBlockState> capturedBlockStates;
 +            org.bukkit.TreeType treeType;
 +            try {
-+                bonemealApplied = applyBonemeal(boneMealStack, serverLevel, pos, player);
++                bonemealApplied = applyBonemeal(boneMealStack, level, pos, player);
 +            } finally {
 +                serverLevel.captureTreeGeneration = false;
 +
@@ -74,7 +78,7 @@
 +                }
                  if (!level.isClientSide()) {
 -                    boneMealStack.causeUseVibration(context.getPlayer(), GameEvent.ITEM_INTERACT_FINISH);
-+                    if (context.getPlayer() != null) boneMealStack.causeUseVibration(context.getPlayer(), GameEvent.ITEM_INTERACT_FINISH);
++                    if (context.getPlayer() != null) boneMealStack.causeUseVibration(context.getPlayer(), GameEvent.ITEM_INTERACT_FINISH); // CraftBukkit - SPIGOT-7518
                      level.levelEvent(1505, relative, 15);
                  }
  

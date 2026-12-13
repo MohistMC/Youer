@@ -54,7 +54,7 @@
          for (FormattedText part : this.decomposedParts) {
              Optional<T> result = part.visitUnbounded(output, currentStyle);
              if (result.isPresent()) {
-@@ -173,6 +_,9 @@
+@@ -173,13 +_,32 @@
          }
  
          return Optional.empty();
@@ -64,7 +64,18 @@
      }
  
      @Override
-@@ -180,6 +_,12 @@
+-    public <T> Optional<T> visitUnbounded(FormattedText.ContentConsumer<T> output) {
++    public <T> Optional<T> visitUnbounded(final FormattedText.ContentConsumer<T> output) {
++        // Paper start - Count visited parts
++        try {
++            return this.visitUnbounded(new TranslatableContentConsumer<>(output));
++        } catch (IllegalArgumentException ignored) {
++            return output.accept("...");
++        }
++        // Paper end - Count visited parts
++    }
++
++    private <T> Optional<T> visitUnbounded(final TranslatableContentConsumer<T> output) {
          this.decompose();
          int decomposedPartsSize = this.decomposedParts.size();
  
@@ -77,13 +88,36 @@
          for (int i = 0; i < decomposedPartsSize; i++) {
              Optional<T> result = this.decomposedParts.get(i).visitUnbounded(output);
              if (result.isPresent()) {
-@@ -188,6 +_,9 @@
+@@ -188,7 +_,31 @@
          }
  
          return Optional.empty();
+-    }
 +        } finally {
 +            net.neoforged.neoforge.common.util.InsertingContents.popTranslation();
 +        }
-     }
++    }
++
++    // Paper start - Count visited parts
++    private static final class TranslatableContentConsumer<T> implements FormattedText.ContentConsumer<T> {
++        private static final IllegalArgumentException NESTED_TOO_LONG = new IllegalArgumentException("Too long");
++
++        private final FormattedText.ContentConsumer<T> visitor;
++        private int visited;
++
++        private TranslatableContentConsumer(final FormattedText.ContentConsumer<T> visitor) {
++            this.visitor = visitor;
++        }
++
++        @Override
++        public Optional<T> accept(final String asString) {
++            if (this.visited++ > 32) {
++                throw NESTED_TOO_LONG;
++            }
++            return this.visitor.accept(asString);
++        }
++    }
++    // Paper end - Count visited parts
  
      @Override
+     public MutableComponent resolve(ResolutionContext context, int recursionDepth) throws CommandSyntaxException {
