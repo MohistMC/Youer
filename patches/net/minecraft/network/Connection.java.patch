@@ -18,7 +18,7 @@
      private final PacketFlow receiving;
      private volatile Connection.ClientboundDisconnectPacketType disconnectPacketType = Connection.ClientboundDisconnectPacketType.NONE;
 -    private final Queue<Consumer<Connection>> pendingActions = new ConcurrentLinkedQueue<>();
-+    private final Queue<Consumer<Connection>> pendingActions = new ConcurrentLinkedQueue<>(); // Paper - Optimize network
++    private final Queue<WrappedConsumer> pendingActions = new ConcurrentLinkedQueue<>(); // Paper - Optimize network
      public Channel channel;
      public SocketAddress address;
 +    // Spigot Start
@@ -424,13 +424,17 @@
 +
 +        // If we are on main, we are safe here in that nothing else should be processing queue off main anymore
 +        // But if we are not on main due to login/status, the parent is synchronized on packetQueue
-+        final java.util.Iterator<Consumer<Connection>> iterator = this.pendingActions.iterator();
++        final java.util.Iterator<WrappedConsumer> iterator = this.pendingActions.iterator();
 +        while (iterator.hasNext()) {
-+            final Consumer<Connection> queued = iterator.next(); // poll -> peek
++            final WrappedConsumer queued = iterator.next(); // poll -> peek
 +
 +            // Fix NPE (Spigot bug caused by handleDisconnection())
 +            if (queued == null) {
 +                return true;
++            }
++
++            if (queued.isConsumed()) {
++                continue;
 +            }
 +
 +            if (queued instanceof PacketSendAction packetSendAction) {
@@ -441,7 +445,9 @@
              }
 +
 +            iterator.remove();
-+            queued.accept(this);
++            if (queued.tryMarkConsumed()) {
++                queued.accept(this);
++            }
          }
 +        return true;
      }
@@ -621,7 +627,7 @@
      }
 +    public void clearPacketQueue() {
 +        final net.minecraft.server.level.ServerPlayer player = this.getPlayer();
-+        for (final Consumer<Connection> queuedAction : this.pendingActions) {
++        for (final WrappedConsumer queuedAction : this.pendingActions) {
 +            if (queuedAction instanceof PacketSendAction packetSendAction) {
 +                final Packet<?> packet = packetSendAction.packet;
 +                if (packet.hasFinishListener()) {
@@ -684,6 +690,7 @@
 +
 +    private static class WrappedConsumer implements Consumer<Connection> {
 +        private final Consumer<Connection> delegate;
++        private final java.util.concurrent.atomic.AtomicBoolean consumed = new java.util.concurrent.atomic.AtomicBoolean(false);
 +
 +        WrappedConsumer(Consumer<Connection> delegate) {
 +            this.delegate = delegate;
@@ -692,6 +699,14 @@
 +        @Override
 +        public void accept(Connection connection) {
 +            this.delegate.accept(connection);
++        }
++
++        public boolean tryMarkConsumed() {
++            return consumed.compareAndSet(false, true);
++        }
++
++        public boolean isConsumed() {
++            return consumed.get();
 +        }
 +    }
 +

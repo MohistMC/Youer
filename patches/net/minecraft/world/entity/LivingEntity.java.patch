@@ -148,16 +148,15 @@
              .add(Attributes.BELOW_NAME_DISTANCE);
      }
  
-@@ -380,7 +_,11 @@
+@@ -380,7 +_,10 @@
  
                  double scale = Math.min(0.2F + power / 15.0, 2.5);
                  int particles = (int)(150.0 * scale);
 -                level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, onState), x, y, z, particles, 0.0, 0.0, 0.0, 0.15F);
 +                // Neo: let the block control how particles are spawned when an entity falls onto it
-+                if (onState.addLandingEffects(level, pos, onState, this, particles)) {
-+                    return;
++                if (!onState.addLandingEffects(level, pos, onState, this, particles)) {
++                    level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, onState, pos), x, y, z, particles, 0.0, 0.0, 0.0, 0.15F);
 +                }
-+                level.sendParticles(new BlockParticleOption(ParticleTypes.BLOCK, onState, pos), x, y, z, particles, 0.0, 0.0, 0.0, 0.15F);
              }
          }
  
@@ -187,8 +186,24 @@
 -                        this.hurtServer(level, this.damageSources().drown(), 2.0F);
 +                        this.hurtServer(level, this.damageSources().drown(), (float) this.level().purpurConfig.damageFromDrowning); // Purpur - Drowning Settings
                      }
-                 } else if (this.getAirSupply() < this.getMaxAirSupply() && MobEffectUtil.shouldEffectsRefillAirsupply(this)) {
-                     this.setAirSupply(this.increaseAirSupply(this.getAirSupply()));
+                } else if (this.getAirSupply() < this.getMaxAirSupply() && MobEffectUtil.shouldEffectsRefillAirsupply(this)) {
+                    this.setAirSupply(this.increaseAirSupply(this.getAirSupply()));
+@@ -463,6 +_,15 @@
+                 if (dist < 0.0) {
+                     double damagePerBlock = level.getWorldBorder().getDamagePerBlock();
+                     if (damagePerBlock > 0.0) {
++                        // Purpur start - Add option to teleport to spawn if outside world border
++                        if (this.level().purpurConfig.teleportIfOutsideBorder && this instanceof ServerPlayer serverPlayer) {
++                            ServerLevel respawnLevel = serverPlayer.level().getServer().findRespawnDimension();
++                            net.minecraft.world.level.storage.LevelData.RespawnData respawnData = respawnLevel.getRespawnData();
++                            Vec3 spawnPos = Vec3.atBottomCenterOf(serverPlayer.adjustSpawnLocation(respawnLevel, respawnData.pos()));
++                            serverPlayer.teleport(new org.bukkit.Location(respawnLevel.getWorld(), spawnPos.x, spawnPos.y, spawnPos.z, respawnData.yaw(), respawnData.pitch()));
++                            return;
++                        }
++                        // Purpur end - Add option to teleport to spawn if outside world border
+                         this.hurtServer(level, this.damageSources().outOfBorder(), Math.max(1, Mth.floor(-dist * damagePerBlock)));
+                     }
+                 }
 @@ -501,8 +_,19 @@
          profiler.pop();
      }
@@ -711,18 +726,29 @@
              if (source.getDirectEntity() instanceof AbstractArrow abstractArrow && abstractArrow.getPierceLevel() > 0) {
                  return Optional.empty();
              } else {
+@@ -1344,6 +_,10 @@
+                 }
+ 
+                 if (damage <= 0.0F) {
++                    // Neo: Fall back to vanilla behavior of returning an empty optional if the damage is negative but the type bypasses the BlocksAttacks component
++                    if (blocksAttacks.bypassedBy().map(t -> t.contains(source.typeHolder())).orElse(false)) {
++                        return Optional.empty();
++                    }
+                     ItemStack weapon = source.getWeaponItem();
+                     return weapon != null && weapon.is(ItemTags.KNOCKS_BACK_PLAYERS_EVEN_WITH_ZERO_DAMAGE)
+                         ? blocksAttacks.resolveBlockedDamage(source, 1.0F, angle).map(var0 -> 0.0F)
 @@ -1351,7 +_,15 @@
                  }
  
                  Optional<Float> damageBlocked = blocksAttacks.resolveBlockedDamage(source, damage, angle);
 -                blocksAttacks.hurtBlockingItem(this.level(), blockingWith, this, this.getUsedItemHand(), damageBlocked.orElse(0.0F));
 +                var damageContainer = this.damageContainers.empty() ? new net.neoforged.neoforge.common.damagesource.DamageContainer(source, damage) : this.damageContainers.peek();
-+                var event = net.neoforged.neoforge.common.CommonHooks.onDamageBlock(this, damageContainer, damageBlocked.orElse(0F), !blocksAttacks.bypassedBy().map(t -> t.contains(source.typeHolder())).orElse(false));
++                var event = net.neoforged.neoforge.common.CommonHooks.onDamageBlock(this, damageContainer, damageBlocked, !blocksAttacks.bypassedBy().map(t -> t.contains(source.typeHolder())).orElse(false));
 +                if (!event.getBlocked()) {
 +                    return Optional.empty();
 +                }
 +
-+                damageBlocked = Optional.of(event.getBlockedDamage());
++                damageBlocked = event.getOptionalBlockedDamage();
 +                damageContainer.setBlockedDamage(event);
 +                blocksAttacks.hurtBlockingItem(this.level(), blockingWith, this, this.getUsedItemHand(), damageBlocked.orElse(0.0F), event.shieldDamage());
                  if (damageBlocked.isPresent() && !source.is(DamageTypeTags.IS_PROJECTILE) && source.getDirectEntity() instanceof LivingEntity livingEntity) {

@@ -382,12 +382,14 @@
 +                    partialTimeSinceRestTick = 0;
                  }
 +            } else if (this.valid) {
-+                this.tickInventoryMapsWithoutInventoryTick(); // Paper - Rework map holder tracking
-             }
--
-             for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
-                 ItemStack itemStack = this.getInventory().getItem(i);
-                 if (!itemStack.isEmpty()) {
++                this.sendMapUpdates(); // Paper - Rework map holder tracking - send each held map's updates once, instead of once per copy in the inventory
++            }
++-            for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
++-                ItemStack itemStack = this.getInventory().getItem(i);
++-                if (!itemStack.isEmpty()) {
++-                    this.synchronizeSpecialItemUpdates(itemStack);
++-                }
++-            }
 @@ -738,7 +_,7 @@
              if (this.getHealth() != this.lastSentHealth
                  || this.lastSentFood != this.foodData.getFoodLevel()
@@ -410,16 +412,32 @@
              if (this.tickCount % 20 == 0) {
                  CriteriaTriggers.LOCATION.trigger(this);
              }
-@@ -792,7 +_,8 @@
- 
-     private void synchronizeSpecialItemUpdates(ItemStack itemStack) {
-         MapId mapId = itemStack.get(DataComponents.MAP_ID);
+@@ -792,10 +_,19 @@
+
+-    private void synchronizeSpecialItemUpdates(ItemStack itemStack) {
+-        MapId mapId = itemStack.get(DataComponents.MAP_ID);
 -        MapItemSavedData data = MapItem.getSavedData(mapId, this.level());
-+        // Neo: give items control over the source of the map data
-+        MapItemSavedData data = MapItem.getSavedData(itemStack, this.level());
-         if (data != null) {
-             Packet<?> packet = data.getUpdatePacket(mapId, this);
-             if (packet != null) {
+-        if (data != null) {
+-            Packet<?> packet = data.getUpdatePacket(mapId, this);
+-            if (packet != null) {
+-                this.connection.send(packet);
+-            }
++    // Paper start - Rework map holder tracking
++    // Sends updates for every map the player holds, both carried and viewed in item frames, at the rates decided by each holder
++    private void sendMapUpdates() {
++        this.mapUpdateTick++;
++        if (this.subscribedMaps.isEmpty()) {
++            return;
++        }
++        // Copied, plugin renderers may change which maps the player holds
++        for (final MapItemSavedData data : this.subscribedMaps.toArray(new MapItemSavedData[0])) {
++            final Packet<?> packet = data.getUpdatePacket(data.id, this);
++            if (packet != null) {
++                this.connection.send(packet);
++            }
+         }
+     }
++    // Paper end - Rework map holder tracking
 @@ -806,7 +_,7 @@
          if (this.level().getDifficulty() == Difficulty.PEACEFUL && this.level().getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION)) {
              if (this.tickCount % 20 == 0) {
@@ -849,7 +867,7 @@
 +        if (this.portalProcess != null && this.portalProcess.isSamePortal(((net.minecraft.world.level.block.EndGatewayBlock) net.minecraft.world.level.block.Blocks.END_GATEWAY)) && this.level().getBlockEntity(this.portalProcess.getEntryPosition()) instanceof net.minecraft.world.level.block.entity.TheEndGatewayBlockEntity theEndGatewayBlockEntity) {
 +            tpEvent = new com.destroystokyo.paper.event.player.PlayerTeleportEndGatewayEvent(this.getBukkitEntity(), enter, exit.clone(), new org.bukkit.craftbukkit.block.CraftEndGateway(this.level().getWorld(), theEndGatewayBlockEntity, true));
 +        } else {
-+            tpEvent = new org.bukkit.event.player.PlayerTeleportEvent(this.getBukkitEntity(), enter, exit.clone(), transition.cause());
++            tpEvent = new org.bukkit.event.player.PlayerTeleportEvent(this.getBukkitEntity(), enter, exit.clone(), transition.cause(), org.bukkit.craftbukkit.entity.CraftEntity.relativesToAPI(transition.relatives())); // Paper - Teleport API
 +        }
 +        // Paper end - gateway-specific teleport event
 +        org.bukkit.Bukkit.getServer().getPluginManager().callEvent(tpEvent);
@@ -1693,13 +1711,45 @@
          }
  
          private static float calculateLookAtYaw(Vec3 position, BlockPos lookAtBlockPos) {
-@@ -2411,4 +_,33 @@
+@@ -2411,4 +_,68 @@
          );
          public static final ServerPlayer.SavedPosition EMPTY = new ServerPlayer.SavedPosition(Optional.empty(), Optional.empty(), Optional.empty());
      }
 +    public org.bukkit.craftbukkit.entity.CraftPlayer getBukkitEntity() {
 +        return (org.bukkit.craftbukkit.entity.CraftPlayer) super.getBukkitEntity();
 +    }
++
++    // Purpur start - Add option to teleport to spawn if outside world border
++    public void teleport(org.bukkit.Location to) {
++        this.ejectPassengers();
++        this.stopRiding(true);
++
++        if (this.isSleeping()) {
++            this.stopSleepInBed(true, false);
++        }
++
++        if (this.containerMenu != this.inventoryMenu) {
++            this.closeContainer(org.bukkit.event.inventory.InventoryCloseEvent.Reason.TELEPORT);
++        }
++
++        ServerLevel toLevel = to.getWorld() != null ? ((org.bukkit.craftbukkit.CraftWorld) to.getWorld()).getHandle() : (ServerLevel) this.level();
++        toLevel.getChunkSource().addTicketWithRadius(
++            net.minecraft.server.level.TicketType.POST_TELEPORT,
++            new net.minecraft.world.level.ChunkPos(net.minecraft.util.Mth.floor(to.getX()) >> 4, net.minecraft.util.Mth.floor(to.getZ()) >> 4),
++            1
++        );
++
++        this.teleport(new TeleportTransition(
++            toLevel,
++            org.bukkit.craftbukkit.util.CraftLocation.toVec3(to),
++            Vec3.ZERO,
++            to.getYaw(),
++            to.getPitch(),
++            java.util.Collections.emptySet(),
++            TeleportTransition.DO_NOTHING
++        ).withCause(org.bukkit.event.player.PlayerTeleportEvent.TeleportCause.PLUGIN));
++    }
++    // Purpur end - Add option to teleport to spawn if outside world border
 +
 +    // Purpur - bar toggles
 +    public boolean tpsBar() {

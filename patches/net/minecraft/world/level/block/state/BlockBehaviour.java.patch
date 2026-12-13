@@ -252,8 +252,8 @@
              }
 +            this.shapeExceedsCube = this.cache == null || this.cache.largeCollisionShape; // Paper - moved from actual method to here
  
-             this.legacySolid = this.calculateSolid();
-             this.occlusionShape = this.canOcclude ? this.owner.getOcclusionShape(this.asState()) : Shapes.empty();
+            this.legacySolid = this.calculateSolid();
+            this.occlusionShape = this.canOcclude ? ca.spottedleaf.moonrise.patches.collisions.shape.ShapeInterner.intern(this.owner.getOcclusionShape(this.asState())) : Shapes.empty(); // Paper - optimise collisions
 @@ -512,12 +_,51 @@
                  this.occlusionShapesByFace = new VoxelShape[DIRECTIONS.length];
  
@@ -264,7 +264,7 @@
 +                    if (faceOcclusionShape != Shapes.empty() && faceOcclusionShape != Shapes.block() && Block.isShapeFullBlock(faceOcclusionShape)) {
 +                        faceOcclusionShape = Shapes.block();
 +                    }
-+                    this.occlusionShapesByFace[direction.ordinal()] = faceOcclusionShape;
++                    this.occlusionShapesByFace[direction.ordinal()] = ca.spottedleaf.moonrise.patches.collisions.shape.ShapeInterner.intern(faceOcclusionShape); // Paper - optimise collisions
                  }
              }
  
@@ -357,7 +357,16 @@
          public BlockState rotate(Rotation rotation) {
              return this.getBlock().rotate(this.asState(), rotation);
          }
-@@ -644,6 +_,11 @@
++@@ -595,6 +_,8 @@
++             return this.getBlock().getRenderShape(this.asState());
++         }
++
+++        /// @deprecated Neo: use [net.neoforged.neoforge.common.extensions.IBlockStateExtension#isEmissiveRendering(BlockGetter, BlockPos)] instead
+++        @Deprecated
++         public boolean emissiveRendering() {
++             return this.emissiveRendering.test(this.asState());
++         }
+ @@ -644,6 +_,11 @@
          }
  
          public PushReaction getPistonPushReaction() {
@@ -438,8 +447,16 @@
 -        private boolean hasCollision = true;
 +        public boolean hasCollision = true;
          private Optional<ResourceKey<BlockSoundSet>> blockSoundSet = Optional.of(BlockSoundSets.STONE);
-         private ToIntFunction<BlockState> lightEmission = var0 -> 0;
-         private float explosionResistance;
+        private ToIntFunction<BlockState> lightEmission = var0 -> 0;
+        private float explosionResistance;
+@@ -1006,7 +_,7 @@
+ 
+             private Cache(final BlockState state) {
+                 Block block = state.getBlock();
+-                this.collisionShape = block.getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
++                this.collisionShape = ca.spottedleaf.moonrise.patches.collisions.shape.ShapeInterner.intern(block.getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty())); // Paper - optimise collisions
+                 if (!this.collisionShape.isEmpty() && state.hasOffsetFunction()) {
+                     throw new IllegalStateException(
 @@ -1020,7 +_,8 @@
          private NoteBlockInstrument instrument = NoteBlock.DEFAULT_INSTRUMENT;
          private boolean replaceable;

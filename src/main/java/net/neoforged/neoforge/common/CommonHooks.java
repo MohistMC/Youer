@@ -642,8 +642,21 @@ public class CommonHooks {
         if (!(itemstack.getItem() instanceof BucketItem)) // if not bucket
             level.captureBlockSnapshots = true;
 
+        // Paper start - Don't leak drops of reverted block changes
+        // NeoForge owns ItemStack#useOn here (CommonHooks#onPlaceItemIntoWorld), so the drop capture
+        // is applied at this entry point rather than in ItemStack. Reverted placements drop the captured
+        // items; successful placements spawn them normally.
+        List<ItemEntity> previousCapturedDrops = level.captureDrops;
+        level.captureDrops = new java.util.ArrayList<>();
         ItemStack copy = itemstack.copy();
-        InteractionResult ret = itemstack.getItem().useOn(context);
+        InteractionResult ret;
+        List<ItemEntity> capturedDrops;
+        try {
+            ret = itemstack.getItem().useOn(context);
+        } finally {
+            capturedDrops = level.captureDrops;
+            level.captureDrops = previousCapturedDrops;
+        }
         if (itemstack.isEmpty())
             EventHooks.onPlayerDestroyItem(player, copy, context.getHand());
 
@@ -697,9 +710,20 @@ public class CommonHooks {
 
                     level.markAndNotifyBlock(snap.getPos(), level.getChunkAt(snap.getPos()), oldBlock, newBlock, updateFlag, 512);
                 }
+                // Paper start - Don't leak drops of reverted block changes
+                capturedDrops.forEach(level::addFreshEntity);
+                // Paper end - Don't leak drops of reverted block changes
                 if (player != null)
                     player.awardStat(Stats.ITEM_USED.get(item));
             }
+            // Paper start - Don't leak drops of reverted block changes
+            // Cancelled placement: the captured blocks were reverted, so their drops must not leak into the world
+            // (eventResult branch intentionally drops capturedDrops).
+            // Paper end - Don't leak drops of reverted block changes
+        } else {
+            // Paper start - Don't leak drops of reverted block changes
+            capturedDrops.forEach(level::addFreshEntity);
+            // Paper end - Don't leak drops of reverted block changes
         }
         level.capturedBlockSnapshots.clear();
 
@@ -1141,10 +1165,10 @@ public class CommonHooks {
      * @param originalBlocked whether this entity is blocking according to preceding/vanilla logic
      * @return the event object after event listeners have been invoked.
      */
-    public static LivingShieldBlockEvent onDamageBlock(LivingEntity blocker, DamageContainer container, float blockedDamage, boolean originalBlocked) {
-        LivingShieldBlockEvent e = new LivingShieldBlockEvent(blocker, container, blockedDamage, originalBlocked);
-        NeoForge.EVENT_BUS.post(e);
-        return e;
+    public static LivingShieldBlockEvent onDamageBlock(LivingEntity blocker, DamageContainer container, Optional<Float> blockedDamage, boolean originalBlocked) {
+        LivingShieldBlockEvent event = new LivingShieldBlockEvent(blocker, container, blockedDamage, originalBlocked);
+        NeoForge.EVENT_BUS.post(event);
+        return event;
     }
 
     public static LivingSwapItemsEvent.Hands onLivingSwapHandItems(LivingEntity livingEntity) {
