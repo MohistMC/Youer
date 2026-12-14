@@ -9,15 +9,6 @@
          public Optional<MenuProvider> acceptDouble(ChestBlockEntity first, ChestBlockEntity second) {
              final Container container = new CompoundContainer(first, second);
              return Optional.of(new MenuProvider() {
-@@ -197,7 +_,7 @@
-     public BlockState getStateForPlacement(BlockPlaceContext context) {
-         ChestType type = ChestType.SINGLE;
-         Direction facingDirection = context.getHorizontalDirection().getOpposite();
--        FluidState replacedFluidState = context.getClickedFluidState();
-+        FluidState replacedFluidState = context.getLevel().getFluidState(context.getClickedPos());
-         boolean secondaryUse = context.isSecondaryUseActive();
-         Direction clickedFace = context.getClickedFace();
-         if (clickedFace.getAxis().isHorizontal() && secondaryUse) {
 @@ -245,8 +_,7 @@
      protected InteractionResult useWithoutItem(BlockState state, Level level, BlockPos pos, Player player, BlockHitResult hitResult) {
          if (level instanceof ServerLevel serverLevel) {
@@ -61,13 +52,14 @@
          List<Cat> cats = level.getEntitiesOfClass(Cat.class, new AABB(pos.getX(), pos.getY() + 1, pos.getZ(), pos.getX() + 1, pos.getY() + 2, pos.getZ() + 1));
          if (!cats.isEmpty()) {
              for (Cat cat : cats) {
-@@ -353,7 +_,8 @@
+@@ -353,7 +_,9 @@
  
      @Override
      protected BlockState mirror(BlockState state, Mirror mirror) {
 -        return state.rotate(mirror.getRotation(state.getValue(FACING)));
++        // Neo: Fix MC-134110 Structure mirroring breaking apart double chests
 +        BlockState rotated = state.rotate(mirror.getRotation(state.getValue(FACING)));
-+        return mirror == Mirror.NONE ? rotated : rotated.setValue(TYPE, rotated.getValue(TYPE).getOpposite());  // Forge: Fixed MC-134110 Structure mirroring breaking apart double chests
++        return mirror == Mirror.NONE ? rotated : rotated.setValue(TYPE, rotated.getValue(TYPE).getOpposite());
      }
  
      @Override

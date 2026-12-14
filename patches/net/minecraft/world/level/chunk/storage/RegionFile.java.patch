@@ -11,13 +11,17 @@
      private static final int SECTOR_BYTES = 4096;
      @VisibleForTesting
      protected static final int SECTOR_INTS = 1024;
-@@ -45,11 +_,352 @@
+@@ -45,11 +_,396 @@
      @VisibleForTesting
      protected final RegionBitmap usedSectors = new RegionBitmap();
  
 -    public RegionFile(RegionStorageInfo info, Path path, Path externalFileDir, boolean sync) throws IOException {
++    // Paper start - rewrite chunk system
++    // the header can only store sector counts up to this value, larger chunks must be stored externally
 +    private static final int MAX_INTERNAL_SECTORS = 255;
++
 +    private static final net.minecraft.nbt.CompoundTag EXTERNAL_STUB_COMPOUND = new net.minecraft.nbt.CompoundTag();
++
 +    private final java.util.concurrent.atomic.AtomicInteger recalculateCount = new java.util.concurrent.atomic.AtomicInteger();
 +
 +    private static long roundToSectors(final long bytes) {
@@ -25,8 +29,8 @@
 +    }
 +
 +    private boolean canRecalcHeader() {
-+        return ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.isChunkStorage(this.info)
-+            && ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.getRegionFileCoordinates(this.path) != null;
++        // only chunk data has an embedded position and timestamp we can use to locate data
++        return ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.isChunkStorage(this.info) && ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.getRegionFileCoordinates(this.path) != null;
 +    }
 +
 +    private int readFully(final ByteBuffer buffer, long position) throws IOException {
@@ -47,16 +51,19 @@
 +        if (4 != this.readFully(length, sector * 4096L)) {
 +            return -1;
 +        }
++
 +        return length.getInt(0);
 +    }
 +
++    // returns null if the data is not valid, or EXTERNAL_STUB_COMPOUND if the data is a stub for an external chunk
 +    private net.minecraft.nbt.@Nullable CompoundTag attemptRead(final long sector, final int chunkDataLength, final long fileLength) {
 +        try {
-+            if (chunkDataLength <= 0 || chunkDataLength > Integer.MAX_VALUE - 4) {
++            if (chunkDataLength <= 0) {
 +                return null;
 +            }
 +
-+            final long offset = sector * 4096L + 4L;
++            final long offset = sector * 4096L + 4L; // skip length field
++
 +            if ((offset + chunkDataLength) > fileLength) {
 +                return null;
 +            }
@@ -65,6 +72,7 @@
 +            if (chunkDataLength != this.readFully(chunkData, offset)) {
 +                return null;
 +            }
++
 +            chunkData.flip();
 +
 +            final byte compressionType = chunkData.get();
@@ -73,7 +81,7 @@
 +            }
 +
 +            final RegionFileVersion compression = RegionFileVersion.fromId(compressionType);
-+            if (compression == null || compression == RegionFileVersion.VERSION_CUSTOM) {
++            if (compression == null) {
 +                return null;
 +            }
 +
@@ -85,9 +93,12 @@
 +        }
 +    }
 +
++    // moves internal chunk data which is too large to be referenced by the header to its external file,
++    // returns the compression type of the data or null if the move failed
 +    private @Nullable RegionFileVersion moveToExternalFile(final ChunkPos pos, final int sectorOffset, final int rawLength) {
 +        final Path externalFile = this.getExternalChunkPath(pos);
 +        try {
++            // skip length field
 +            final ByteBuffer chunkData = ByteBuffer.allocate(rawLength - 4);
 +            if (chunkData.remaining() != this.readFully(chunkData, sectorOffset * 4096L + 4L)) {
 +                throw new IOException("Unexpected end of file");
@@ -95,9 +106,6 @@
 +            chunkData.flip();
 +
 +            final RegionFileVersion compression = RegionFileVersion.fromId(chunkData.get());
-+            if (compression == null || compression == RegionFileVersion.VERSION_CUSTOM) {
-+                return null;
-+            }
 +
 +            final Path tmp = Files.createTempFile(this.externalFileDir, "tmp", null);
 +            try {
@@ -155,10 +163,18 @@
 +            if (this.recalculateCount.get() != expectedRecalcCount) {
 +                return null;
 +            }
++
 +            return Boolean.valueOf(this.moonrise$recalculateHeader());
 +        }
 +    }
 +
++    /*
++     * Instead of trying to relocate the chunk, which seems to never
++     * be the correct choice, so we end up duplicating or swapping chunks,
++     * we instead drop the current regionfile header and recalculate -
++     * hoping that at least then we don't swap chunks, and maybe recover
++     * them all.
++     */
 +    @Override
 +    public final boolean moonrise$recalculateHeader() throws IOException {
 +        if (!this.canRecalcHeader()) {
@@ -166,25 +182,32 @@
 +        }
 +
 +        final ChunkPos regionPos = ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.getRegionFileCoordinates(this.path);
++
 +        synchronized (this) {
 +            this.recalculateCount.getAndIncrement();
++
 +            LOGGER.warn("Corrupt regionfile header detected! Attempting to re-calculate header offsets for regionfile {}", this.path.toAbsolutePath(), new Throwable());
++
++            // try to backup file so maybe it could be sent to us for further investigation
 +            this.backupRegionFile();
 +
 +            final boolean[] hasInternal = new boolean[32 * 32];
 +            final long[] saveTimes = new long[32 * 32];
-+            final int[] rawLengths = new int[32 * 32];
-+            final int[] sectorOffsets = new int[32 * 32];
++            final int[] rawLengths = new int[32 * 32]; // length of chunk data including 4 byte length field, bytes
++            final int[] sectorOffsets = new int[32 * 32]; // in sectors
++
 +            final long fileLength = this.file.size();
 +            final long totalSectors = roundToSectors(fileLength);
 +
-+            for (long i = 2, maxSector = Math.min((long)(Integer.MAX_VALUE >>> 8), totalSectors); i < maxSector; ++i) {
++            // search the regionfile from start to finish for the most up-to-date chunk data
++            for (long i = 2, maxSector = Math.min((long)(Integer.MAX_VALUE >>> 8), totalSectors); i < maxSector; ++i) { // first two sectors are header, skip
 +                final int chunkDataLength = this.readLength(i);
 +                final net.minecraft.nbt.CompoundTag compound = this.attemptRead(i, chunkDataLength, fileLength);
 +                if (compound == null || compound == EXTERNAL_STUB_COMPOUND) {
 +                    continue;
 +                }
 +
++                // the data is valid, so skip over it for the next iteration
 +                final int rawLength = chunkDataLength + 4;
 +                final long sector = i;
 +                i += roundToSectors(rawLength) - 1L;
@@ -197,8 +220,9 @@
 +
 +                final int location = (chunkPos.x() & 31) | ((chunkPos.z() & 31) << 5);
 +                final long saveTime = ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.getLastWorldSaveTime(compound);
++
 +                if (hasInternal[location] && saveTimes[location] > saveTime) {
-+                    continue;
++                    continue; // don't overwrite newer data
 +                }
 +
 +                hasInternal[location] = true;
@@ -207,8 +231,12 @@
 +                sectorOffsets[location] = (int)sector;
 +            }
 +
++            // now search external chunk data, which is newer if its save time is greater than the internal data
 +            final boolean[] useExternal = new boolean[32 * 32];
 +            final RegionFileVersion[] externalCompressionTypes = new RegionFileVersion[32 * 32];
++
++            // only check the external files that could belong to this regionfile, so that the work is bounded
++            // regardless of how many files are in the directory
 +            for (int location = 0; location < 32 * 32; ++location) {
 +                final ChunkPos externalPos = new ChunkPos(regionPos.x() | (location & 31), regionPos.z() | (location >>> 5));
 +                final Path externalFile = this.getExternalChunkPath(externalPos);
@@ -224,6 +252,7 @@
 +                    continue;
 +                }
 +
++                // the compression type is stored in the regionfile, so we need to try all of them
 +                net.minecraft.nbt.CompoundTag compound = null;
 +                RegionFileVersion compression = null;
 +                for (final RegionFileVersion compressionType : RegionFileVersion.VERSIONS.values()) {
@@ -255,10 +284,13 @@
 +                }
 +            }
 +
++            // now we need to calculate a new offset header
++
 +            final int[] calculatedOffsets = new int[32 * 32];
 +            final java.util.BitSet newSectorAllocations = new java.util.BitSet();
-+            newSectorAllocations.set(0, 2);
++            newSectorAllocations.set(0, 2); // make space for header
 +
++            // allocate sectors for internal chunks
 +            for (int location = 0; location < 32 * 32; ++location) {
 +                if (useExternal[location] || !hasInternal[location]) {
 +                    continue;
@@ -266,14 +298,16 @@
 +
 +                final int sectorOffset = sectorOffsets[location];
 +                final int sectorLength = (int)roundToSectors(rawLengths[location]);
++
 +                if (sectorLength > MAX_INTERNAL_SECTORS) {
++                    // cannot be referenced by the header, so store it externally like Vanilla would
 +                    final ChunkPos pos = new ChunkPos(regionPos.x() | (location & 31), regionPos.z() | (location >>> 5));
 +                    final RegionFileVersion compression = this.moveToExternalFile(pos, sectorOffset, rawLengths[location]);
 +                    if (compression != null) {
 +                        LOGGER.warn("Moved oversized data for local chunk ({},{}) in regionfile {} to external file", location & 31, location >>> 5, this.path.toAbsolutePath());
 +                        useExternal[location] = true;
 +                        externalCompressionTypes[location] = compression;
-+                    }
++                    } // else: chunk will be regenerated
 +                    continue;
 +                }
 +
@@ -284,21 +318,22 @@
 +                }
 +            }
 +
++            // allocate sectors for external chunk stubs
 +            for (int location = 0; location < 32 * 32; ++location) {
 +                if (!useExternal[location]) {
 +                    continue;
 +                }
 +
 +                final int sectorOffset = ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.allocate(newSectorAllocations, 1);
++
 +                final ByteBuffer stub = ByteBuffer.allocate(5);
 +                stub.putInt(1);
 +                stub.put((byte)(externalCompressionTypes[location].getId() | EXTERNAL_STREAM_FLAG));
 +                stub.flip();
 +
 +                try {
-+                    while (stub.hasRemaining()) {
-+                        this.file.write(stub, sectorOffset * 4096L + stub.position());
-+                    }
++                    this.file.write(stub, sectorOffset * 4096L);
++                    // only allocate in the new offsets if the write succeeds
 +                    calculatedOffsets[location] = this.packSectorOffset(sectorOffset, 1);
 +                } catch (final IOException ex) {
 +                    newSectorAllocations.clear(sectorOffset);
@@ -307,15 +342,21 @@
 +            }
 +
 +            this.setUsedSectors(newSectorAllocations);
++
++            // print a summary of the chunks that got changed
++
 +            LOGGER.info("Starting summary of changes for regionfile {}", this.path.toAbsolutePath());
++
 +            for (int location = 0; location < 32 * 32; ++location) {
 +                final int oldOffset = this.offsets.get(location);
 +                final int newOffset = calculatedOffsets[location];
++
 +                if (oldOffset == newOffset) {
 +                    continue;
 +                }
 +
-+                this.offsets.put(location, newOffset);
++                this.offsets.put(location, newOffset); // overwrite incorrect offset
++
 +                if (oldOffset == 0) {
 +                    LOGGER.info("Found missing data for local chunk ({},{}) in regionfile {}", location & 31, location >>> 5, this.path.toAbsolutePath());
 +                } else if (newOffset == 0) {
@@ -324,13 +365,16 @@
 +                    LOGGER.info("Local chunk ({},{}) changed to point to newer data or correct chunk in regionfile {}", location & 31, location >>> 5, this.path.toAbsolutePath());
 +                }
 +            }
++
 +            LOGGER.info("End of change summary for regionfile {}", this.path.toAbsolutePath());
 +
++            // the timestamp header is not used, so simply write a valid timestamp for valid chunks
 +            final int timestamp = getTimestamp();
 +            for (int location = 0; location < 32 * 32; ++location) {
 +                this.timestamps.put(location, calculatedOffsets[location] != 0 ? timestamp : 0);
 +            }
 +
++            // write new header
 +            try {
 +                this.writeHeader();
 +                this.file.force(true);
@@ -339,10 +383,10 @@
 +                LOGGER.error("Failed to write new header to disk for regionfile {}", this.path.toAbsolutePath(), ex);
 +            }
 +        }
++
 +        return true;
 +    }
 +
-+    // Paper start - rewrite chunk system
 +    @Override
 +    public final ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController.WriteData moonrise$startWrite(final net.minecraft.nbt.CompoundTag data, final ChunkPos pos) throws IOException {
 +        final RegionFile.ChunkBuffer buffer = ((RegionFile)(Object)this).new ChunkBuffer(pos);
@@ -366,22 +410,17 @@
          this.info = info;
          this.path = path;
          this.version = version;
-@@ -72,29 +_,88 @@
-         this.header.position(0);
-         int readHeaderBytes = this.file.read(this.header, 0L);
-         if (readHeaderBytes != -1) {
-+            readHeaderBytes += this.readFully(this.header, readHeaderBytes);
-             if (readHeaderBytes != 8192) {
-                 LOGGER.warn("Region file {} has truncated header: {}", path, readHeaderBytes);
-             }
+@@ -78,25 +_,91 @@
  
              long size = Files.size(path);
--
+ 
++            // Paper start - rewrite chunk system
 +            final boolean canRecalc = this.canRecalcHeader();
 +            final java.util.BitSet allocated = new java.util.BitSet();
-+            allocated.set(0, 2);
++            allocated.set(0, 2); // header
 +            boolean needsRecalc = false;
 +            boolean hasBackedUp = false;
++            // Paper end - rewrite chunk system
              for (int i = 0; i < 1024; i++) {
                  int offset = this.offsets.get(i);
                  if (offset != 0) {
@@ -389,37 +428,41 @@
                      int numSectors = getNumSectors(offset);
 +                    // Spigot start
 +                    if (numSectors == 255) {
++                        // We're maxed out, so we need to read the proper length from the section
 +                        ByteBuffer realLen = ByteBuffer.allocate(4);
-+                        while (realLen.hasRemaining()) {
-+                            if (this.file.read(realLen, sectorNumber * 4096L + realLen.position()) < 0) {
-+                                break;
-+                            }
-+                        }
-+                        final int length = realLen.hasRemaining() ? -1 : realLen.getInt(0);
-+                        numSectors = length <= 0 || length > Integer.MAX_VALUE - 4 ? 0 : sizeToSectors(length + 4);
++                        this.file.read(realLen, sectorNumber * 4096L);
++                        numSectors = sizeToSectors(realLen.getInt(0) + 4);
 +                    }
 +                    // Spigot end
                      if (sectorNumber < 2) {
                          LOGGER.warn("Region file {} has invalid sector at index: {}; sector {} overlaps with header", path, i, sectorNumber);
 -                        this.offsets.put(i, 0);
++                        //this.offsets.put(i, 0); // Paper - rewrite chunk system; keep the entry in the header for the change summary
                      } else if (numSectors == 0) {
                          LOGGER.warn("Region file {} has an invalid sector at index: {}; size has to be > 0", path, i);
 -                        this.offsets.put(i, 0);
++                        //this.offsets.put(i, 0); // Paper - rewrite chunk system; keep the entry in the header for the change summary
                      } else if (sectorNumber * 4096L > size) {
                          LOGGER.warn("Region file {} has an invalid sector at index: {}; sector {} is out of bounds", path, i, sectorNumber);
 -                        this.offsets.put(i, 0);
+-                    } else {
+-                        this.usedSectors.force(sectorNumber, numSectors);
+-                    }
+-                }
+-            }
++                        //this.offsets.put(i, 0); // Paper - rewrite chunk system; keep the entry in the header for the change summary
++                    } else {
++                        //this.usedSectors.force(sectorNumber, numSectors); // Paper - rewrite chunk system; allocated below, so that overlapping allocations can be detected
 +                    }
-+
-+                    final boolean invalid = sectorNumber < 2 || numSectors <= 0 || sectorNumber * 4096L > size;
++                    // Paper start - rewrite chunk system
++                    final boolean invalid = sectorNumber < 2 || numSectors <= 0 || ((long)sectorNumber * 4096L) > size; // Paper - Spigot oversized chunk compat; <= 0 rather than == 0, as the Spigot sector count is negative for a corrupt length
 +                    if (!invalid && ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.tryAllocate(allocated, sectorNumber, numSectors)) {
 +                        continue;
 +                    }
 +
 +                    if (!invalid) {
 +                        LOGGER.error("Overlapping allocation by local chunk ({},{}) in regionfile {}", i & 31, i >>> 5, this.path.toAbsolutePath());
-                     } else {
--                        this.usedSectors.force(sectorNumber, numSectors);
--                    }
++                    } else {
 +                        LOGGER.error("Invalid allocation by local chunk ({},{}) in regionfile {}: sector {}, length {} sectors, file size {} bytes", i & 31, i >>> 5, this.path.toAbsolutePath(), sectorNumber, numSectors, size);
 +                    }
 +
@@ -434,17 +477,19 @@
 +                        hasBackedUp = true;
 +                        this.backupRegionFile();
 +                    }
-+                    this.timestamps.put(i, 0);
-+                    this.offsets.put(i, 0);
++                    this.timestamps.put(i, 0); // be consistent, delete the timestamp too
++                    this.offsets.put(i, 0); // delete the entry from header
++                    // Paper end - rewrite chunk system
 +                }
 +            }
++            // Paper start - rewrite chunk system
 +            this.setUsedSectors(allocated);
 +
 +            if (needsRecalc) {
 +                LOGGER.error("Recalculating regionfile {}, header gave erroneous offsets & locations", this.path.toAbsolutePath());
 +                try {
 +                    this.moonrise$recalculateHeader();
-+                } catch (final IOException | RuntimeException | Error ex) {
++                } catch (final IOException | RuntimeException ex) {
 +                    try {
 +                        this.file.close();
 +                    } catch (final IOException suppressed) {
@@ -453,162 +498,113 @@
 +                    throw ex;
 +                }
 +            } else if (hasBackedUp) {
++                // persist removed entries, otherwise every open of the regionfile would detect and back them up again
 +                try {
 +                    this.writeHeader();
 +                    this.file.force(true);
 +                } catch (final IOException ex) {
 +                    LOGGER.error("Failed to write new header to disk for regionfile {}", this.path.toAbsolutePath(), ex);
-                 }
-             }
++                }
++            }
++            // Paper end - rewrite chunk system
          }
-@@ -104,51 +_,108 @@
+     }
+ 
+@@ -104,12 +_,25 @@
          return this.path;
      }
  
 -    private Path getExternalChunkPath(ChunkPos pos) {
--        String externalFileName = "c." + pos.x() + "." + pos.z() + ".mcc";
 +    private Path getExternalChunkPath(final ChunkPos pos) {
-+        String externalFileName = "c." + pos.x() + "." + pos.z() + ".mcc"; // Paper - diff on change
+         String externalFileName = "c." + pos.x() + "." + pos.z() + ".mcc";
          return this.externalFileDir.resolve(externalFileName);
      }
  
 -    public synchronized @Nullable DataInputStream getChunkDataInputStream(ChunkPos pos) throws IOException {
--        int offset = this.getOffset(pos);
--        if (offset == 0) {
--            return null;
--        }
--
--        int sectorNumber = getSectorNumber(offset);
--        int numSectors = getNumSectors(offset);
--        int sectorsLength = numSectors * 4096;
--        ByteBuffer buffer = ByteBuffer.allocate(sectorsLength);
++    // Paper start - rewrite chunk system
++    public synchronized @Nullable DataInputStream getChunkDataInputStream(final ChunkPos pos) throws IOException {
++        return this.getChunkDataInputStream(pos, true);
++    }
++
++    private @Nullable DataInputStream recalculateAndRetry(final ChunkPos pos, final boolean allowRecalc) throws IOException {
++        if (allowRecalc && this.moonrise$recalculateHeader()) {
++            return this.getChunkDataInputStream(pos, false);
++        }
++        return null;
++    }
++    // Paper end - rewrite chunk system
++
++    private synchronized @Nullable DataInputStream getChunkDataInputStream(final ChunkPos pos, final boolean allowRecalc) throws IOException { // Paper - rewrite chunk system
+         int offset = this.getOffset(pos);
+         if (offset == 0) {
+             return null;
+@@ -117,38 +_,57 @@
+ 
+         int sectorNumber = getSectorNumber(offset);
+         int numSectors = getNumSectors(offset);
++        // Spigot start
++        if (numSectors == 255) {
++            ByteBuffer realLen = ByteBuffer.allocate(4);
++            this.file.read(realLen, sectorNumber * 4096L);
++            numSectors = sizeToSectors(realLen.getInt(0) + 4);
++        }
++        // Spigot end
+         int sectorsLength = numSectors * 4096;
+         ByteBuffer buffer = ByteBuffer.allocate(sectorsLength);
 -        this.file.read(buffer, sectorNumber * 4096);
--        buffer.flip();
--        if (buffer.remaining() < 5) {
++        this.file.read(buffer, sectorNumber * 4096L); // Paper - rewrite chunk system; avoid overflow
+         buffer.flip();
+         if (buffer.remaining() < 5) {
 -            LOGGER.error("Chunk {} header is truncated: expected {} but read {}", pos, sectorsLength, buffer.remaining());
 -            return null;
--        }
--
--        int length = buffer.getInt();
--        byte versionId = buffer.get();
--        if (length == 0) {
++            LOGGER.error("Chunk {} in {} header is truncated: expected {} but read {}", pos, this.path.toAbsolutePath(), sectorsLength, buffer.remaining()); // Paper - rewrite chunk system
++            return this.recalculateAndRetry(pos, allowRecalc); // Paper - rewrite chunk system
+         }
+ 
+         int length = buffer.getInt();
+         byte versionId = buffer.get();
+         if (length == 0) {
 -            LOGGER.warn("Chunk {} is allocated, but stream is missing", pos);
 -            return null;
--        }
--
--        int streamLength = length - 1;
--        if (isExternalStreamChunk(versionId)) {
--            if (streamLength != 0) {
++            LOGGER.warn("Chunk {} in {} is allocated, but stream is missing", pos, this.path.toAbsolutePath()); // Paper - rewrite chunk system
++            return this.recalculateAndRetry(pos, allowRecalc); // Paper - rewrite chunk system
+         }
+ 
+         int streamLength = length - 1;
+         if (isExternalStreamChunk(versionId)) {
+             if (streamLength != 0) {
 -                LOGGER.warn("Chunk has both internal and external streams");
--            }
--
++                LOGGER.warn("Chunk {} in {} has both internal and external streams", pos, this.path.toAbsolutePath()); // Paper - rewrite chunk system
++                // Paper start - rewrite chunk system
++                if (allowRecalc && this.moonrise$recalculateHeader()) {
++                    return this.getChunkDataInputStream(pos, false);
++                }
++                // Paper end - rewrite chunk system
+             }
+ 
 -            return this.createExternalChunkInputStream(pos, getExternalChunkVersion(versionId));
--        } else if (streamLength > buffer.remaining()) {
++            // Paper start - rewrite chunk system
++            final DataInputStream ret = this.createExternalChunkInputStream(pos, getExternalChunkVersion(versionId));
++            return ret != null ? ret : this.recalculateAndRetry(pos, allowRecalc);
++            // Paper end - rewrite chunk system
+         } else if (streamLength > buffer.remaining()) {
 -            LOGGER.error("Chunk {} stream is truncated: expected {} but read {}", pos, streamLength, buffer.remaining());
 -            return null;
--        } else if (streamLength < 0) {
++            LOGGER.error("Chunk {} in {} stream is truncated: expected {} but read {}", pos, this.path.toAbsolutePath(), streamLength, buffer.remaining()); // Paper - rewrite chunk system
++            return this.recalculateAndRetry(pos, allowRecalc); // Paper - rewrite chunk system
+         } else if (streamLength < 0) {
 -            LOGGER.error("Declared size {} of chunk {} is negative", length, pos);
 -            return null;
--        } else {
--            JvmProfiler.INSTANCE.onRegionFileRead(this.info, pos, this.version, streamLength);
++            LOGGER.error("Declared size {} of chunk {} in {} is negative", length, pos, this.path.toAbsolutePath()); // Paper - rewrite chunk system
++            return this.recalculateAndRetry(pos, allowRecalc); // Paper - rewrite chunk system
+         } else {
+             JvmProfiler.INSTANCE.onRegionFileRead(this.info, pos, this.version, streamLength);
 -            return this.createChunkInputStream(pos, versionId, createStream(buffer, streamLength));
-+    public synchronized @Nullable DataInputStream getChunkDataInputStream(final ChunkPos pos) throws IOException {
-+        boolean allowRecalc = true;
-+        while (true) {
-+            int offset = this.getOffset(pos);
-+            if (offset == 0) {
-+                return null;
-+            }
-+
-+            int sectorNumber = getSectorNumber(offset);
-+            int numSectors = getNumSectors(offset);
-+            // Spigot start
-+            if (numSectors == 255) {
-+                ByteBuffer realLen = ByteBuffer.allocate(4);
-+                while (realLen.hasRemaining()) {
-+                    if (this.file.read(realLen, sectorNumber * 4096L + realLen.position()) < 0) {
-+                        break;
-+                    }
-+                }
-+                final int length = realLen.hasRemaining() ? -1 : realLen.getInt(0);
-+                numSectors = length <= 0 || length > Integer.MAX_VALUE - 4 ? 0 : sizeToSectors(length + 4);
-+            }
-+            // Spigot end
-+            if (numSectors <= 0 || numSectors > Integer.MAX_VALUE / 4096) {
-+                LOGGER.error("Chunk {} in {} has invalid sector count {}", pos, this.path.toAbsolutePath(), numSectors);
-+                if (allowRecalc && this.moonrise$recalculateHeader()) {
-+                    allowRecalc = false;
-+                    continue;
-+                }
-+                return null;
-+            }
-+            int sectorsLength = numSectors * 4096;
-+            ByteBuffer buffer = ByteBuffer.allocate(sectorsLength);
-+            while (buffer.hasRemaining()) {
-+                if (this.file.read(buffer, sectorNumber * 4096L + buffer.position()) < 0) {
-+                    break;
-+                }
-+            }
-+            buffer.flip();
-+            if (buffer.remaining() < 5) {
-+                LOGGER.error("Chunk {} header is truncated: expected {} but read {}", pos, sectorsLength, buffer.remaining());
-+                if (allowRecalc && this.moonrise$recalculateHeader()) {
-+                    allowRecalc = false;
-+                    continue;
-+                }
-+                return null;
-+            }
-+
-+            int length = buffer.getInt();
-+            byte versionId = buffer.get();
-+            if (length == 0) {
-+                LOGGER.warn("Chunk {} is allocated, but stream is missing", pos);
-+                if (allowRecalc && this.moonrise$recalculateHeader()) {
-+                    allowRecalc = false;
-+                    continue;
-+                }
-+                return null;
-+            }
-+
-+            int streamLength = length - 1;
-+            if (isExternalStreamChunk(versionId)) {
-+                if (streamLength != 0) {
-+                    LOGGER.warn("Chunk has both internal and external streams");
-+                    if (allowRecalc && this.moonrise$recalculateHeader()) {
-+                        allowRecalc = false;
-+                        continue;
-+                    }
-+                }
-+
-+                final DataInputStream ret = this.createExternalChunkInputStream(pos, getExternalChunkVersion(versionId));
-+                if (ret == null && allowRecalc && this.moonrise$recalculateHeader()) {
-+                    allowRecalc = false;
-+                    continue;
-+                }
-+                return ret;
-+            } else if (streamLength > buffer.remaining()) {
-+                LOGGER.error("Chunk {} stream is truncated: expected {} but read {}", pos, streamLength, buffer.remaining());
-+                if (allowRecalc && this.moonrise$recalculateHeader()) {
-+                    allowRecalc = false;
-+                    continue;
-+                }
-+                return null;
-+            } else if (streamLength < 0) {
-+                LOGGER.error("Declared size {} of chunk {} is negative", length, pos);
-+                if (allowRecalc && this.moonrise$recalculateHeader()) {
-+                    allowRecalc = false;
-+                    continue;
-+                }
-+                return null;
-+            } else {
-+                JvmProfiler.INSTANCE.onRegionFileRead(this.info, pos, this.version, streamLength);
-+                final DataInputStream ret = this.createChunkInputStream(pos, versionId, createStream(buffer, streamLength));
-+                if (ret == null && versionId != RegionFileVersion.VERSION_CUSTOM.getId() && allowRecalc && this.moonrise$recalculateHeader()) {
-+                    allowRecalc = false;
-+                    continue;
-+                }
-+                return ret;
-+            }
++            // Paper start - rewrite chunk system
++            final DataInputStream ret = this.createChunkInputStream(pos, versionId, createStream(buffer, streamLength));
++            // do not recalculate for custom compression, as the data is likely valid but unsupported
++            return ret != null || versionId == RegionFileVersion.VERSION_CUSTOM.getId() ? ret : this.recalculateAndRetry(pos, allowRecalc);
++            // Paper end - rewrite chunk system
          }
      }
  
@@ -637,7 +633,7 @@
          RegionFileVersion version = RegionFileVersion.fromId(versionId);
          if (version == RegionFileVersion.VERSION_CUSTOM) {
              String type = new DataInputStream(chunkStream).readUTF();
-@@ -184,37 +_,56 @@
+@@ -184,7 +_,16 @@
          }
      }
  
@@ -655,20 +651,7 @@
          Path externalFile = this.getExternalChunkPath(pos);
          if (!Files.isRegularFile(externalFile)) {
              LOGGER.error("External chunk path {} is not file", externalFile);
-             return null;
-         } else {
--            return this.createChunkInputStream(pos, versionId, Files.newInputStream(externalFile));
-+            final InputStream chunkStream = Files.newInputStream(externalFile);
-+            boolean keepOpen = false;
-+            try {
-+                final DataInputStream input = this.createChunkInputStream(pos, versionId, chunkStream);
-+                keepOpen = input != null;
-+                return input;
-+            } finally {
-+                if (!keepOpen) {
-+                    chunkStream.close();
-+                }
-+            }
+@@ -194,27 +_,27 @@
          }
      }
  
@@ -693,26 +676,21 @@
      }
  
 -    private static int sizeToSectors(int size) {
--        return (size + 4096 - 1) / 4096;
 +    private static int sizeToSectors(final int size) {
-+        return (int)((size + 4096L - 1L) / 4096L);
+         return (size + 4096 - 1) / 4096;
      }
  
 -    public boolean doesChunkExist(ChunkPos pos) {
-+    public synchronized boolean doesChunkExist(final ChunkPos pos) {
++    public synchronized boolean doesChunkExist(final ChunkPos pos) { // Paper - rewrite chunk system; avoid reading the header during recalculation
          int offset = this.getOffset(pos);
          if (offset == 0) {
              return false;
-@@ -225,7 +_,11 @@
+@@ -225,7 +_,7 @@
          ByteBuffer streamHeader = ByteBuffer.allocate(5);
  
          try {
 -            this.file.read(streamHeader, sectorNumber * 4096);
-+            while (streamHeader.hasRemaining()) {
-+                if (this.file.read(streamHeader, sectorNumber * 4096L + streamHeader.position()) < 0) {
-+                    break;
-+                }
-+            }
++            this.file.read(streamHeader, sectorNumber * 4096L); // Paper - rewrite chunk system; avoid overflow
              streamHeader.flip();
              if (streamHeader.remaining() != 5) {
                  return false;
@@ -733,21 +711,7 @@
          int offsetIndex = getOffsetIndex(pos);
          int offset = this.offsets.get(offsetIndex);
          if (offset != 0) {
-@@ -298,11 +_,11 @@
-             newSectorNumber = this.usedSectors.allocate(sectorsNeeded);
-             commitOp = this.writeToExternalFile(externalChunkPath, data);
-             ByteBuffer stub = this.createExternalStub();
--            this.file.write(stub, newSectorNumber * 4096);
-+            this.file.write(stub, newSectorNumber * 4096L);
-         } else {
-             newSectorNumber = this.usedSectors.allocate(sectorsNeeded);
-             commitOp = () -> Files.deleteIfExists(this.getExternalChunkPath(pos));
--            this.file.write(data, newSectorNumber * 4096);
-+            this.file.write(data, newSectorNumber * 4096L);
-         }
- 
-         this.offsets.put(offsetIndex, this.packSectorOffset(newSectorNumber, sectorsNeeded));
-@@ -317,41 +_,49 @@
+@@ -317,17 +_,22 @@
      private ByteBuffer createExternalStub() {
          ByteBuffer stub = ByteBuffer.allocate(5);
          stub.putInt(1);
@@ -772,8 +736,7 @@
          }
  
          return () -> Files.move(tmpPath, path, StandardCopyOption.REPLACE_EXISTING);
-     }
--
+@@ -336,22 +_,26 @@
      private void writeHeader() throws IOException {
          this.header.position(0);
          this.file.write(this.header, 0L);
@@ -798,21 +761,10 @@
  
      @Override
 -    public void close() throws IOException {
-+    public synchronized void close() throws IOException {
++    public synchronized void close() throws IOException { // Paper - rewrite chunk system; prevent closing the file during recalculation
          try {
              this.padToFullSector();
          } finally {
-@@ -364,8 +_,8 @@
-     }
- 
-     private void padToFullSector() throws IOException {
--        int fileSize = (int)this.file.size();
--        int paddedSize = sizeToSectors(fileSize) * 4096;
-+        long fileSize = this.file.size();
-+        long paddedSize = (fileSize / 4096L + sizeToSectors((int)(fileSize % 4096L))) * 4096L;
-         if (fileSize != paddedSize) {
-             ByteBuffer padding = PADDING_BUFFER.duplicate();
-             padding.position(0);
 @@ -373,10 +_,29 @@
          }
      }
@@ -845,7 +797,31 @@
              super(8096);
              super.write(0);
              super.write(0);
-@@ -392,7 +_,7 @@
+@@ -386,13 +_,31 @@
+             this.pos = pos;
+         }
+ 
++        // Paper start - don't write garbage data to disk if writing serialization fails
++        @Override
++        public void write(final int b) {
++            if (this.count > MAX_CHUNK_SIZE) {
++                throw new RegionFileStorage.RegionFileSizeException("Region file too large: " + this.count);
++            }
++            super.write(b);
++        }
++
++        @Override
++        public void write(final byte[] b, final int off, final int len) {
++            if (this.count + len > MAX_CHUNK_SIZE) {
++                throw new RegionFileStorage.RegionFileSizeException("Region file too large: " + (this.count + len));
++            }
++            super.write(b, off, len);
++        }
++        // Paper end - don't write garbage data to disk if writing serialization fails
++
+         @Override
+         public void close() throws IOException {
+             ByteBuffer result = ByteBuffer.wrap(this.buf, 0, this.count);
              int streamLength = this.count - 5 + 1;
              JvmProfiler.INSTANCE.onRegionFileWrite(RegionFile.this.info, this.pos, RegionFile.this.version, streamLength);
              result.putInt(0, streamLength);

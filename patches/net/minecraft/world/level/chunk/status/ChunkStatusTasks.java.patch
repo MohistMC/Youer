@@ -9,7 +9,7 @@
              return context.generator()
                  .createStructures(
                      level.registryAccess(),
-@@ -216,25 +_,68 @@
+@@ -216,25 +_,75 @@
              } else {
                  levelChunk = new LevelChunk(level, protoChunk, lc -> {
                      try (ProblemReporter.ScopedCollector reporter = new ProblemReporter.ScopedCollector(chunk.problemPath(), LOGGER)) {
@@ -51,6 +51,7 @@
 +    }
 +
 +    // Paper start - duplicate uuid resolving
++    // rets true if to prevent the entity from being added
 +    public static boolean checkDupeUUID(ServerLevel level, net.minecraft.world.entity.Entity entity) {
 +        io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DuplicateUUID.DuplicateUUIDMode mode = level.paperConfig().entities.spawning.duplicateUuid.mode;
 +        if (mode != io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DuplicateUUID.DuplicateUUIDMode.WARN
@@ -59,24 +60,30 @@
 +            return false;
 +        }
 +        net.minecraft.world.entity.Entity other = level.getEntity(entity.getUUID());
++
 +        if (other == null || other == entity) {
 +            return false;
 +        }
-+        if (mode == io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DuplicateUUID.DuplicateUUIDMode.SAFE_REGEN && !other.isRemoved()
++
++        if (mode == io.papermc.paper.configuration.WorldConfiguration.Entities.Spawning.DuplicateUUID.DuplicateUUIDMode.SAFE_REGEN && other != null && !other.isRemoved()
 +            && java.util.Objects.equals(other.getEncodeId(), entity.getEncodeId())
-+            && entity.getBukkitEntity().getLocation().distance(other.getBukkitEntity().getLocation()) < level.paperConfig().entities.spawning.duplicateUuid.safeRegenDeleteRange) {
++            && entity.getBukkitEntity().getLocation().distance(other.getBukkitEntity().getLocation()) < level.paperConfig().entities.spawning.duplicateUuid.safeRegenDeleteRange
++        ) {
 +            entity.discard(null);
 +            return true;
 +        }
 +        if (!other.isRemoved()) {
 +            switch (mode) {
-+                case SAFE_REGEN -> entity.setUUID(java.util.UUID.randomUUID());
-+                case DELETE -> {
++                case SAFE_REGEN: {
++                    entity.setUUID(java.util.UUID.randomUUID());
++                    break;
++                }
++                case DELETE: {
 +                    entity.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.DISCARD);
 +                    return true;
 +                }
-+                default -> {
-+                }
++                default:
++                    break;
 +            }
 +        }
 +        return false;

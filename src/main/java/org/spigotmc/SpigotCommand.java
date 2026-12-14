@@ -37,9 +37,7 @@ public class SpigotCommand extends Command {
 
         MinecraftServer console = MinecraftServer.getServer();
         org.spigotmc.SpigotConfig.init((File) console.options.valueOf("spigot-settings"));
-        for (ServerLevel world : console.getAllLevels()) {
-            world.spigotConfig.init();
-        }
+        ((org.bukkit.craftbukkit.CraftServer) org.bukkit.Bukkit.getServer()).reloadPaperConfiguration(); // Paper - align with upstream reload
         console.server.reloadCount++;
 
         Command.broadcastCommandMessage(sender, text("Reload complete.", NamedTextColor.GREEN));

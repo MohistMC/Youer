@@ -1,56 +1,32 @@
 --- a/net/minecraft/server/packs/resources/ReloadableResourceManager.java
 +++ b/net/minecraft/server/packs/resources/ReloadableResourceManager.java
-@@ -1,7 +_,7 @@
- package net.minecraft.server.packs.resources;
- 
-+import com.google.common.collect.Lists;
- import com.mojang.logging.LogUtils;
--import java.util.ArrayList;
- import java.util.List;
- import java.util.Map;
- import java.util.Optional;
-@@ -19,7 +_,7 @@
- public class ReloadableResourceManager implements AutoCloseable, ResourceManager {
-     private static final Logger LOGGER = LogUtils.getLogger();
-     private CloseableResourceManager resources;
--    private List<PreparableReloadListener> listeners = new ArrayList<>();
-+    private List<PreparableReloadListener> listeners = Lists.newArrayList();
-     private final PackType type;
- 
-     public ReloadableResourceManager(PackType type) {
-@@ -32,6 +_,12 @@
+@@ -32,6 +_,10 @@
          this.resources.close();
      }
  
-+    /**
-+     * @deprecated Neo: Use {@link net.neoforged.neoforge.client.event.AddClientReloadListenerEvent}.
-+     *
-+     * @throws UnsupportedOperationException if called after the event has been fired.
-+     */
++    /// @deprecated Neo: Use [net.neoforged.neoforge.client.event.AddClientReloadListenersEvent] or [net.neoforged.neoforge.event.AddServerReloadListenersEvent].
++    ///
++    /// @throws UnsupportedOperationException if called after the event has been fired.
 +    @Deprecated
      public void registerReloadListener(PreparableReloadListener listener) {
          this.listeners.add(listener);
      }
-@@ -73,5 +_,24 @@
+@@ -73,5 +_,20 @@
      @Override
      public Stream<PackResources> listPacks() {
          return this.resources.listPacks();
 +    }
 +
-+    /**
-+     * Neo: Expose the reload listeners so they can be passed to the event.
-+     *
-+     * @return The (immutable) list of reload listeners.
-+     */
++    /// Neo: Expose the reload listeners so they can be passed to the event.
++    ///
++    /// @return The (immutable) list of reload listeners.
 +    public List<PreparableReloadListener> getListeners() {
 +        return this.listeners;
 +    }
 +
-+    /**
-+     * Neo: Updates the {@link #listeners} with the sorted list from the event.
-+     *
-+     * @implNote The returned list is immutable, so after this method is called, {@link #registerReloadListener(PreparableReloadListener)} will throw.
-+     */
++    /// Neo: Updates the [#listeners] with the sorted list from the event.
++    ///
++    /// @implNote The returned list is immutable, so after this method is called, [#registerReloadListener(PreparableReloadListener)] will throw.
 +    @org.jetbrains.annotations.ApiStatus.Internal
 +    public void updateListenersFrom(net.neoforged.neoforge.event.SortedReloadListenerEvent event) {
 +        this.listeners = net.neoforged.neoforge.resource.ReloadListenerSort.sort(event);

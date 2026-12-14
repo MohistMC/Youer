@@ -355,11 +355,13 @@
                      this.closeContainer();
                      this.containerMenu = this.inventoryMenu;
                  }
-@@ -724,10 +_,30 @@
+@@ -724,21 +_,35 @@
                  }
  
                  if (!this.isSleeping()) {
 -                    this.awardStat(Stats.TIME_SINCE_REST);
+-                }
+-            }
 +                    // Neo: Advance TIME_SINCE_REST if (a) vanilla daytime handling in effect, or (b) days are shorter, or (c) dayTime has ticked, or (d) dayTime advances are off and we need to ignore day length
 +                    var defaultClock = level().dimensionType().defaultClock();
 +                    if (defaultClock.isEmpty() || !level().getGameRules().get(GameRules.ADVANCE_TIME)) {
@@ -373,7 +375,11 @@
 +                            partialTimeSinceRestTick = 0;
 +                            fullTicks++;
 +                        }
-+
+ 
+-            for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
+-                ItemStack itemStack = this.getInventory().getItem(i);
+-                if (!itemStack.isEmpty()) {
+-                    this.synchronizeSpecialItemUpdates(itemStack);
 +                        for (int i = 0; i < fullTicks; i++) {
 +                            this.awardStat(Stats.TIME_SINCE_REST);
 +                        }
@@ -383,14 +389,8 @@
                  }
 +            } else if (this.valid) {
 +                this.sendMapUpdates(); // Paper - Rework map holder tracking - send each held map's updates once, instead of once per copy in the inventory
-+            }
-+-            for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
-+-                ItemStack itemStack = this.getInventory().getItem(i);
-+-                if (!itemStack.isEmpty()) {
-+-                    this.synchronizeSpecialItemUpdates(itemStack);
-+-                }
-+-            }
-@@ -738,7 +_,7 @@
+             }
+ 
              if (this.getHealth() != this.lastSentHealth
                  || this.lastSentFood != this.foodData.getFoodLevel()
                  || this.foodData.getSaturationLevel() == 0.0F != this.lastFoodSaturationZero) {
@@ -412,16 +412,15 @@
              if (this.tickCount % 20 == 0) {
                  CriteriaTriggers.LOCATION.trigger(this);
              }
-@@ -792,10 +_,19 @@
-
+@@ -790,23 +_,29 @@
+         }
+     }
+ 
 -    private void synchronizeSpecialItemUpdates(ItemStack itemStack) {
 -        MapId mapId = itemStack.get(DataComponents.MAP_ID);
 -        MapItemSavedData data = MapItem.getSavedData(mapId, this.level());
 -        if (data != null) {
 -            Packet<?> packet = data.getUpdatePacket(mapId, this);
--            if (packet != null) {
--                this.connection.send(packet);
--            }
 +    // Paper start - Rework map holder tracking
 +    // Sends updates for every map the player holds, both carried and viewed in item frames, at the rates decided by each holder
 +    private void sendMapUpdates() {
@@ -432,13 +431,15 @@
 +        // Copied, plugin renderers may change which maps the player holds
 +        for (final MapItemSavedData data : this.subscribedMaps.toArray(new MapItemSavedData[0])) {
 +            final Packet<?> packet = data.getUpdatePacket(data.id, this);
-+            if (packet != null) {
-+                this.connection.send(packet);
-+            }
+             if (packet != null) {
+                 this.connection.send(packet);
+             }
          }
      }
 +    // Paper end - Rework map holder tracking
-@@ -806,7 +_,7 @@
+ 
+     @Override
+     protected void tickRegeneration() {
          if (this.level().getDifficulty() == Difficulty.PEACEFUL && this.level().getGameRules().get(GameRules.NATURAL_HEALTH_REGENERATION)) {
              if (this.tickCount % 20 == 0) {
                  if (this.getHealth() < this.getMaxHealth()) {
@@ -1163,21 +1164,21 @@
                  if (distance > 0) {
                      this.awardStat(Stats.SWIM_ONE_CM, distance);
 -                    this.causeFoodExhaustion(0.01F * distance * 0.01F);
-+                    this.causeFoodExhaustion(this.level().spigotConfig.swimMultiplier * distance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.SWIM); // CraftBukkit - EntityExhaustionEvent // Spigot
++                    this.causeFoodExhaustion(this.level().paperConfig().hunger.swimMultiplier * distance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.SWIM); // CraftBukkit - EntityExhaustionEvent // Spigot
                  }
              } else if (this.isEyeInFluid(FluidTags.WATER)) {
                  int distance = Math.round((float)Math.sqrt(dx * dx + dy * dy + dz * dz) * 100.0F);
                  if (distance > 0) {
                      this.awardStat(Stats.WALK_UNDER_WATER_ONE_CM, distance);
 -                    this.causeFoodExhaustion(0.01F * distance * 0.01F);
-+                    this.causeFoodExhaustion(this.level().spigotConfig.swimMultiplier * distance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.WALK_UNDERWATER); // CraftBukkit - EntityExhaustionEvent // Spigot
++                    this.causeFoodExhaustion(this.level().paperConfig().hunger.swimMultiplier * distance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.WALK_UNDERWATER); // CraftBukkit - EntityExhaustionEvent // Spigot
                  }
              } else if (this.isInWater()) {
                  int horizontalDistance = Math.round((float)Math.sqrt(dx * dx + dz * dz) * 100.0F);
                  if (horizontalDistance > 0) {
                      this.awardStat(Stats.WALK_ON_WATER_ONE_CM, horizontalDistance);
 -                    this.causeFoodExhaustion(0.01F * horizontalDistance * 0.01F);
-+                    this.causeFoodExhaustion(this.level().spigotConfig.swimMultiplier * horizontalDistance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.WALK_ON_WATER); // CraftBukkit - EntityExhaustionEvent // Spigot
++                    this.causeFoodExhaustion(this.level().paperConfig().hunger.swimMultiplier * horizontalDistance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.WALK_ON_WATER); // CraftBukkit - EntityExhaustionEvent // Spigot
                  }
              } else if (this.onClimbable()) {
                  if (dy > 0.0) {
@@ -1186,15 +1187,15 @@
                      if (this.isSprinting()) {
                          this.awardStat(Stats.SPRINT_ONE_CM, horizontalDistance);
 -                        this.causeFoodExhaustion(0.1F * horizontalDistance * 0.01F);
-+                        this.causeFoodExhaustion(this.level().spigotConfig.sprintMultiplier * horizontalDistance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.SPRINT); // CraftBukkit - EntityExhaustionEvent // Spigot
++                        this.causeFoodExhaustion(this.level().paperConfig().hunger.sprintMultiplier * horizontalDistance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.SPRINT); // CraftBukkit - EntityExhaustionEvent // Spigot
                      } else if (this.isCrouching()) {
                          this.awardStat(Stats.CROUCH_ONE_CM, horizontalDistance);
 -                        this.causeFoodExhaustion(0.0F * horizontalDistance * 0.01F);
-+                        this.causeFoodExhaustion(this.level().spigotConfig.otherMultiplier * horizontalDistance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.CROUCH); // CraftBukkit - EntityExhaustionEvent // Spigot
++                        this.causeFoodExhaustion(this.level().paperConfig().hunger.otherMultiplier * horizontalDistance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.CROUCH); // CraftBukkit - EntityExhaustionEvent // Spigot
                      } else {
                          this.awardStat(Stats.WALK_ONE_CM, horizontalDistance);
 -                        this.causeFoodExhaustion(0.0F * horizontalDistance * 0.01F);
-+                        this.causeFoodExhaustion(this.level().spigotConfig.otherMultiplier * horizontalDistance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.WALK); // CraftBukkit - EntityExhaustionEvent // Spigot
++                        this.causeFoodExhaustion(this.level().paperConfig().hunger.otherMultiplier * horizontalDistance * 0.01F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.WALK); // CraftBukkit - EntityExhaustionEvent // Spigot
                      }
                  }
              } else if (this.isFallFlying()) {
@@ -1203,10 +1204,10 @@
          this.awardStat(Stats.JUMP);
          if (this.isSprinting()) {
 -            this.causeFoodExhaustion(0.2F);
-+            this.causeFoodExhaustion(this.level().spigotConfig.jumpSprintExhaustion, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.JUMP_SPRINT); // CraftBukkit - EntityExhaustionEvent // Spigot
++            this.causeFoodExhaustion(this.level().paperConfig().hunger.jumpSprintExhaustion, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.JUMP_SPRINT); // CraftBukkit - EntityExhaustionEvent // Spigot
          } else {
 -            this.causeFoodExhaustion(0.05F);
-+            this.causeFoodExhaustion(this.level().spigotConfig.jumpWalkExhaustion, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.JUMP); // CraftBukkit - EntityExhaustionEvent // Spigot
++            this.causeFoodExhaustion(this.level().paperConfig().hunger.jumpWalkExhaustion, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.JUMP); // CraftBukkit - EntityExhaustionEvent // Spigot
          }
      }
  
@@ -1711,7 +1712,7 @@
          }
  
          private static float calculateLookAtYaw(Vec3 position, BlockPos lookAtBlockPos) {
-@@ -2411,4 +_,68 @@
+@@ -2411,4 +_,65 @@
          );
          public static final ServerPlayer.SavedPosition EMPTY = new ServerPlayer.SavedPosition(Optional.empty(), Optional.empty(), Optional.empty());
      }

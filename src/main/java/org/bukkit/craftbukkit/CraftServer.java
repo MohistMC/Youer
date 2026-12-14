@@ -994,7 +994,6 @@ public final class CraftServer implements Server {
                     }
                 }
             }
-            world.spigotConfig.init(); // Spigot
             world.purpurConfig.init(); // Purpur - Purpur config files
         }
 

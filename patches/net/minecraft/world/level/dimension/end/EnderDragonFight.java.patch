@@ -7,16 +7,21 @@
  import com.google.common.annotations.VisibleForTesting;
  import com.google.common.collect.ContiguousSet;
  import com.google.common.collect.DiscreteDomain;
-@@ -96,7 +_,8 @@
+@@ -96,12 +_,13 @@
      private boolean dragonKilled;
      public boolean hasPreviouslyKilledDragon;
      private boolean skipArenaLoadedCheck = false;
 -    private @Nullable UUID dragonUUID;
 +    public @Nullable UUID dragonUUID;
-+    public boolean emptyCrystalRespawnAllowed = false; // Paper - Support allowing the dragon to respawn if no crystals are found
      private boolean needsStateScanning;
      public @Nullable BlockPos exitPortalLocation;
      public @Nullable DragonRespawnStage respawnStage;
+     private int respawnTime;
+     public List<EntityReference<EndCrystal>> respawnCrystals;
++    public boolean emptyCrystalRespawnAllowed = false; // Paper - Support allowing the dragon to respawn if no crystals are found
+     public static final Codec<EnderDragonFight> CODEC = RecordCodecBuilder.create(
+         i -> i.group(
+                 ExtraCodecs.optionalAlwaysPresentFieldOf(Codec.BOOL, "needs_state_scanning", true).forGetter(fight -> fight.needsStateScanning),
 @@ -158,6 +_,12 @@
          );
          this.dragonEvent.setPlayBossMusic(true).setCreateWorldFog(true);
@@ -74,7 +79,7 @@
 +            org.bukkit.craftbukkit.block.CraftBlockState eggState = org.bukkit.craftbukkit.block.CraftBlockStates.getBlockState(this.level, eggPosition);
 +            eggState.setBlock(Blocks.DRAGON_EGG.defaultBlockState());
 +            io.papermc.paper.event.block.DragonEggFormEvent eggEvent = new io.papermc.paper.event.block.DragonEggFormEvent(
-+                    org.bukkit.craftbukkit.block.CraftBlock.at(this.level, eggPosition), eggState, new org.bukkit.craftbukkit.boss.CraftDragonBattle(this)
++                org.bukkit.craftbukkit.block.CraftBlock.at(this.level, eggPosition), eggState, new org.bukkit.craftbukkit.boss.CraftDragonBattle(this)
 +            );
 +            if (!this.level.paperConfig().entities.behavior.enderDragonsDeathAlwaysPlacesDragonEgg && this.hasPreviouslyKilledDragon) { // Paper - Add toggle for always placing the dragon egg
 +                eggEvent.setCancelled(true);
@@ -146,6 +151,14 @@
              }
          }
      }
+@@ -507,6 +_,7 @@
+ 
+     private void abortRespawnSequence() {
+         LOGGER.debug("Aborting respawn sequence");
++        this.emptyCrystalRespawnAllowed = false; // Paper - Support allowing the dragon to respawn if no crystals are found
+         this.respawnStage = null;
+         this.respawnTime = 0;
+         this.resetSpikeCrystals();
 @@ -518,7 +_,13 @@
          return this.hasPreviouslyKilledDragon;
      }
@@ -161,12 +174,10 @@
          if (this.dragonKilled && this.respawnStage == null) {
              BlockPos location = this.exitPortalLocation;
              if (location == null) {
-@@ -533,25 +_,40 @@
+@@ -533,6 +_,20 @@
  
                  location = this.exitPortalLocation;
              }
--
--            List<EndCrystal> crystals = new ArrayList<>();
 +            // Paper start - Perf: Do crystal-portal proximity check before entity lookup
 +            if (placedEndCrystalPos != null && !this.level.paperConfig().misc.allowRemoteEnderDragonRespawning) {
 +                int dy = placedEndCrystalPos.getY() - location.getY();
@@ -181,10 +192,10 @@
 +                }
 +            }
 +            // Paper end - Perf: Do crystal-portal proximity check before entity lookup
-+
-+            List<EndCrystal> crystals = Lists.newArrayList();
-             BlockPos center = location.above(1);
  
+             List<EndCrystal> crystals = new ArrayList<>();
+             BlockPos center = location.above(1);
+@@ -540,18 +_,19 @@
              for (Direction direction : Direction.Plane.HORIZONTAL) {
                  List<EndCrystal> found = this.level.getEntitiesOfClass(EndCrystal.class, new AABB(center.relative(direction, 3)));
                  if (found.isEmpty()) {

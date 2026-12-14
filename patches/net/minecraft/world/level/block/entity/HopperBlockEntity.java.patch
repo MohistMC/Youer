@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/block/entity/HopperBlockEntity.java
 +++ b/net/minecraft/world/level/block/entity/HopperBlockEntity.java
-@@ -26,9 +_,111 @@
+@@ -26,9 +_,116 @@
  import net.minecraft.world.level.storage.ValueInput;
  import net.minecraft.world.level.storage.ValueOutput;
  import net.minecraft.world.phys.AABB;
@@ -57,7 +57,7 @@
 +    private static boolean hopperPull(final Level level, final Hopper hopper, final Container container, ItemStack origItemStack, final int i) {
 +        ItemStack movedItem = origItemStack;
 +        final int originalItemCount = origItemStack.getCount();
-+        final int movedItemCount = Math.min(level.spigotConfig.hopperAmount, originalItemCount);
++        final int movedItemCount = Math.min(level.paperConfig().hopper.amount, originalItemCount);
 +        movedItem.setCount(movedItemCount);
 +
 +        if (!skipPullModeEventFire) {
@@ -89,6 +89,11 @@
 +            updatedContainer = i >= compoundContainer.container1.getContainerSize() ? compoundContainer.container2 : compoundContainer.container1;
 +        }
 +        updatedContainer.setChanged();
++        // Paper start - Optimize Hoppers - cooldown when destination is full
++        if (level.paperConfig().hopper.cooldownWhenFull && hopper instanceof HopperBlockEntity blockEntity) {
++            blockEntity.setCooldown(level.paperConfig().tickRates.hopperTransfer);
++        }
++        // Paper end - Optimize Hoppers - cooldown when destination is full
 +        return false;
 +    }
 +
@@ -172,8 +177,8 @@
 -    }
 +            // Spigot start
 +            boolean result = tryMoveItems(level, pos, state, entity, () -> suckInItems(level, entity));
-+            if (!result && entity.level.spigotConfig.hopperCheck > 1) {
-+                entity.setCooldown(entity.level.spigotConfig.hopperCheck);
++            if (!result && entity.level.paperConfig().tickRates.hopperCheck > 1) {
++                entity.setCooldown(entity.level.paperConfig().tickRates.hopperCheck);
 +            }
 +            // Spigot end
 +        }
@@ -235,11 +240,11 @@
  
              if (changed) {
 -                entity.setCooldown(8);
-+                entity.setCooldown(level.spigotConfig.hopperTransfer); // Spigot
++                entity.setCooldown(level.paperConfig().tickRates.hopperTransfer); // Spigot
                  setChanged(level, pos, state);
                  return true;
              }
-@@ -139,10 +_,15 @@
+@@ -139,13 +_,23 @@
      }
  
      private static boolean ejectItems(Level level, BlockPos blockPos, HopperBlockEntity self) {
@@ -257,6 +262,14 @@
  
          Direction direction = self.facing.getOpposite();
          if (isFullContainer(container, direction)) {
++            // Paper start - Optimize Hoppers - cooldown when destination is full
++            if (level.paperConfig().hopper.cooldownWhenFull) {
++                self.setCooldown(level.paperConfig().tickRates.hopperTransfer);
++            }
++            // Paper end - Optimize Hoppers - cooldown when destination is full
+             return false;
+         }
+ 
 @@ -216,17 +_,23 @@
      public static boolean suckInItems(Level level, Hopper hopper) {
          BlockPos blockPos = BlockPos.containing(hopper.getLevelX(), hopper.getLevelY() + 1.0, hopper.getLevelZ());
@@ -354,7 +367,7 @@
                      }
  
 -                    hopperBlockEntity.setCooldown(8 - skipTickCount);
-+                    hopperBlockEntity.setCooldown(hopperBlockEntity.level.spigotConfig.hopperTransfer - skipTickCount); // Spigot
++                    hopperBlockEntity.setCooldown(hopperBlockEntity.level.paperConfig().tickRates.hopperTransfer - skipTickCount); // Spigot
                  }
  
                  container.setChanged();
@@ -433,7 +446,7 @@
      }
  
      private static @Nullable Container getBlockContainer(Level level, BlockPos pos, BlockState state) {
-+        if (!level.spigotConfig.hopperCanLoadChunks && !level.hasChunkAt(pos)) return null; // Spigot
++        if (!level.paperConfig().hopper.canLoadChunks && !level.hasChunkAt(pos)) return null; // Spigot
          Block block = state.getBlock();
          if (block instanceof WorldlyContainerHolder worldlyContainerHolder) {
              return worldlyContainerHolder.getContainer(state, level, pos);

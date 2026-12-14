@@ -9,7 +9,7 @@
  public class ChorusFlowerBlock extends Block {
      public static final int DEAD_AGE = 5;
      public static final IntegerProperty AGE = BlockStateProperties.AGE_5;
-@@ -54,10 +_,18 @@
+@@ -54,10 +_,15 @@
          BlockPos above = pos.above();
          if (level.isEmptyBlock(above) && above.getY() <= level.getMaxY()) {
              int currentAge = state.getValue(AGE);
@@ -18,36 +18,26 @@
                  boolean growUpwards = false;
                  boolean pillarOnSupportBlock = false;
                  BlockState belowState = level.getBlockState(pos.below());
++                // Neo: let the block decide whether it can sustain this plant
 +                var soilDecision = belowState.canSustainPlant(level, pos.below(), Direction.UP, state);
-+                if (!soilDecision.isDefault()) growUpwards = soilDecision.isTrue();
-+                else
-+                if (belowState.is(BlockTags.SUPPORTS_CHORUS_FLOWER)) {
-+                    growUpwards = true;
-+                } else if (belowState.is(this.plant)) {
++                if (!soilDecision.isDefault()) {
 +                    growUpwards = soilDecision.isTrue();
 +                } else
                  if (belowState.is(BlockTags.SUPPORTS_CHORUS_FLOWER)) {
                      growUpwards = true;
                  } else if (belowState.is(this.plant)) {
-@@ -66,9 +_,17 @@
+@@ -66,6 +_,11 @@
                      for (int i = 0; i < 4; i++) {
                          BlockState testState = level.getBlockState(pos.below(height + 1));
                          if (!testState.is(this.plant)) {
--                            if (testState.is(BlockTags.SUPPORTS_CHORUS_FLOWER)) {
 +                            // Neo: let the block decide whether it can sustain this plant
 +                            var lowerSoilDecision = testState.canSustainPlant(level, pos.below(height + 1), Direction.UP, state);
 +                            if (!lowerSoilDecision.isDefault()) {
 +                                pillarOnSupportBlock = lowerSoilDecision.isTrue();
-+                            } else {
-+                            var soilDecision2 = testState.canSustainPlant(level, pos.below(height + 1), Direction.UP, state);
-+                            if (!soilDecision2.isDefault()) pillarOnSupportBlock = soilDecision2.isTrue();
-+                            else if (testState.is(BlockTags.SUPPORTS_CHORUS_FLOWER)) {
++                            } else
+                             if (testState.is(BlockTags.SUPPORTS_CHORUS_FLOWER)) {
                                  pillarOnSupportBlock = true;
                              }
-+                            }
-                             break;
-                         }
- 
 @@ -83,8 +_,12 @@
                  }
  

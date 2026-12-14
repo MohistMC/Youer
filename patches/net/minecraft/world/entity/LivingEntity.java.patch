@@ -169,7 +169,21 @@
      public boolean canBreatheUnderwater() {
          return this.is(EntityTypeTags.CAN_BREATHE_UNDER_WATER);
      }
-@@ -434,6 +_,9 @@
+@@ -429,11 +_,23 @@
+                 if (dist < 0.0) {
+                     double damagePerBlock = level.getWorldBorder().getDamagePerBlock();
+                     if (damagePerBlock > 0.0) {
++                        // Purpur start - Add option to teleport to spawn if outside world border
++                        if (this.level().purpurConfig.teleportIfOutsideBorder && this instanceof ServerPlayer serverPlayer) {
++                            ServerLevel respawnLevel = serverPlayer.level().getServer().findRespawnDimension();
++                            net.minecraft.world.level.storage.LevelData.RespawnData respawnData = respawnLevel.getRespawnData();
++                            Vec3 spawnPos = Vec3.atBottomCenterOf(serverPlayer.adjustSpawnLocation(respawnLevel, respawnData.pos()));
++                            serverPlayer.teleport(new org.bukkit.Location(respawnLevel.getWorld(), spawnPos.x, spawnPos.y, spawnPos.z, respawnData.yaw(), respawnData.pitch()));
++                            return;
++                        }
++                        // Purpur end - Add option to teleport to spawn if outside world border
+                         this.hurtServer(level, this.damageSources().outOfBorder(), Math.max(1, Mth.floor(-dist * damagePerBlock)));
+                     }
                  }
              }
  
@@ -186,24 +200,8 @@
 -                        this.hurtServer(level, this.damageSources().drown(), 2.0F);
 +                        this.hurtServer(level, this.damageSources().drown(), (float) this.level().purpurConfig.damageFromDrowning); // Purpur - Drowning Settings
                      }
-                } else if (this.getAirSupply() < this.getMaxAirSupply() && MobEffectUtil.shouldEffectsRefillAirsupply(this)) {
-                    this.setAirSupply(this.increaseAirSupply(this.getAirSupply()));
-@@ -463,6 +_,15 @@
-                 if (dist < 0.0) {
-                     double damagePerBlock = level.getWorldBorder().getDamagePerBlock();
-                     if (damagePerBlock > 0.0) {
-+                        // Purpur start - Add option to teleport to spawn if outside world border
-+                        if (this.level().purpurConfig.teleportIfOutsideBorder && this instanceof ServerPlayer serverPlayer) {
-+                            ServerLevel respawnLevel = serverPlayer.level().getServer().findRespawnDimension();
-+                            net.minecraft.world.level.storage.LevelData.RespawnData respawnData = respawnLevel.getRespawnData();
-+                            Vec3 spawnPos = Vec3.atBottomCenterOf(serverPlayer.adjustSpawnLocation(respawnLevel, respawnData.pos()));
-+                            serverPlayer.teleport(new org.bukkit.Location(respawnLevel.getWorld(), spawnPos.x, spawnPos.y, spawnPos.z, respawnData.yaw(), respawnData.pitch()));
-+                            return;
-+                        }
-+                        // Purpur end - Add option to teleport to spawn if outside world border
-                         this.hurtServer(level, this.damageSources().outOfBorder(), Math.max(1, Mth.floor(-dist * damagePerBlock)));
-                     }
-                 }
+                 } else if (this.getAirSupply() < this.getMaxAirSupply() && MobEffectUtil.shouldEffectsRefillAirsupply(this)) {
+                     this.setAirSupply(this.increaseAirSupply(this.getAirSupply()));
 @@ -501,8 +_,19 @@
          profiler.pop();
      }

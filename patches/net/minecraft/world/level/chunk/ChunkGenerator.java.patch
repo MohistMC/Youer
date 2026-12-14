@@ -26,11 +26,31 @@
  
 -    public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long legacyLevelSeed) {
 -        return ChunkGeneratorStructureState.createForNormal(randomState, legacyLevelSeed, this.getOrigin(randomState), this.biomeSource, structureSets);
-+    public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long legacyLevelSeed, org.spigotmc.SpigotWorldConfig conf) { // Spigot
++    public ChunkGeneratorStructureState createState(HolderLookup<StructureSet> structureSets, RandomState randomState, long legacyLevelSeed, io.papermc.paper.configuration.WorldConfiguration conf) { // Spigot
 +        return ChunkGeneratorStructureState.createForNormal(randomState, legacyLevelSeed, this.getOrigin(randomState), this.biomeSource, structureSets, conf); // Spigot
      }
  
      public Optional<Identifier> getTypeNameForDataFixer() {
+@@ -131,11 +_,16 @@
+         return CompletableFuture.supplyAsync(() -> {
+             this.doCreateNoiseBiomes(blender, randomState, protoChunk, containerFactory);
+             return protoChunk;
+-        }, Util.backgroundExecutor().forName("createNoiseBiomes"));
++        }, Runnable::run); // Paper - rewrite chunk system
+     }
+ 
+-    private void doCreateNoiseBiomes(Blender blender, RandomState randomState, ProtoChunk protoChunk, PalettedContainerFactory containerFactory) {
+-        DensityBufferPool bufferPool = randomState.acquireDensityBufferPool();
++    private void doCreateNoiseBiomes(
++        final Blender blender, final RandomState randomState, final ProtoChunk protoChunk, final PalettedContainerFactory containerFactory
++    ) {
++        // Paper start - optimise chunk generation - use thread local allocator
++        final ca.spottedleaf.moonrise.patches.chunk_gen.buffer_alloc.ThreadLocalDensityBufferArena threadLocalAllocator = ca.spottedleaf.moonrise.patches.chunk_gen.buffer_alloc.ThreadLocalDensityBufferArena.acquire();
++        DensityBufferPool bufferPool = threadLocalAllocator == null ? randomState.acquireDensityBufferPool() : threadLocalAllocator;
++        // Paper end - optimise chunk generation - use thread local allocator
+         SamplerContext samplerContext = SamplerContext.builder().enableCaches().useBufferArena(bufferPool).build();
+ 
+         try {
 @@ -154,7 +_,13 @@
              protoChunk.fillNoiseBiomesFromNoise(containerFactory, this.decorateBiomeResolver(blender, protoChunk, noiseBiomeResolver));
          } finally {
@@ -46,12 +66,24 @@
          }
      }
  
-@@ -176,7 +_,25 @@
+@@ -166,7 +_,7 @@
+         return CompletableFuture.supplyAsync(() -> {
+             protoChunk.fillBiomes(new CachedChunkBiomeResolver(protoChunk, noiseBiomeResolver, BiomeManager.obfuscateSeed(randomState.seed())));
+             return protoChunk;
+-        }, Util.backgroundExecutor().forName("createBiomes"));
++        }, Runnable::run); // Paper - rewrite chunk system
+     }
+ 
+     public @Nullable Pair<BlockPos, Holder<Structure>> findNearestMapStructure(
+@@ -176,10 +_,28 @@
              return null;
          }
  
 -        if (!level.getServer().getWorldGenSettings().options().generateStructures()) {
-+        if (!level.getServer().getWorldGenSettings().options().generateStructures()) { // CraftBukkit
++        if (!level.worldGenSettings.options().generateStructures()) { // CraftBukkit
+             return null;
+         }
+ 
 +        // Paper start - StructuresLocateEvent
 +        final org.bukkit.World bukkitWorld = level.getWorld();
 +        final org.bukkit.Location origin = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(pos, level);
@@ -70,8 +102,8 @@
 +            wantedStructures = HolderSet.direct(org.bukkit.craftbukkit.generator.structure.CraftStructure::bukkitToMinecraftHolder, event.getStructures());
 +        }
 +        // Paper end
-             return null;
-         }
+         ChunkGeneratorStructureState generatorState = level.getChunkSource().getGeneratorState();
+         Map<StructurePlacement, Set<Holder<Structure>>> placementScans = new Object2ObjectArrayMap<>();
  
 @@ -274,6 +_,7 @@
          BlockPos.MutableBlockPos structurePos = new BlockPos.MutableBlockPos();
@@ -115,33 +147,6 @@
          ChunkPos centerPos = chunk.getPos();
          if (!SharedConstants.debugVoidTerrain(centerPos)) {
              SectionPos sectionPos = SectionPos.of(centerPos, level.getMinSectionY());
-@@ -373,12 +_,24 @@
-             Set<Holder<Biome>> possibleBiomes = new ObjectArraySet<>();
-             ChunkPos.rangeClosed(sectionPos.chunk(), 1).forEach(chunkPos -> {
-                 ChunkAccess chunkInRange = level.getChunk(chunkPos.x(), chunkPos.z());
--                chunkInRange.collectBiomesInPalette(possibleBiomes);
-+
-+                for (LevelChunkSection section : chunkInRange.getSections()) {
-+                    // Paper start - optimise chunk generation
-+                    // We do not need to search the entire biome section, as the biome section is never
-+                    // modified after being created - meaning that the palette only contains entries
-+                    // that are present in the section (provided that the palette is NOT global).
-+                    final PalettedContainerRO<Holder<Biome>> biomes = section.getBiomes();
-+                    if (((PalettedContainer<Holder<Biome>>)biomes).data.palette() instanceof GlobalPalette<Holder<Biome>>) {
-+                        biomes.getAll(possibleBiomes::add);
-+                    } else {
-+                        biomes.forEachInPalette(possibleBiomes::add);
-+                    }
-+                    // Paper end - optimise chunk generation
-+                }
-             });
-             possibleBiomes.retainAll(this.biomeSource.possibleBiomes());
-             int featureStepCount = featureList.size();
-             FeaturePlacer placer = new FeaturePlacer(level, this);
--
-             try {
-                 Registry<PlacedFeature> featureRegistry = level.registryAccess().lookupOrThrow(Registries.PLACED_FEATURE);
-                 int generationSteps = Math.max(GenerationStep.Decoration.values().length, featureStepCount);
 @@ -431,7 +_,14 @@
                              Supplier<String> currentlyGenerating = () -> featureRegistry.getResourceKey(feature)
                                  .map(Object::toString)
@@ -158,10 +163,14 @@
  
                              try {
                                  level.setCurrentlyGenerating(currentlyGenerating);
-@@ -460,6 +_,124 @@
+@@ -458,7 +_,113 @@
+                 throw new ReportedException(report);
+             }
          }
-     }
- 
+-    }
++        this.fixSnow(level, chunk); // Paper - fix MC-119599
++    }
++
 +    // Paper start - fix MC-119599
 +    private static final int FEATURES_RADIUS = 1;
 +
@@ -179,19 +188,6 @@
 +        final int cx = centerPos.x();
 +        final int cz = centerPos.z();
 +
-+        // Biome lookups use the same zoom as Vanilla's level.getBiome, which reads noise biomes up to one chunk
-+        // outside the chunk being processed, so up to 2 chunks from the center. The region only allows status
-+        // checked access to its direct dependencies (TERRAIN within radius 1), so read the cached chunks directly:
-+        // FEATURES requires TERRAIN at radius 1, which requires BIOMES at radius 1, so every chunk within
-+        // radius 2 has completed BIOMES.
-+        final BiomeManager biomeManager = new BiomeManager((final int quartX, final int quartY, final int quartZ) -> {
-+            final int chunkX = QuartPos.toSection(quartX);
-+            final int chunkZ = QuartPos.toSection(quartZ);
-+            if (Math.max(Math.abs(chunkX - cx), Math.abs(chunkZ - cz)) > (FEATURES_RADIUS + 1)) {
-+                throw new IllegalStateException("Biome lookup at chunk (" + chunkX + "," + chunkZ + ") is outside radius " + (FEATURES_RADIUS + 1) + " of (" + cx + "," + cz + ")");
-+            }
-+            return level.getChunk(chunkX, chunkZ).getBiome(quartX, quartY, quartZ);
-+        }, BiomeManager.obfuscateSeed(level.getSeed()));
 +        for (int dz = -FEATURES_RADIUS; dz <= FEATURES_RADIUS; ++dz) {
 +            for (int dx = -FEATURES_RADIUS; dx <= FEATURES_RADIUS; ++dx) {
 +                final int chunkX = dx + cx;
@@ -214,7 +210,7 @@
 +
 +                        pos.set(blockX, heightWithoutLeaves, blockZ);
 +
-+                        final Biome biome = biomeManager.getBiome(pos).value();
++                        final Biome biome = protoChunk.getBiome(blockX, heightWithoutLeaves, blockZ).value();
 +
 +                        if (biome.getPrecipitationAt(pos, seaLevel) != Biome.Precipitation.SNOW) {
 +                            continue;
@@ -257,7 +253,7 @@
 +    }
 +
 +    public void applyBiomeDecoration(
-+            final WorldGenLevel level, final ChunkAccess chunk, final StructureManager structureManager, final boolean addVanillaDecorations
++        final WorldGenLevel level, final ChunkAccess chunk, final StructureManager structureManager, final boolean addVanillaDecorations
 +    ) {
 +        if (addVanillaDecorations) {
 +            this.addVanillaDecorations(level, chunk, structureManager);
@@ -279,22 +275,35 @@
 +        }
 +    }
 +    // CraftBukkit end
-+
+ 
      private static BoundingBox getWritableArea(ChunkAccess chunk) {
          ChunkPos chunkPos = chunk.getPos();
-         int targetBlockX = chunkPos.getMinBlockX();
-@@ -551,6 +_,16 @@
+@@ -526,13 +_,13 @@
+                 }
+             }
+ 
+-            return featurePlacement.isStructureChunk(state, sourceChunkPos.x(), sourceChunkPos.z());
++            return featurePlacement.isStructureChunk(state, sourceChunkPos.x(), sourceChunkPos.z(), featurePlacement instanceof net.minecraft.world.level.chunk.ChunkGeneratorStructureState.KeyedRandomSpreadStructurePlacement keyed ? keyed.key : null); // Paper - Add missing structure set seed configs
+         }).toList();
+         return structureSetsInChunk.isEmpty()
+             ? CompletableFuture.completedFuture(centerChunk)
+             : CompletableFuture.supplyAsync(
+                 () -> this.createStructuresForSets(structureSetsInChunk, registryAccess, state, structureManager, centerChunk, structureTemplateManager, level),
+-                Util.backgroundExecutor().forName("createStructures")
++                Runnable::run // Paper - rewrite chunk system
+             );
+     }
+ 
+@@ -551,6 +_,14 @@
                  StructureStart start = set.value()
                      .tryGenerateStartInChunk(this, registryAccess, state, centerChunk.getPos(), centerChunk, structureTemplateManager, level, climateSampler);
                  if (start != null) {
 +                    // CraftBukkit start
-+                    if (structureManager.level instanceof net.minecraft.world.level.Level craftLevel) {
-+                        BoundingBox box = start.getBoundingBox();
-+                        org.bukkit.event.world.AsyncStructureSpawnEvent event = new org.bukkit.event.world.AsyncStructureSpawnEvent(craftLevel.getWorld(), org.bukkit.craftbukkit.generator.structure.CraftStructure.minecraftToBukkit(start.getStructure()), new org.bukkit.util.BoundingBox(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()), centerChunk.getPos().x(), centerChunk.getPos().z());
-+                        org.bukkit.Bukkit.getPluginManager().callEvent(event);
-+                        if (event.isCancelled()) {
-+                            return;
-+                        }
++                    BoundingBox box = start.getBoundingBox();
++                    org.bukkit.event.world.AsyncStructureSpawnEvent event = new org.bukkit.event.world.AsyncStructureSpawnEvent(structureManager.level.getMinecraftWorld().getWorld(), org.bukkit.craftbukkit.generator.structure.CraftStructure.minecraftToBukkit(start.getStructure()), new org.bukkit.util.BoundingBox(box.minX(), box.minY(), box.minZ(), box.maxX(), box.maxY(), box.maxZ()), centerChunk.getPos().x(), centerChunk.getPos().z());
++                    org.bukkit.Bukkit.getPluginManager().callEvent(event);
++                    if (event.isCancelled()) {
++                        return;
 +                    }
 +                    // CraftBukkit end
                      int references = fetchReferences(structureManager, centerChunk, start.getStructure());

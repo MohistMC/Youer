@@ -123,7 +123,7 @@
          if (!level.isClientSide()) {
              Vec3 itemPos = Vec3.atLowerCornerWithOffset(pos, 0.5, 1.01, 0.5).offsetRandomXZ(level.getRandom(), 0.7F);
              ItemEntity entity = new ItemEntity(level, itemPos.x(), itemPos.y(), itemPos.z(), new ItemStack(Items.BONE_MEAL));
-@@ -170,22 +_,36 @@
+@@ -170,12 +_,14 @@
  
      private static BlockState empty(@Nullable Entity sourceEntity, BlockState state, LevelAccessor level, BlockPos pos) {
          BlockState newState = state.setValue(LEVEL, 0);
@@ -140,18 +140,9 @@
          int fillLevel = state.getValue(LEVEL);
          LootContext lootContext = new LootContext.Builder(
                  new LootParams.Builder(level)
--                    .withParameter(LootContextParams.BLOCK_STATE, state)
--                    .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(pos))
--                    .withOptionalParameter(LootContextParams.INTERACTING_ENTITY, sourceEntity)
--                    .create(LootContextParamSets.BLOCK_INTERACT)
--            )
--            .create(Optional.empty());
-+                        .withParameter(LootContextParams.BLOCK_STATE, state)
-+                        .withParameter(LootContextParams.ORIGIN, Vec3.atCenterOf(pos))
-+                        .withOptionalParameter(LootContextParams.INTERACTING_ENTITY, sourceEntity)
-+                        .create(LootContextParamSets.BLOCK_INTERACT)
-+        )
-+                .create(Optional.empty());
+@@ -186,6 +_,18 @@
+             )
+             .create(Optional.empty());
          int layersToAdd = compostable.layers().get(lootContext, 0);
 +        // Paper start - Add CompostItemEvent and EntityCompostItemEvent
 +        final io.papermc.paper.event.block.CompostItemEvent event;
@@ -168,15 +159,6 @@
          if (layersToAdd > 0) {
              int newLevel = Math.clamp(fillLevel + layersToAdd, 0, 7);
              BlockState newState = state.setValue(LEVEL, newLevel);
-@@ -204,7 +_,7 @@
-     @Override
-     protected void tick(BlockState state, ServerLevel level, BlockPos pos, RandomSource random) {
-         if (state.getValue(LEVEL) == 7) {
--            level.setBlockAndUpdate(pos, state.cycle(LEVEL));
-+            level.setBlock(pos, state.cycle(LEVEL), 3);
-             level.playSound(null, pos, SoundEvents.COMPOSTER_READY, SoundSource.BLOCKS);
-         }
-     }
 @@ -235,13 +_,14 @@
          if (contentLevel == 8) {
              return new ComposterBlock.OutputContainer(state, level, pos, new ItemStack(Items.BONE_MEAL));
@@ -202,22 +184,20 @@
              this.state = state;
              this.level = level;
              this.pos = pos;
-@@ -299,8 +_,13 @@
+@@ -299,7 +_,12 @@
              Compostable compostable = contents.get(DataComponents.COMPOSTABLE);
              if (!contents.isEmpty() && compostable != null && this.level instanceof ServerLevel serverLevel) {
                  this.changed = true;
 -                BlockState newState = ComposterBlock.addLayer(null, this.state, serverLevel, this.pos, compostable);
--                this.level.levelEvent(1500, this.pos, newState != this.state ? 1 : 0);
 +                // Paper start - Add CompostItemEvent and EntityCompostItemEvent
 +                BlockState newState = ComposterBlock.addLayer(null, this.state, serverLevel, this.pos, compostable, contents);
 +                if (newState == null) {
 +                    return;
 +                }
 +                // Paper end - Add CompostItemEvent and EntityCompostItemEvent
-+                this.level.levelEvent(LevelEvent.COMPOSTER_FILL, this.pos, newState != this.state ? 1 : 0);
+                 this.level.levelEvent(1500, this.pos, newState != this.state ? 1 : 0);
                  this.removeItemNoUpdate(0);
              }
-         }
 @@ -341,8 +_,15 @@
  
          @Override

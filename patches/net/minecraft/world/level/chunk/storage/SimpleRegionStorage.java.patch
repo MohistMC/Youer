@@ -8,14 +8,14 @@
  import com.mojang.serialization.Dynamic;
  import java.io.IOException;
  import java.nio.file.Path;
-@@ -18,42 +_,94 @@
+@@ -18,42 +_,99 @@
  import net.minecraft.world.level.ChunkPos;
  import org.jspecify.annotations.Nullable;
  
 -public class SimpleRegionStorage implements AutoCloseable {
 -    private final IOWorker worker;
 +public class SimpleRegionStorage implements ca.spottedleaf.moonrise.patches.chunk_system.storage.ChunkSystemSimpleRegionStorage, AutoCloseable { // Paper - rewrite chunk system
-+    private static final org.slf4j.Logger LOGGER = LogUtils.getClassLogger(); // Paper - rewrite chunk system
++    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getClassLogger(); // Paper - rewrite chunk system
 +    private final RegionFileStorage storage; // Paper - rewrite chunk system
      private final DataFixer fixerUpper;
      private final DataFixTypes dataFixType;
@@ -29,7 +29,7 @@
 +    // Paper end - rewrite chunk system
 +
 +    public SimpleRegionStorage(
-+            final RegionStorageInfo info, final Path folder, final DataFixer fixerUpper, final boolean syncWrites, final DataFixTypes dataFixType
++        final RegionStorageInfo info, final Path folder, final DataFixer fixerUpper, final boolean syncWrites, final DataFixTypes dataFixType
 +    ) {
          this.fixerUpper = fixerUpper;
          this.dataFixType = dataFixType;
@@ -76,11 +76,11 @@
 +            if (chunkStorage && nbt != null && !pos.equals(SerializableChunkData.getChunkCoordinate(nbt))) {
 +                final String world = (this instanceof net.minecraft.server.level.ChunkMap chunkMap) ? io.papermc.paper.util.MCUtil.getLevelName(chunkMap.level) : null;
 +                throw new IllegalArgumentException("Chunk coordinate and serialized data do not have matching coordinates, trying to serialize coordinate " + pos
-+                        + " but compound says coordinate is " + SerializableChunkData.getChunkCoordinate(nbt) + (world == null ? " for an unknown world" : (" for world: " + world)));
++                    + " but compound says coordinate is " + SerializableChunkData.getChunkCoordinate(nbt) + (world == null ? " for an unknown world" : (" for world: " + world)));
 +            }
 +            return nbt;
 +        };
-+        // Paper - rewrite chunk system
++        // Paper start - rewrite chunk system
 +        try {
 +            this.storage.write(pos, guardedPosCheck.get());
 +            return CompletableFuture.completedFuture(null);
@@ -103,10 +103,7 @@
 +            boolean stopBelowZero = false;
 +            final boolean chunkStorage = this.dataFixType == net.minecraft.util.datafix.DataFixTypes.CHUNK;
 +            if (chunkStorage) {
-+                final boolean belowZeroGenerationInExistingChunks = (this instanceof net.minecraft.server.level.ChunkMap chunkMap)
-+                        ? chunkMap.level.spigotConfig.belowZeroGenerationInExistingChunks
-+                        : org.spigotmc.SpigotConfig.belowZeroGenerationInExistingChunks;
-+                if (version <= 2730 && !belowZeroGenerationInExistingChunks) {
++                if (version <= 2730 && !io.papermc.paper.configuration.PaperConfigurationsInitializer.earlyGlobalConfig().misc.belowZeroGenerationInExistingChunks) { // also runs in the startup world upgrade, before the full config load
 +                    stopBelowZero = "full".equals(chunkTag.getCompound("Level").flatMap(level -> level.getString("Status")).orElse(null));
 +                }
 +            }
@@ -114,11 +111,19 @@
              injectDatafixingContext(chunkTag, dataFixContextTag);
 -            chunkTag = this.dataFixType.update(this.fixerUpper, chunkTag, version, targetVersion);
 +            chunkTag = ca.spottedleaf.dataconverter.minecraft.MCDataConverter.convertTag(this.getDataConverterType(), this.dataFixType, chunkTag, version, targetVersion); // Paper - rewrite dataconverter system
-+            // Spigot start
-+            if (stopBelowZero) {
-+                chunkTag.putString("Status", net.minecraft.core.registries.BuiltInRegistries.CHUNK_STATUS.getKey(net.minecraft.world.level.chunk.status.ChunkStatus.SPAWN).toString());
++            // Paper start - way to prevent below zero generation in old chunks
++            if (stopBelowZero && chunkTag.getCompound("retrogen").map(retroGen -> retroGen.getBooleanOr("has_below_zero_retrogen", false)).orElse(false)) {
++                // Same as what MoveNoiseBiomesFix creates for a full chunk without below zero retrogen
++                final net.minecraft.core.Registry<net.minecraft.world.level.chunk.status.ChunkStatus> statuses = net.minecraft.core.registries.BuiltInRegistries.CHUNK_STATUS;
++                final net.minecraft.nbt.ListTag statusesToRerun = new net.minecraft.nbt.ListTag();
++                statusesToRerun.add(net.minecraft.nbt.StringTag.valueOf(statuses.getKey(net.minecraft.world.level.chunk.status.ChunkStatus.BIOMES).toString()));
++                final CompoundTag retroGen = new CompoundTag();
++                retroGen.putString("target_status", statuses.getKey(net.minecraft.world.level.chunk.status.ChunkStatus.FULL).toString());
++                retroGen.put("statuses_to_rerun", statusesToRerun);
++                chunkTag.put("retrogen", retroGen);
++                chunkTag.putString(SerializableChunkData.STATUS_TAG, statuses.getKey(net.minecraft.world.level.chunk.status.ChunkStatus.NOISE_BIOMES).toString());
 +            }
-+            // Spigot end
++            // Paper end - way to prevent below zero generation in old chunks
              removeDatafixingContext(chunkTag);
              NbtUtils.addDataVersion(chunkTag, targetVersion);
              return chunkTag;
@@ -148,10 +153,8 @@
 -    public Dynamic<Tag> upgradeChunkTag(Dynamic<Tag> chunkTag, int defaultVersion) {
 +    public Dynamic<Tag> upgradeChunkTag(final Dynamic<Tag> chunkTag, final int defaultVersion) {
          return new Dynamic<>(
--            chunkTag.getOps(),
--            this.upgradeChunkTag((CompoundTag)chunkTag.getValue(), defaultVersion, null, SharedConstants.getCurrentVersion().dataVersion().version())
-+                chunkTag.getOps(),
-+                this.upgradeChunkTag((CompoundTag)chunkTag.getValue(), defaultVersion, null, SharedConstants.getCurrentVersion().dataVersion().version())
+             chunkTag.getOps(),
+             this.upgradeChunkTag((CompoundTag)chunkTag.getValue(), defaultVersion, null, SharedConstants.getCurrentVersion().dataVersion().version())
          );
      }
  

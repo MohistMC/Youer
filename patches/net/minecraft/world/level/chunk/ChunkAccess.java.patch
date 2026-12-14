@@ -8,67 +8,98 @@
  import net.minecraft.world.level.levelgen.RetroGen;
  import net.minecraft.world.level.levelgen.blending.BlendingData;
  import net.minecraft.world.level.levelgen.structure.Structure;
-@@ -58,7 +_,13 @@
+@@ -58,27 +_,94 @@
  
  import net.neoforged.neoforge.attachment.IAttachmentHolder;
  
 -public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeResolver, IAttachmentHolder {
 +public abstract class ChunkAccess implements LightChunk, StructureAccess, BiomeResolver, IAttachmentHolder, ca.spottedleaf.moonrise.patches.starlight.chunk.StarlightChunk { // Paper - Moonrise starlight
-+    public final int minY;
-+    public final int height;
-+    public final int maxY;
-+    public final int minSectionY;
-+    public final int maxSectionY;
-+    public final int sectionsCount;
      public static final int NO_FILLED_SECTION = -1;
      private static final Logger LOGGER = LogUtils.getLogger();
      private static final LongSet EMPTY_REFERENCE_SET = new LongOpenHashSet();
-@@ -66,6 +_,7 @@
+     protected final @Nullable ShortList[] postProcessing;
      private volatile boolean unsaved;
      private volatile boolean isLightCorrect;
-     protected final ChunkPos chunkPos;
-+    public final long coordinateKey; public final int locX; public final int locZ; // Paper - cache coordinate key
+-    protected final ChunkPos chunkPos;
++    protected final ChunkPos chunkPos; public final long coordinateKey; public final int locX; public final int locZ; // Paper - cache coordinate key
      private long inhabitedTime;
      @Deprecated
      private @Nullable BiomeGenerationSettings carverBiomeSettings;
-@@ -79,6 +_,43 @@
+     protected final UpgradeData upgradeData;
+     protected final @Nullable BlendingData blendingData;
+     public final Map<Heightmap.Types, Heightmap> heightmaps = new EnumMap<>(Heightmap.Types.class);
+-    protected ChunkSkyLightSources skyLightSources;
++    // Paper - rewrite chunk system
+     private final Map<Structure, StructureStart> structureStarts = new HashMap<>();
+     private final Map<Structure, LongSet> structureReferences = new HashMap<>();
+     protected final Map<BlockPos, CompoundTag> pendingBlockEntities = new HashMap<>();
      public final Map<BlockPos, BlockEntity> blockEntities = new Object2ObjectOpenHashMap<>();
      protected final LevelHeightAccessor levelHeightAccessor;
      protected final LevelChunkSection[] sections;
++    // CraftBukkit start - SPIGOT-6814: move to ChunkAccess to account for 1.17 to 1.18 chunk upgrading.
 +    private static final org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry DATA_TYPE_REGISTRY = new org.bukkit.craftbukkit.persistence.CraftPersistentDataTypeRegistry();
 +    public org.bukkit.craftbukkit.persistence.DirtyCraftPersistentDataContainer persistentDataContainer = new org.bukkit.craftbukkit.persistence.DirtyCraftPersistentDataContainer(ChunkAccess.DATA_TYPE_REGISTRY);
++    // CraftBukkit end
 +
++    // Paper start - rewrite chunk system
 +    private volatile ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] blockNibbles;
 +    private volatile ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] skyNibbles;
 +    private volatile boolean[] skyEmptinessMap;
 +    private volatile boolean[] blockEmptinessMap;
 +
 +    @Override
-+    public ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] starlight$getBlockNibbles() { return this.blockNibbles; }
++    public ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] starlight$getBlockNibbles() {
++        return this.blockNibbles;
++    }
 +
 +    @Override
-+    public void starlight$setBlockNibbles(ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles) { this.blockNibbles = nibbles; }
++    public void starlight$setBlockNibbles(final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles) {
++        this.blockNibbles = nibbles;
++    }
 +
 +    @Override
-+    public ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] starlight$getSkyNibbles() { return this.skyNibbles; }
++    public ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] starlight$getSkyNibbles() {
++        return this.skyNibbles;
++    }
 +
 +    @Override
-+    public void starlight$setSkyNibbles(ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles) { this.skyNibbles = nibbles; }
++    public void starlight$setSkyNibbles(final ca.spottedleaf.moonrise.patches.starlight.light.SWMRNibbleArray[] nibbles) {
++        this.skyNibbles = nibbles;
++    }
 +
 +    @Override
-+    public boolean[] starlight$getSkyEmptinessMap() { return this.skyEmptinessMap; }
++    public boolean[] starlight$getSkyEmptinessMap() {
++        return this.skyEmptinessMap;
++    }
 +
 +    @Override
-+    public void starlight$setSkyEmptinessMap(boolean[] emptinessMap) { this.skyEmptinessMap = emptinessMap; }
++    public void starlight$setSkyEmptinessMap(final boolean[] emptinessMap) {
++        this.skyEmptinessMap = emptinessMap;
++    }
 +
 +    @Override
-+    public boolean[] starlight$getBlockEmptinessMap() { return this.blockEmptinessMap; }
++    public boolean[] starlight$getBlockEmptinessMap() {
++        return this.blockEmptinessMap;
++    }
 +
 +    @Override
-+    public void starlight$setBlockEmptinessMap(boolean[] emptinessMap) { this.blockEmptinessMap = emptinessMap; }
-+
++    public void starlight$setBlockEmptinessMap(final boolean[] emptinessMap) {
++        this.blockEmptinessMap = emptinessMap;
++    }
++    // Paper end - rewrite chunk system
++    // Paper start - get block chunk optimisation
 +    private final int minSection;
 +    private final int maxSection;
++    // Paper end - get block chunk optimisation
++    // Paper start - getblock optimisations - cache world height/sections
++    private final int minY;
++    private final int height;
++    private final int maxY;
++    private final int minSectionY;
++    private final int maxSectionY;
++    private final int sectionsCount;
++    // Paper end - getblock optimisations - cache world height/sections
++
 +
 +    /// Neo: Hook in AttachmentHolder to chunks for data storage and retrieval
 +    private final net.neoforged.neoforge.attachment.AttachmentHolder.AsField attachmentHolder = new net.neoforged.neoforge.attachment.AttachmentHolder.AsField(this);
@@ -251,26 +282,50 @@
  
      @Deprecated
      public BiomeGenerationSettings carverBiome(Supplier<BiomeGenerationSettings> source) {
-@@ -436,6 +_,19 @@
-         }
+@@ -423,18 +_,39 @@
      }
  
-+    public void setBiome(final int x, final int y, final int z, final Holder<Biome> biome) { // CraftBukkit
-+        try {
-+            int clampedY = Math.clamp(y, this.getMinY(), this.getMaxY());
-+            int sectionIndex = this.getSectionIndex(clampedY);
-+            this.sections[sectionIndex].setBiome(SectionPos.sectionRelative(x), SectionPos.sectionRelative(clampedY), SectionPos.sectionRelative(z), biome);
-+        } catch (Throwable t) {
-+            CrashReport report = CrashReport.forThrowable(t, "Setting biome");
-+            CrashReportCategory category = report.addCategory("Biome being set");
-+            category.setDetail("Location", () -> CrashReportUtil.formatLocation(this, x, y, z));
-+            throw new ReportedException(report);
+     @Override
+-    public Holder<Biome> getBiome(int x, int y, int z) {
++    public Holder<Biome> getBiome(final int x, final int y, final int z) {
++        // Paper start - get block chunk optimisation
++        int sectionY = (y >> 4) - this.minSection;
++        int rel = y & 15;
++
++        final LevelChunkSection[] sections = this.sections;
++
++        if (sectionY < 0) {
++            sectionY = 0;
++            rel = 0;
++        } else if (sectionY >= sections.length) {
++            sectionY = sections.length - 1;
++            rel = 15;
 +        }
++
++        return sections[sectionY].getBiome(x & 15, rel, z & 15);
++        // Paper end - get block chunk optimisation
 +    }
 +
++    // CraftBukkit start
++    public void setBiome(final int x, final int y, final int z, final Holder<Biome> biome) {
+         try {
+             int clampedY = Math.clamp(y, this.getMinY(), this.getMaxY());
+             int sectionIndex = this.getSectionIndex(clampedY);
+-            return this.sections[sectionIndex].getBiome(SectionPos.sectionRelative(x), SectionPos.sectionRelative(clampedY), SectionPos.sectionRelative(z));
++            this.sections[sectionIndex].setBiome(SectionPos.sectionRelative(x), SectionPos.sectionRelative(clampedY), SectionPos.sectionRelative(z), biome);
+         } catch (Throwable t) {
+-            CrashReport report = CrashReport.forThrowable(t, "Getting biome");
+-            CrashReportCategory category = report.addCategory("Biome being got");
++            CrashReport report = CrashReport.forThrowable(t, "Setting biome");
++            CrashReportCategory category = report.addCategory("Biome being set");
+             category.setDetail("Location", () -> CrashReportUtil.formatLocation(this, x, y, z));
+             throw new ReportedException(report);
+         }
+     }
++    // CraftBukkit end
+ 
      public void fillBiomes(BiomeResolver biomeResolver) {
          ChunkPos pos = this.getPos();
-         int minX = pos.getMinBlockX();
 @@ -462,12 +_,85 @@
      }
  

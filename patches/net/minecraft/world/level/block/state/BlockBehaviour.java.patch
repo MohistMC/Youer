@@ -239,7 +239,7 @@
          private boolean calculateSolid() {
              if (this.owner.properties.forceSolidOn) {
                  return SolidDebugger.logAndGet(this.typeHolder(), SolidDebugger.Reason.FORCE_SOLID_ON);
-@@ -494,12 +_,14 @@
+@@ -494,15 +_,17 @@
              }
          }
  
@@ -252,8 +252,12 @@
              }
 +            this.shapeExceedsCube = this.cache == null || this.cache.largeCollisionShape; // Paper - moved from actual method to here
  
-            this.legacySolid = this.calculateSolid();
-            this.occlusionShape = this.canOcclude ? ca.spottedleaf.moonrise.patches.collisions.shape.ShapeInterner.intern(this.owner.getOcclusionShape(this.asState())) : Shapes.empty(); // Paper - optimise collisions
+             this.legacySolid = this.calculateSolid();
+-            this.occlusionShape = this.canOcclude ? this.owner.getOcclusionShape(this.asState()) : Shapes.empty();
++            this.occlusionShape = this.canOcclude ? ca.spottedleaf.moonrise.patches.collisions.shape.ShapeInterner.intern(this.owner.getOcclusionShape(this.asState())) : Shapes.empty(); // Paper - optimise collisions
+             this.solidRender = Block.isShapeFullBlock(this.occlusionShape);
+             if (this.occlusionShape.isEmpty()) {
+                 this.occlusionShapesByFace = EMPTY_OCCLUSION_SHAPES;
 @@ -512,12 +_,51 @@
                  this.occlusionShapesByFace = new VoxelShape[DIRECTIONS.length];
  
@@ -357,16 +361,16 @@
          public BlockState rotate(Rotation rotation) {
              return this.getBlock().rotate(this.asState(), rotation);
          }
-+@@ -595,6 +_,8 @@
-+             return this.getBlock().getRenderShape(this.asState());
-+         }
-+
-++        /// @deprecated Neo: use [net.neoforged.neoforge.common.extensions.IBlockStateExtension#isEmissiveRendering(BlockGetter, BlockPos)] instead
-++        @Deprecated
-+         public boolean emissiveRendering() {
-+             return this.emissiveRendering.test(this.asState());
-+         }
- @@ -644,6 +_,11 @@
+@@ -595,6 +_,8 @@
+             return this.getBlock().getRenderShape(this.asState());
+         }
+ 
++        /** @deprecated Neo: use IBlockStateExtension#isEmissiveRendering(BlockGetter, BlockPos) instead */
++        @Deprecated
+         public boolean emissiveRendering() {
+             return this.emissiveRendering.test(this.asState());
+         }
+@@ -644,6 +_,11 @@
          }
  
          public PushReaction getPistonPushReaction() {
@@ -440,6 +444,15 @@
          public BlockSoundSet getSounds(LevelReader level) {
              return this.getSoundsAsHolder(level).map(Holder::value).orElse(BlockSoundSet.EMPTY);
          }
+@@ -939,7 +_,7 @@
+ 
+             private Cache(BlockState state) {
+                 Block block = state.getBlock();
+-                this.collisionShape = block.getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
++                this.collisionShape = ca.spottedleaf.moonrise.patches.collisions.shape.ShapeInterner.intern(block.getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty())); // Paper - optimise collisions
+                 if (!this.collisionShape.isEmpty() && state.hasOffsetFunction()) {
+                     throw new IllegalStateException(
+                         String.format(
 @@ -991,7 +_,7 @@
  
      public static class Properties {
@@ -447,16 +460,8 @@
 -        private boolean hasCollision = true;
 +        public boolean hasCollision = true;
          private Optional<ResourceKey<BlockSoundSet>> blockSoundSet = Optional.of(BlockSoundSets.STONE);
-        private ToIntFunction<BlockState> lightEmission = var0 -> 0;
-        private float explosionResistance;
-@@ -1006,7 +_,7 @@
- 
-             private Cache(final BlockState state) {
-                 Block block = state.getBlock();
--                this.collisionShape = block.getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty());
-+                this.collisionShape = ca.spottedleaf.moonrise.patches.collisions.shape.ShapeInterner.intern(block.getCollisionShape(state, EmptyBlockGetter.INSTANCE, BlockPos.ZERO, CollisionContext.empty())); // Paper - optimise collisions
-                 if (!this.collisionShape.isEmpty() && state.hasOffsetFunction()) {
-                     throw new IllegalStateException(
+         private ToIntFunction<BlockState> lightEmission = var0 -> 0;
+         private float explosionResistance;
 @@ -1020,7 +_,8 @@
          private NoteBlockInstrument instrument = NoteBlock.DEFAULT_INSTRUMENT;
          private boolean replaceable;

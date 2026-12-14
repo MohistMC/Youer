@@ -30,7 +30,7 @@
          server.registryAccess()
              .lookupOrThrow(Registries.TIMELINE)
              .listElements()
-@@ -61,9 +_,13 @@
+@@ -61,9 +_,30 @@
      }
  
      public void tick() {
@@ -182,7 +182,7 @@
          ServerClockManager.ServerClockInstance clockInstance = this.getInstance(clock);
          ClockTimeMarker timeMarker = clockInstance.timeMarkers.get(timeMarkerId);
          return timeMarker != null && timeMarker.occursAt(clockInstance.totalTicks);
-@@ -155,6 +_,18 @@
+@@ -155,6 +_,19 @@
          private float partialTick;
          private float rate = 1.0F;
          private boolean paused;
@@ -225,9 +225,10 @@
          public ClockNetworkState packNetworkState(MinecraftServer server) {
              boolean advanceTime = server.getGlobalGameRules().get(GameRules.ADVANCE_TIME);
 -            boolean paused = this.paused || !advanceTime;
+-            return new ClockNetworkState(this.totalTicks, this.partialTick, paused ? 0.0F : this.rate);
 +            // Neo: Use the corrected pause value
 +            boolean paused = !this.ticking(advanceTime);
-             return new ClockNetworkState(this.totalTicks, this.partialTick, paused ? 0.0F : this.rate * this.daylightCycleSpeed); // Purpur - Configurable daylight cycle
++            return new ClockNetworkState(this.totalTicks, this.partialTick, paused ? 0.0F : this.rate * this.daylightCycleSpeed); // Purpur - Configurable daylight cycle
 +        }
 +
 +        private boolean ticking(boolean advanceTime) {

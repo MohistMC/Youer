@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/chunk/LevelChunkSection.java
 +++ b/net/minecraft/world/level/chunk/LevelChunkSection.java
-@@ -8,16 +_,72 @@
+@@ -8,16 +_,40 @@
  import net.minecraft.world.level.block.state.BlockState;
  import net.minecraft.world.level.material.FluidState;
  
@@ -40,45 +40,13 @@
 +    public final ca.spottedleaf.moonrise.common.list.ShortList moonrise$getTickingBlockList() {
 +        return this.tickingBlocks;
 +    }
-+
-+    private void updateBlockCallback(final int x, final int y, final int z, final BlockState newState, final BlockState oldState) {
-+        if (oldState == newState) {
-+            return;
-+        }
-+        if (this.isClient) {
-+            if (ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(newState)) {
-+                this.specialCollidingBlocks = CLIENT_FORCED_SPECIAL_COLLIDING_BLOCKS;
-+            }
-+            return;
-+        }
-+        final boolean isSpecialOld = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(oldState);
-+        final boolean isSpecialNew = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(newState);
-+        if (isSpecialOld != isSpecialNew) {
-+            if (isSpecialOld) {
-+                --this.specialCollidingBlocks;
-+            } else {
-+                ++this.specialCollidingBlocks;
-+            }
-+        }
-+        final boolean oldTicking = oldState.isRandomlyTicking();
-+        final boolean newTicking = newState.isRandomlyTicking();
-+        if (oldTicking != newTicking) {
-+            final ca.spottedleaf.moonrise.common.list.ShortList list = this.tickingBlocks;
-+            final short position = (short)(x | (z << 4) | (y << (4+4)));
-+            if (oldTicking) {
-+                list.remove(position);
-+            } else {
-+                list.add(position);
-+            }
-+        }
-+    }
 +    // Paper end - block counting
 +
 +    private LevelChunkSection(final LevelChunkSection source) {
          this.nonEmptyBlockCount = source.nonEmptyBlockCount;
          this.fluidCount = source.fluidCount;
          this.tickingBlockCount = source.tickingBlockCount;
-@@ -26,7 +_,7 @@
+@@ -26,14 +_,20 @@
          this.biomes = source.biomes.copy();
      }
  
@@ -87,15 +55,22 @@
          this.states = states;
          this.biomes = biomes;
          this.recalcBlockCounts();
-@@ -37,12 +_,16 @@
+     }
+ 
+-    public LevelChunkSection(PalettedContainerFactory containerFactory) {
+-        this.states = containerFactory.createForBlockStates();
++    @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper - Anti-Xray
++    public LevelChunkSection(final PalettedContainerFactory containerFactory) {
++        // Paper start - Anti-Xray - Add parameters
++        this(containerFactory, null, null, 0);
++    }
++
++    public LevelChunkSection(PalettedContainerFactory containerFactory, net.minecraft.world.level.Level level, net.minecraft.world.level.ChunkPos chunkPos, int chunkSectionY) {
++        this.states = containerFactory.createForBlockStates(level, chunkPos, chunkSectionY);
          this.biomes = containerFactory.createForBiomes();
      }
  
-+    public LevelChunkSection(PalettedContainerFactory containerFactory, net.minecraft.world.level.Level level, net.minecraft.world.level.ChunkPos chunkPos, int chunkSectionY) {
-+        this(containerFactory);
-+    }
-+
-     public BlockState getBlockState(int sectionX, int sectionY, int sectionZ) {
+@@ -41,8 +_,8 @@
          return this.states.get(sectionX, sectionY, sectionZ);
      }
  
@@ -106,6 +81,54 @@
      }
  
      public void acquire() {
+@@ -57,7 +_,46 @@
+         return this.setBlockState(sectionX, sectionY, sectionZ, state, true);
+     }
+ 
+-    public BlockState setBlockState(int sectionX, int sectionY, int sectionZ, BlockState state, boolean checkThreading) {
++    // Paper start - block counting
++    private void updateBlockCallback(final int x, final int y, final int z, final BlockState newState,
++                                     final BlockState oldState) {
++        if (oldState == newState) {
++            return;
++        }
++
++        if (this.isClient) {
++            if (ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(newState)) {
++                this.specialCollidingBlocks = CLIENT_FORCED_SPECIAL_COLLIDING_BLOCKS;
++            }
++            return;
++        }
++
++        final boolean isSpecialOld = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(oldState);
++        final boolean isSpecialNew = ca.spottedleaf.moonrise.patches.collisions.CollisionUtil.isSpecialCollidingBlock(newState);
++        if (isSpecialOld != isSpecialNew) {
++            if (isSpecialOld) {
++                --this.specialCollidingBlocks;
++            } else {
++                ++this.specialCollidingBlocks;
++            }
++        }
++
++        final boolean oldTicking = oldState.isRandomlyTicking();
++        final boolean newTicking = newState.isRandomlyTicking();
++        if (oldTicking != newTicking) {
++            final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.tickingBlocks;
++            final short position = (short)(x | (z << 4) | (y << (4+4)));
++
++            if (oldTicking) {
++                tickingBlocks.remove(position);
++            } else {
++                tickingBlocks.add(position);
++            }
++        }
++    }
++    // Paper end - block counting
++
++    public BlockState setBlockState(final int sectionX, final int sectionY, final int sectionZ, final BlockState state, final boolean checkThreading) {
+         BlockState previous;
+         if (checkThreading) {
+             previous = this.states.getAndSet(sectionX, sectionY, sectionZ, state);
 @@ -65,7 +_,8 @@
              previous = this.states.getAndSetUnchecked(sectionX, sectionY, sectionZ, state);
          }
@@ -135,7 +158,7 @@
          return previous;
      }
  
-@@ -119,36 +_,64 @@
+@@ -119,36 +_,69 @@
      }
  
      public void recalcBlockCounts() {
@@ -151,6 +174,7 @@
 -                    if (state.isRandomlyTicking()) {
 -                        this.tickingBlockCount += count;
 +        // Paper start - block counting
++        // reset, then recalculate
 +        this.nonEmptyBlockCount = (short)0;
 +        this.fluidCount = (short)0;
 +        this.tickingBlockCount = (short)0;
@@ -158,7 +182,7 @@
 +        this.specialCollidingBlocks = (short)0;
 +        this.tickingBlocks.clear();
 +
-+        if (this.maybeHas((final BlockState blockState) -> !blockState.isEmpty())) {
++        if (this.maybeHas((final BlockState state) -> !state.isAir())) {
 +            final PalettedContainer.Data<BlockState> data = this.states.data;
 +            final Palette<BlockState> palette = data.palette();
 +            final int paletteSize = palette.getSize();
@@ -173,9 +197,9 @@
 +            }
 +
 +            for (int i = 0, len = counts.size(); i < len; ++i) {
-+                final ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry entry = counts.get(i);
-+                final int paletteCount = entry.count;
-+                final BlockState state = entry.state;
++                final ca.spottedleaf.moonrise.patches.block_counting.BlockCountingEntry blockCountingEntry = counts.get(i);
++                final int paletteCount = blockCountingEntry.count;
++                final BlockState state = blockCountingEntry.state;
 +
 +                if (state.isEmpty()) {
 +                    continue;
@@ -186,25 +210,30 @@
 +                }
 +                this.nonEmptyBlockCount += (short)paletteCount;
 +                if (state.isRandomlyTicking()) {
-+                    final it.unimi.dsi.fastutil.shorts.ShortArrayList coordinates = entry.coords;
-+                    this.tickingBlockCount += (short)paletteCount;
++                    final it.unimi.dsi.fastutil.shorts.ShortArrayList coordinates = blockCountingEntry.coords;
++                    this.tickingBlockCount += (short) paletteCount;
 +                    final short[] raw = coordinates.elements();
 +                    final int rawLen = raw.length;
-+                    final ca.spottedleaf.moonrise.common.list.ShortList list = this.tickingBlocks;
-+                    list.setMinCapacity(Math.min((rawLen + list.size()) * 3 / 2, 16 * 16 * 16));
++
++                    final ca.spottedleaf.moonrise.common.list.ShortList tickingBlocks = this.tickingBlocks;
++
++                    tickingBlocks.setMinCapacity(Math.min((rawLen + tickingBlocks.size()) * 3 / 2, 16 * 16 * 16));
++
 +                    java.util.Objects.checkFromToIndex(0, paletteCount, raw.length);
 +                    for (int k = 0; k < paletteCount; ++k) {
-+                        list.add(raw[k]);
++                        tickingBlocks.add(raw[k]);
                      }
-+                }
- 
+-
 -                    FluidState fluid = state.getFluidState();
 -                    if (!fluid.isEmpty()) {
 -                        this.fluidCount += count;
 -                        if (fluid.isRandomlyTicking()) {
 -                            this.tickingFluidCount += count;
 -                        }
++                }
++
 +                final FluidState fluid = state.getFluidState();
++
 +                if (!fluid.isEmpty()) {
 +                    this.fluidCount += (short)paletteCount;
 +                    if (fluid.isRandomlyTicking()) {
@@ -224,17 +253,29 @@
      }
  
      public PalettedContainer<BlockState> getStates() {
-@@ -175,8 +_,13 @@
-     public void write(FriendlyByteBuf buffer) {
-         buffer.writeShort(this.nonEmptyBlockCount);
-         buffer.writeShort(this.fluidCount);
--        this.states.write(buffer);
--        this.biomes.write(buffer);
+@@ -170,13 +_,24 @@
+         PalettedContainer<Holder<Biome>> biomes = this.biomes.recreate();
+         biomes.read(buffer);
+         this.biomes = biomes;
++        // Paper start - block counting
++        this.isClient = true;
++        // force has special colliding blocks to be true
++        this.specialCollidingBlocks = this.nonEmptyBlockCount != (short)0 && this.maybeHas(ca.spottedleaf.moonrise.patches.collisions.CollisionUtil::isSpecialCollidingBlock) ? CLIENT_FORCED_SPECIAL_COLLIDING_BLOCKS : (short)0;
++        // Paper end - block counting
+     }
+ 
+-    public void write(FriendlyByteBuf buffer) {
++    @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper - Anti-Xray
++    public void write(final FriendlyByteBuf buffer) {
 +        // Paper start - Anti-Xray - Add parameters
 +        this.write(buffer, null, 0);
 +    }
 +    public void write(final FriendlyByteBuf buffer, final io.papermc.paper.antixray.ChunkPacketInfo<BlockState> chunkPacketInfo, final int chunkSectionIndex) {
 +        // Paper end - Anti-Xray - Add parameters
+         buffer.writeShort(this.nonEmptyBlockCount);
+         buffer.writeShort(this.fluidCount);
+-        this.states.write(buffer);
+-        this.biomes.write(buffer);
 +        this.states.write(buffer, chunkPacketInfo, chunkSectionIndex); // Paper - Anti-Xray
 +        this.biomes.write(buffer, null, chunkSectionIndex); // Paper - Anti-Xray
      }

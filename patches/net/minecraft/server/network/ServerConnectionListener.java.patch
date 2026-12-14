@@ -8,12 +8,13 @@
  import net.minecraft.network.PacketSendListener;
  import net.minecraft.network.RateKickingConnection;
  import net.minecraft.network.chat.Component;
-@@ -42,7 +_,9 @@
+@@ -42,7 +_,10 @@
  import org.slf4j.Logger;
  
  public class ServerConnectionListener {
 +    private static final boolean disableFlushConsolidation = Boolean.getBoolean("Paper.disableFlushConsolidate"); // Paper - Optimize network
      private static final Logger LOGGER = LogUtils.getLogger();
++    // Neo: make the timeout configurable
 +    private static final int READ_TIMEOUT = Integer.parseInt(System.getProperty("neoforge.readTimeout", "30"));
      private final MinecraftServer server;
      public volatile boolean running;
@@ -39,21 +40,7 @@
                                      int rateLimitPacketsPerSecond = ServerConnectionListener.this.server.getRateLimitPacketsPerSecond();
                                      Connection connection = rateLimitPacketsPerSecond > 0
                                          ? new RateKickingConnection(rateLimitPacketsPerSecond)
-@@ -80,16 +_,19 @@
-                                         pipeline.addLast("legacy_query", new LegacyQueryHandler(ServerConnectionListener.this.getServer(), connection));
-                                     }
- 
--                                    Connection.configureSerialization(pipeline, PacketFlow.SERVERBOUND, false, null);
--                                    ServerConnectionListener.this.pendingConnections.add(connection);
--                                    connection.configurePacketHandler(pipeline);
-+                                    // Youer start - register handshake listener before any handler can flush the pipeline
-                                     connection.setListenerForServerboundHandshake(
-                                         new ServerHandshakePacketListenerImpl(ServerConnectionListener.this.server, connection)
-                                     );
-+                                    Connection.configureSerialization(pipeline, PacketFlow.SERVERBOUND, false, null);
-+                                    ServerConnectionListener.this.pendingConnections.add(connection);
-+                                    connection.configurePacketHandler(pipeline);
-+                                    // Youer end
+@@ -89,7 +_,8 @@
                                  }
                              }
                          )

@@ -35,7 +35,7 @@
  import org.jspecify.annotations.Nullable;
  
  public class MapItemSavedData extends SavedData {
-@@ -69,12 +_,21 @@
+@@ -69,12 +_,26 @@
      public byte scale;
      public byte[] colors = new byte[16384];
      public boolean locked;
@@ -379,7 +379,9 @@
                  this.bannerMarkers.put(banner.getId(), banner);
                  this.addDecoration(banner.getDecoration(), level, banner.getId(), xPos, zPos, 180.0, banner.name().orElse(null));
                  this.setDirty();
-@@ -478,6 +_,16 @@
+@@ -473,14 +_,25 @@
+         private int maxDirtyX = 127;
+         private int maxDirtyY = 127;
          private boolean dirtyDecorations = true;
 -        private int tick;
 +        // private int tick; // Paper - Rework map holder tracking - update intervals are measured in the player's mapUpdateTick instead
@@ -392,9 +394,6 @@
 +        // Paper end - Rework map holder tracking
  
          private HoldingPlayer(Player player) {
-             this.player = player;
-         }
-@@ -480,7 +_,12 @@
              this.player = player;
          }
  
@@ -417,10 +416,11 @@
                  }
              }
  
-@@ -498,17 +_,38 @@
+@@ -498,26 +_,66 @@
  
-        private @Nullable Packet<?> nextUpdatePacket(MapId id) {
-            MapItemSavedData.MapPatch patch;
+         private @Nullable Packet<?> nextUpdatePacket(MapId id) {
+             MapItemSavedData.MapPatch patch;
+-            if (this.dirtyData) {
 +            // Paper start
 +            final boolean vanillaMaps = this.shouldUseVanillaMap();
 +            // Paper - Rework map holder tracking - pixels and decorations are each sent at most once per interval, instead of on every fifth call, which depended on how many copies of the map the player has or sees
@@ -435,14 +435,14 @@
 +            // Paper end
 +            if (this.dirtyData && this.isPixelUpdateDue()) { // Paper - Rework map holder tracking - rendering may have marked the pixels dirty
 +                this.lastPixelUpdate = this.player.mapUpdateTick; // Paper - Rework map holder tracking
-                this.dirtyData = false;
+                 this.dirtyData = false;
 -                patch = this.createPatch();
 +                patch = this.createPatch(render.buffer); // CraftBukkit
-            } else {
-                patch = null;
-            }
+             } else {
+                 patch = null;
+             }
  
-            Collection<MapDecoration> decorations;
+             Collection<MapDecoration> decorations;
 -            if (this.dirtyDecorations && this.tick++ % 5 == 0) {
 +            if (decorationsDue) { // Paper - Rework map holder tracking
 +                this.lastDecorationUpdate = this.player.mapUpdateTick; // Paper - Rework map holder tracking
@@ -484,6 +484,9 @@
 +        }
 +        // Paper end - Rework map holder tracking
 +
+         private void markColorsDirty(int x, int y) {
+             if (this.dirtyData) {
+                 this.minDirtyX = Math.min(this.minDirtyX, x);
 @@ -536,6 +_,25 @@
          private void markDecorationsDirty() {
              this.dirtyDecorations = true;

@@ -20,7 +20,7 @@
  ) {
      private static final Codec<List<SavedTick<Block>>> BLOCK_TICKS_CODEC = SavedTick.codec(BuiltInRegistries.BLOCK.byNameCodec()).listOf();
      private static final Codec<List<SavedTick<Fluid>>> FLUID_TICKS_CODEC = SavedTick.codec(BuiltInRegistries.FLUID.byNameCodec()).listOf();
-@@ -124,7 +_,49 @@
+@@ -124,18 +_,69 @@
      public static final String STATUS_TAG = "status";
      private static final String STRUCTURES_TAG = "structures";
      private static final String STRUCTURE_STARTS_TAG = "starts";
@@ -69,15 +69,12 @@
 +    }
 +    // Paper end - guard against serializing mismatching coordinates
      public static SerializableChunkData parse(LevelHeightAccessor levelHeight, PalettedContainerFactory containerFactory, CompoundTag chunkData) {
++        net.minecraft.server.level.ServerLevel serverLevel = (net.minecraft.server.level.ServerLevel) levelHeight; // Paper - Anti-Xray This is is seemingly only called from ChunkMap, where, we have a server level. We'll fight this later if needed.
          if (chunkData.getString("status").isEmpty()) {
              return null;
-@@ -135,7 +_,17 @@
-         long inhabitedTime = chunkData.getLongOr("InhabitedTime", 0L);
-         ChunkStatus status = chunkData.read("status", ChunkStatus.CODEC).orElse(ChunkStatus.EMPTY);
-         UpgradeData upgradeData = chunkData.getCompound("UpgradeData").map(tag -> new UpgradeData(tag, levelHeight)).orElse(UpgradeData.EMPTY);
--        boolean lightCorrect = chunkData.getBooleanOr("isLightOn", false);
-+
-+        net.minecraft.server.level.ServerLevel serverLevel = (net.minecraft.server.level.ServerLevel) levelHeight; // Paper - Anti-Xray This is is seemingly only called from ChunkMap, where, we have a server level. We'll fight this later if needed.
+         }
+ 
+-        ChunkPos chunkPos = new ChunkPos(chunkData.getIntOr("xPos", 0), chunkData.getIntOr("zPos", 0));
 +        // Paper start - Do not let the server load chunks from newer versions
 +        chunkData.getInt("DataVersion").ifPresent(dataVersion -> {
 +            if (!JUST_CORRUPT_IT && dataVersion > CURRENT_DATA_VERSION) {
@@ -86,6 +83,12 @@
 +            }
 +        });
 +        // Paper end - Do not let the server load chunks from newer versions
++        ChunkPos chunkPos = new ChunkPos(chunkData.getIntOr("xPos", 0), chunkData.getIntOr("zPos", 0)); // Paper - guard against serializing mismatching coordinates; diff on change, see ChunkSerializer#getChunkCoordinate
+         long lastUpdateTime = chunkData.getLongOr("LastUpdate", 0L);
+         long inhabitedTime = chunkData.getLongOr("InhabitedTime", 0L);
+         ChunkStatus status = chunkData.read("status", ChunkStatus.CODEC).orElse(ChunkStatus.EMPTY);
+         UpgradeData upgradeData = chunkData.getCompound("UpgradeData").map(tag -> new UpgradeData(tag, levelHeight)).orElse(UpgradeData.EMPTY);
+-        boolean lightCorrect = chunkData.getBooleanOr("isLightOn", false);
 +        boolean lightCorrect = status.isOrAfter(ChunkStatus.LIGHT) && (chunkData.get("isLightOn") != null && chunkData.getIntOr(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.STARLIGHT_VERSION_TAG, -1) == ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.STARLIGHT_LIGHT_VERSION); // Paper - starlight
          BlendingData.Packed blendingData = chunkData.read("blending_data", BlendingData.Packed.CODEC).orElse(null);
          RetroGen retroGen = chunkData.read("retrogen", RetroGen.CODEC).orElse(null);
@@ -232,7 +235,20 @@
          } else {
              ProtoChunkTicks<Block> blockTicks = ProtoChunkTicks.load(this.packedTicks.blocks());
              ProtoChunkTicks<Fluid> fluidTicks = ProtoChunkTicks.load(this.packedTicks.fluids());
-@@ -329,6 +_,11 @@
+@@ -310,6 +_,12 @@
+             protoChunk.setNoiseBiomeChunk(this.noiseBiomeChunk);
+         }
+ 
++        // CraftBukkit start - load chunk persistent data from nbt - SPIGOT-6814: Already load PDC here to account for 1.17 to 1.18 chunk upgrading.
++        if (this.persistentDataContainer instanceof CompoundTag compoundTag) {
++            chunk.persistentDataContainer.putAll(compoundTag);
++        }
++        // CraftBukkit end
++
+         chunk.setLightCorrect(this.lightCorrect);
+         Set<Heightmap.Types> toPrime = EnumSet.copyOf(chunk.getPersistedStatus().heightmapsAfter());
+ 
+@@ -329,8 +_,13 @@
              }
          }
  
@@ -242,8 +258,11 @@
 +        }
 +
          if (chunkType == ChunkType.LEVELCHUNK) {
-             return new ImposterProtoChunk((LevelChunk)chunk);
+-            return new ImposterProtoChunk((LevelChunk)chunk);
++            return this.loadStarlightLightData(level, new ImposterProtoChunk((LevelChunk)chunk)); // Paper - starlight
          }
+ 
+         ProtoChunk protoChunk = (ProtoChunk)chunk;
 @@ -343,11 +_,11 @@
              protoChunk.setBlockEntityNbt(blockEntity);
          }
@@ -324,8 +343,8 @@
          CompoundTag structureData = packStructureData(StructurePieceSerializationContext.fromLevel(level), pos, chunk.getAllStarts(), chunk.getAllReferences());
          NoiseBiomeChunk noiseBiomeChunk = chunk instanceof ProtoChunk protoChunk ? protoChunk.getNoiseBiomeChunk() : null;
 +        // CraftBukkit start - store chunk persistent data in nbt
-+        @Nullable Tag persistentDataContainer = null;
-+        if (!chunk.persistentDataContainer.isEmpty()) {
++        CompoundTag persistentDataContainer = null;
++        if (!chunk.persistentDataContainer.isEmpty()) { // SPIGOT-6814: Always save PDC to account for 1.17 to 1.18 chunk upgrading.
 +            persistentDataContainer = chunk.persistentDataContainer.toTagCompound();
 +        }
 +        // CraftBukkit end
@@ -378,7 +397,7 @@
              if (!sectionTag.isEmpty()) {
                  sectionTag.putByte("Y", (byte)section.y);
                  sectionTags.add(sectionTag);
-@@ -491,6 +_,14 @@
+@@ -491,6 +_,26 @@
          this.heightmaps.forEach((type, data) -> heightmapsTag.put(type.getSerializationKey(), new LongArrayTag(data)));
          tag.put("Heightmaps", heightmapsTag);
          tag.put("structures", this.structureData);
@@ -389,7 +408,19 @@
 +        if (this.auxLightData != null) {
 +            tag.put(net.neoforged.neoforge.common.world.LevelChunkAuxiliaryLightManager.LIGHT_NBT_KEY, this.auxLightData);
 +        }
-+
++        // CraftBukkit start - store chunk persistent data in nbt
++        if (this.persistentDataContainer != null) { // SPIGOT-6814: Always save PDC to account for 1.17 to 1.18 chunk upgrading.
++            tag.put("ChunkBukkitValues", this.persistentDataContainer);
++        }
++        // CraftBukkit end
++        // Paper start - starlight
++        if (this.lightCorrect && !this.chunkStatus.isBefore(net.minecraft.world.level.chunk.status.ChunkStatus.LIGHT)) {
++            // clobber vanilla value to force vanilla to relight
++            tag.putBoolean("isLightOn", false);
++            // store our light version
++            tag.putInt(ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.STARLIGHT_VERSION_TAG, ca.spottedleaf.moonrise.patches.starlight.util.SaveUtil.STARLIGHT_LIGHT_VERSION);
++        }
++        // Paper end - starlight
          return tag;
      }
  
@@ -409,14 +440,35 @@
                  StructureStart start = StructureStart.load(context, startsTag.getCompoundOrEmpty(key), seed, structure);
                  if (start != null) {
 +                    // CraftBukkit start - load persistent data for structure start
-+                    Tag persistentBase = startsTag.getCompoundOrEmpty(key).get("StructureBukkitValues");
-+                    if (persistentBase instanceof CompoundTag persistentCompoundTag) {
-+                        start.persistentDataContainer.putAll(persistentCompoundTag);
++                    net.minecraft.nbt.Tag persistentBase = startsTag.getCompoundOrEmpty(key).get("StructureBukkitValues");
++                    if (persistentBase instanceof CompoundTag compoundTag) {
++                        start.persistentDataContainer.putAll(compoundTag);
 +                    }
 +                    // CraftBukkit end
                      starts.put(structure, start);
                  }
              }
+@@ -641,9 +_,9 @@
+                     if (collectFields.getResult() instanceof CompoundTag chunkTag) {
+                         int version = NbtUtils.getDataVersion(chunkTag);
+                         SimpleRegionStorage.injectDatafixingContext(
+-                            chunkTag, ChunkMap.getChunkDataFixContextTag(scanner.dimension(), scanner.typeNameForDataFixer())
++                            chunkTag, ChunkMap.getChunkDataFixContextTag(scanner.dimension(), scanner.typeNameForDataFixer(), Registries.levelToLevelStem(scanner.dimension())) // Paper - pass level stem
+                         );
+-                        CompoundTag fixedChunkTag = DataFixTypes.CHUNK.updateToCurrentVersion(scanner.fixerUpper(), chunkTag, version);
++                        CompoundTag fixedChunkTag = ca.spottedleaf.dataconverter.minecraft.MCDataConverter.convertTag(ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry.CHUNK, DataFixTypes.CHUNK, chunkTag, version, ca.spottedleaf.dataconverter.minecraft.util.Version.getCurrentVersion()); // Paper - replace chunk converter
+                         ChunkStatus status = fixedChunkTag.read("status", ChunkStatus.CODEC).orElse(ChunkStatus.EMPTY);
+                         Optional structuresTag = fixedChunkTag.getCompound("structures");
+                         return !status.isOrBefore(ChunkStatus.STRUCTURE_STARTS) && !structuresTag.isEmpty()
+@@ -653,7 +_,7 @@
+                         return null;
+                     }
+                 },
+-                Util.backgroundExecutor()
++                scanner.storageAccess() instanceof ca.spottedleaf.moonrise.patches.chunk_system.storage.ChunkMapChunkScanAccess chunkMapScanAccess ? chunkMapScanAccess.loadExecutor() : Util.backgroundExecutor() // Paper - rewrite chunk system - process scanned structure data on the chunk load executor at the scanner's priority
+             );
+     }
+ 
 @@ -663,7 +_,61 @@
          }
      }

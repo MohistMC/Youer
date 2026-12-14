@@ -164,9 +164,7 @@ public class YouerCommand extends Command {
             case "reload" -> {
                 MinecraftServer console = MinecraftServer.getServer();
                 YouerConfig.init((File) console.options.valueOf("youer-settings"));
-                for (ServerLevel world : console.getAllLevels()) {
-                    world.spigotConfig.init(); // TODO
-                }
+                ((org.bukkit.craftbukkit.CraftServer) org.bukkit.Bukkit.getServer()).reloadPaperConfiguration(); // Paper - align with upstream reload
 
                 console.server.reloadCount++;
                 sender.sendMessage(I18n.as("youercmd.reload.complete"));

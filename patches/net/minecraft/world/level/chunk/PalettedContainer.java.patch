@@ -8,8 +8,8 @@
 -    private final Strategy<T> strategy;
 -    private final ThreadingDetector threadingDetector = new ThreadingDetector("PalettedContainer");
 +    public volatile PalettedContainer.Data<T> data; // Paper - optimise collisions - public
-+    public final Strategy<T> strategy;
-+    public final T @Nullable [] presetValues; // Paper - Anti-Xray - Add preset values
++    public final Strategy<T> strategy; // Paper - optimise chunk generation - public
++    private final T @Nullable [] presetValues; // Paper - Anti-Xray - Add preset values
 +    //private final ThreadingDetector threadingDetector = new ThreadingDetector("PalettedContainer"); // Paper - unused
  
      public void acquire() {
@@ -45,18 +45,19 @@
  
      private static <T, C extends PalettedContainerRO<T>> Codec<C> codec(
 -        Codec<T> elementCodec, Strategy<T> strategy, T defaultValue, PalettedContainerRO.Unpacker<T, C> unpacker
-+            final Codec<T> elementCodec, final Strategy<T> strategy, final T defaultValue, final PalettedContainerRO.Unpacker<T, C> unpacker
++        final Codec<T> elementCodec, final Strategy<T> strategy, final T defaultValue, final PalettedContainerRO.Unpacker<T, C> unpacker
      ) {
 -        return RecordCodecBuilder.<PalettedContainerRO.PackedData<T>>create(
 +        return RecordCodecBuilder.<PalettedContainerRO.PackedData>create(
                  i -> i.group(
                          elementCodec.mapResult(ExtraCodecs.orElsePartial(defaultValue))
                              .listOf()
-@@ -64,29 +_,80 @@
+@@ -64,27 +_,87 @@
              );
      }
  
 -    private PalettedContainer(Strategy<T> strategy, Configuration dataConfiguration, BitStorage storage, Palette<T> palette) {
++    // Paper start - optimise palette reads
 +    private static <T> T readPalette(final PalettedContainer.Data<T> data, final int paletteIdx) {
 +        final Palette<T> palette = data.palette;
 +        if (palette instanceof ca.spottedleaf.moonrise.patches.fast_palette.FastHashMapPalette<T> hashMapPalette) {
@@ -64,10 +65,11 @@
 +        }
 +        return palette.valueFor(paletteIdx);
 +    }
++    // Paper end - optimise palette reads
 +
 +    // Paper start - Anti-Xray - Add preset values
-+    private PalettedContainer(Strategy<T> strategy, Configuration dataConfiguration, BitStorage storage, Palette<T> palette,
-+                              List<T> values, T defaultValue, T @Nullable [] presetValues) {
++    private PalettedContainer(final Strategy<T> strategy, final Configuration dataConfiguration, final BitStorage storage, final Palette<T> palette,
++                              final List<T> values, final T defaultValue, final T @Nullable [] presetValues) {
 +        this.presetValues = presetValues;
 +        // Paper end - Anti-Xray - Add preset values
          this.strategy = strategy;
@@ -77,13 +79,17 @@
 +            && (dataConfiguration instanceof Configuration.Simple simpleFactory && simpleFactory.factory() == Strategy.SINGLE_VALUE_PALETTE_FACTORY
 +            ? this.data.palette.valueFor(0) != defaultValue
 +            : !(dataConfiguration instanceof Configuration.Global))) {
++            // In 1.18 Mojang unfortunately removed code that already handled possible resize operations on read from disk for us
++            // We readd this here but in a smarter way than it was before
 +            int maxSize = 1 << dataConfiguration.bitsInMemory();
++
 +            for (int i = 0; i < presetValues.length; i++) {
 +                if (this.data.palette.getSize() >= maxSize) {
 +                    java.util.Set<T> allValues = new java.util.HashSet<>(values);
 +                    int duplicates = values.size() - allValues.size();
 +                    allValues.addAll(Arrays.asList(presetValues));
 +                    int newBits = net.minecraft.util.Mth.ceillog2(allValues.size() + duplicates);
++
 +                    if (newBits > dataConfiguration.bitsInMemory()) {
 +                        this.onResize(newBits, null);
 +                    } else {
@@ -91,8 +97,10 @@
 +                            this.data.palette.idFor(presetValues[j], this);
 +                        }
 +                    }
++
 +                    break;
 +                }
++
 +                this.data.palette.idFor(presetValues[i], this);
 +            }
 +        }
@@ -100,45 +108,45 @@
      }
  
 -    private PalettedContainer(PalettedContainer<T> source) {
-+    private PalettedContainer(PalettedContainer<T> source, T @Nullable [] presetValues) { // Paper - Anti-Xray
-+        this.presetValues = presetValues;
++    private PalettedContainer(final PalettedContainer<T> source, final T @Nullable [] presetValues) { // Paper - Anti-Xray - Add preset values
++        this.presetValues = presetValues; // Paper - Anti-Xray - Add preset values
          this.strategy = source.strategy;
          this.data = source.data.copy();
      }
  
-+    @Deprecated @io.papermc.paper.annotation.DoNotUse
-     public PalettedContainer(T initialValue, Strategy<T> strategy) {
+-    public PalettedContainer(T initialValue, Strategy<T> strategy) {
 -        this(initialValue, strategy, 0);
--    }
--
-+        this(initialValue, strategy, null); // Paper - Anti-Xray
++    @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper - Anti-Xray
++    public PalettedContainer(final T initialValue, final Strategy<T> strategy) {
++        // Paper start - Anti-Xray - Add preset values
++        this(initialValue, strategy, null);
 +    }
-+    public PalettedContainer(T initialValue, Strategy<T> strategy, T @Nullable [] presetValues) { // Paper - Anti-Xray
-+        this(initialValue, strategy, 0, presetValues); // Paper - Anti-Xray
++    public PalettedContainer(final T initialValue, final Strategy<T> strategy, final T @Nullable [] presetValues) {
++        this(initialValue, strategy, 0, presetValues);
++        // Paper end - Anti-Xray - Add preset values
+     }
+ 
+-    public PalettedContainer(T initialValue, Strategy<T> strategy, int dataBits) {
++    @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper - Anti-Xray
++    public PalettedContainer(final T initialValue, final Strategy<T> strategy, final int dataBits) {
++        // Paper start - Anti-Xray - Add preset values
++        this(initialValue, strategy, dataBits, null);
 +    }
-     public PalettedContainer(T initialValue, Strategy<T> strategy, int dataBits) {
-+        this(initialValue, strategy, dataBits, null); // Paper - Anti-Xray
-+    }
-+    public PalettedContainer(T initialValue, Strategy<T> strategy, int dataBits, T @Nullable [] presetValues) { // Paper - Anti-Xray
++    public PalettedContainer(final T initialValue, final Strategy<T> strategy, final int dataBits, final T @Nullable [] presetValues) {
 +        this.presetValues = presetValues;
++        // Paper end - Anti-Xray - Add preset values
          this.strategy = strategy;
          this.data = this.createOrReuseData(null, dataBits);
          this.data.palette.idFor(initialValue, this);
-+        this.addPresetValues(); // Paper - Anti-Xray
      }
  
-     private PalettedContainer(Strategy<T> strategy, int dataBits) {
-+        this(strategy, dataBits, null); // Paper - Anti-Xray
-+    }
-+    private PalettedContainer(Strategy<T> strategy, int dataBits, T @Nullable [] presetValues) { // Paper - Anti-Xray
-+        this.presetValues = presetValues;
+-    private PalettedContainer(Strategy<T> strategy, int dataBits) {
++    private PalettedContainer(final Strategy<T> strategy, final int dataBits) {
++        this.presetValues = null; // Paper - Anti-Xray - Add preset values
          this.strategy = strategy;
          this.data = this.createOrReuseData(null, dataBits);
-+        this.addPresetValues(); // Paper - Anti-Xray
      }
- 
-     public static <T> PalettedContainer<T> fromInitializer(Strategy<T> strategy, PalettedContainer.Initializer<T> initializer) {
-@@ -117,16 +_,45 @@
+@@ -117,16 +_,40 @@
          return new PalettedContainer.Data<>(dataConfiguration, storage, palette);
      }
  
@@ -170,21 +178,14 @@
          newData.copyFrom(oldData.palette, oldData.storage);
          this.data = newData;
 -        return newData.palette.idFor(lastAddedValue, PaletteResize.noResizeExpected());
--    }
--
--    public T getAndSet(int x, int y, int z, T value) {
 +        // Paper start - Anti-Xray
 +        this.addPresetValues();
 +        return lastAddedValue == null ? -1 : newData.palette.idFor(lastAddedValue, PaletteResize.noResizeExpected());
 +        // Paper end - Anti-Xray
-+    }
+     }
 +    // Paper end - Anti-Xray
-+
-+    public T get(final int index) { // Paper - public
-+        final PalettedContainer.Data<T> data = this.data;
-+        return readPalette(data, data.storage.get(index));
-+    }
-+
+ 
+-    public T getAndSet(int x, int y, int z, T value) {
 +    public synchronized T getAndSet(final int x, final int y, final int z, final T value) { // Paper - synchronize
          this.acquire();
  
@@ -216,18 +217,21 @@
          this.acquire();
  
          try {
-@@ -182,11 +_,6 @@
+@@ -182,9 +_,11 @@
          return this.get(this.strategy.getIndex(x, y, z));
      }
  
 -    protected T get(int index) {
 -        PalettedContainer.Data<T> data = this.data;
 -        return data.palette.valueFor(data.storage.get(index));
--    }
--
++    public T get(final int index) { // Paper - public
++        // Paper start - optimise palette reads
++        final PalettedContainer.Data<T> data = this.data;
++        return readPalette(data, data.storage.get(index));
++        // Paper end - optimise palette reads
+     }
+ 
      @Override
-     public void getAll(Consumer<T> consumer) {
-         Palette<T> palette = this.data.palette();
 @@ -204,24 +_,38 @@
              newData.palette.read(buffer, this.strategy.globalMap());
              buffer.readFixedSizeLongArray(newData.storage.getRaw());
@@ -405,19 +409,20 @@
      @Override
      public PalettedContainer<T> copy() {
 -        return new PalettedContainer<>(this);
-+        return new PalettedContainer<>(this, this.presetValues); // Paper - Anti-Xray
++        return new PalettedContainer<>(this, this.presetValues); // Paper - Anti-Xray - Add preset values
      }
  
      @Override
      public PalettedContainer<T> recreate() {
 -        return new PalettedContainer<>(this.data.palette.valueFor(0), this.strategy);
-+        return new PalettedContainer<>(this.data.palette.valueFor(0), this.strategy, this.presetValues); // Paper - Anti-Xray
++        return new PalettedContainer<>(this.data.palette.valueFor(0), this.strategy, this.presetValues); // Paper - Anti-Xray - Add preset values
      }
  
      @Override
-     public PalettedContainer<T> recreate(T initialValue, int dataBits) {
+-    public PalettedContainer<T> recreate(T initialValue, int dataBits) {
 -        return new PalettedContainer<>(initialValue, this.strategy, dataBits);
-+        return new PalettedContainer<>(initialValue, this.strategy, dataBits, this.presetValues); // Paper - Anti-Xray
++    public PalettedContainer<T> recreate(final T initialValue, final int dataBits) {
++        return new PalettedContainer<>(initialValue, this.strategy, dataBits, this.presetValues); // Paper - Anti-Xray - Add preset values
      }
  
      @Override
@@ -430,12 +435,14 @@
          public void copyFrom(Palette<T> oldPalette, BitStorage oldStorage) {
              PaletteResize<T> dummyResizer = PaletteResize.noResizeExpected();
              if (oldPalette.getSize() == 1) {
-@@ -393,7 +_,14 @@
+@@ -393,9 +_,16 @@
              return 1 + this.palette.getSerializedSize(globalMap) + this.storage.getRaw().length * 8;
          }
  
 -        public void write(FriendlyByteBuf buffer, IdMap<T> globalMap) {
 +        public void write(final FriendlyByteBuf buffer, final IdMap<T> globalMap, final io.papermc.paper.antixray.@Nullable ChunkPacketInfo<T> chunkPacketInfo, final int chunkSectionIndex) { // Paper - Anti-Xray - Add chunk packet info
+             buffer.writeByte(this.storage.getBits());
+             this.palette.write(buffer, globalMap);
 +            // Paper start - Anti-Xray - Add chunk packet info
 +            if (chunkPacketInfo != null) {
 +                chunkPacketInfo.setBits(chunkSectionIndex, this.configuration.bitsInMemory());
@@ -443,6 +450,6 @@
 +                chunkPacketInfo.setIndex(chunkSectionIndex, buffer.writerIndex());
 +            }
 +            // Paper end - Anti-Xray - Add chunk packet info
-             buffer.writeByte(this.storage.getBits());
-             this.palette.write(buffer, globalMap);
              buffer.writeFixedSizeLongArray(this.storage.getRaw());
+         }
+ 

@@ -6,11 +6,11 @@
  
 -public final class RegionFileStorage implements AutoCloseable {
 +public class RegionFileStorage implements AutoCloseable, ca.spottedleaf.moonrise.patches.chunk_system.io.ChunkSystemRegionFileStorage { // Paper - rewrite chunk system
-+    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger(); // Paper
++    private static final org.slf4j.Logger LOGGER = com.mojang.logging.LogUtils.getLogger(); // Paper - rewrite chunk system
      public static final String ANVIL_EXTENSION = ".mca";
      private static final int MAX_CACHE_SIZE = 256;
      private final Long2ObjectLinkedOpenHashMap<Optional<RegionFile>> regionCache = new Long2ObjectLinkedOpenHashMap<>();
-@@ -26,67 +_,283 @@
+@@ -26,67 +_,300 @@
      private final Path folder;
      private final boolean sync;
  
@@ -82,11 +82,24 @@
 +        // (and, the regionfile parameter is unused for writing until the write call)
 +        final ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController.WriteData writeData = ((ca.spottedleaf.moonrise.patches.chunk_system.storage.ChunkSystemRegionFile)regionFile).moonrise$startWrite(compound, pos);
 +
++        try { // Paper - implement RegionFileSizeException
 +        try {
 +            NbtIo.write(compound, writeData.output());
 +        } finally {
 +            writeData.output().close();
 +        }
++        // Paper start - implement RegionFileSizeException
++        } catch (final RegionFileSizeException ex) {
++            // note: it's OK if close() is called, as close() here will not issue a write to the RegionFile
++            // see startWrite
++            final int maxSize = RegionFile.MAX_CHUNK_SIZE / (1024 * 1024);
++            LOGGER.error("Chunk at (" + chunkX + "," + chunkZ + ") in regionfile '" + regionFile.getPath().toString() + "' exceeds max size of " + maxSize + "MiB, it has been deleted from disk.");
++            return new ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController.WriteData(
++                compound, ca.spottedleaf.moonrise.patches.chunk_system.io.MoonriseRegionFileIO.RegionDataController.WriteData.WriteResult.DELETE,
++                null, null
++            );
++        }
++        // Paper end - implement RegionFileSizeException
 +
 +        return writeData;
 +    }
@@ -113,6 +126,8 @@
 +        final int chunkX, final int chunkZ
 +    ) throws IOException {
 +        final RegionFile regionFile = this.moonrise$getRegionFileIfExists(chunkX, chunkZ);
++
++        // retrieve the count after reading under the regionfile lock, so that it matches the header the data was read with
 +        final int recalculateCount;
 +        final DataInputStream input;
 +        if (regionFile == null) {
@@ -121,7 +136,7 @@
 +        } else {
 +            synchronized (regionFile) {
 +                input = regionFile.getChunkDataInputStream(new ChunkPos(chunkX, chunkZ));
-+                recalculateCount = regionFile.moonrise$getRecalculateCount();
++                recalculateCount = ((ca.spottedleaf.moonrise.patches.chunk_system.storage.ChunkSystemRegionFile)regionFile).moonrise$getRecalculateCount();
 +            }
 +        }
 +
@@ -159,7 +174,7 @@
 +    ) throws IOException {
 +        final CompoundTag ret;
 +        try {
-+            ret = ca.spottedleaf.moonrise.patches.nbt_rw.FastNBTParser.nbtIoRead(readData.input());
++            ret = ca.spottedleaf.moonrise.patches.nbt_rw.FastNBTParser.nbtIoRead(readData.input()); // Paper - Optimize NBT reading/writing
 +        } finally {
 +            readData.input().close();
 +        }
@@ -169,7 +184,8 @@
 +        }
 +
 +        final RegionFile regionFile = this.moonrise$getRegionFileIfExists(chunkX, chunkZ);
-+        if (regionFile == null || regionFile.moonrise$getRecalculateCount() != readData.recalculateCount()) {
++        if (regionFile == null || ((ca.spottedleaf.moonrise.patches.chunk_system.storage.ChunkSystemRegionFile)regionFile).moonrise$getRecalculateCount() != readData.recalculateCount()) {
++            // header was recalculated (or the regionfile was removed), so the data may be stale
 +            return null;
 +        }
 +
@@ -180,8 +196,9 @@
 +        }
 +
 +        LOGGER.error("Attempting to read chunk data at {} but got chunk data for {} instead! Attempting regionfile recalculation for regionfile {}", pos, storedPos, regionFile.getPath().toAbsolutePath());
-+        final Boolean recalc = regionFile.moonrise$tryRecalcHeader(readData.recalculateCount());
++        final Boolean recalc = ((ca.spottedleaf.moonrise.patches.chunk_system.storage.ChunkSystemRegionFile)regionFile).moonrise$tryRecalcHeader(readData.recalculateCount());
 +        if (recalc == null || recalc.booleanValue()) {
++            // some other thread re-calculated or we re-calculated
 +            return null;
 +        }
 +
@@ -293,16 +310,15 @@
              return null;
          }
  
++        // Paper start - rewrite chunk system
 +        final CompoundTag serialisedChunkData;
          try (DataInputStream regionChunkInputStream = region.getChunkDataInputStream(pos)) {
 -            return regionChunkInputStream == null ? null : NbtIo.read(regionChunkInputStream);
-+            if (regionChunkInputStream == null) {
-+                return null;
-+            }
-+            serialisedChunkData = ca.spottedleaf.moonrise.patches.nbt_rw.FastNBTParser.nbtIoRead(regionChunkInputStream);
+-        }
++            serialisedChunkData = regionChunkInputStream == null ? null : ca.spottedleaf.moonrise.patches.nbt_rw.FastNBTParser.nbtIoRead(regionChunkInputStream);
 +        }
 +
-+        if (!ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.isChunkStorage(this.info)) {
++        if (serialisedChunkData == null || !ca.spottedleaf.moonrise.patches.chunk_system.storage.RegionFileRecovery.isChunkStorage(this.info)) {
 +            return serialisedChunkData;
 +        }
 +
@@ -317,14 +333,16 @@
 +        }
 +
 +        LOGGER.error("Attempting to read chunk data at {} but got chunk data for {} instead! Attempting regionfile recalculation for regionfile {}", pos, storedPos, regionFile.getPath().toAbsolutePath());
-+        if (!regionFile.moonrise$recalculateHeader()) {
++        if (!((ca.spottedleaf.moonrise.patches.chunk_system.storage.ChunkSystemRegionFile)regionFile).moonrise$recalculateHeader()) {
 +            LOGGER.error("Can't recalculate regionfile header for regionfile {}", regionFile.getPath().toAbsolutePath());
 +            return serialisedChunkData;
 +        }
 +
++        // re-read directly, as the recalculated header only points to data at the correct position
 +        try (final DataInputStream input = regionFile.getChunkDataInputStream(pos)) {
 +            return input == null ? null : ca.spottedleaf.moonrise.patches.nbt_rw.FastNBTParser.nbtIoRead(input);
-         }
++        }
++        // Paper end - rewrite chunk system
      }
  
 -    public void scanChunk(ChunkPos pos, StreamTagVisitor scanner) throws IOException {
