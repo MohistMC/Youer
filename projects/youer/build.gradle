@@ -87,6 +87,11 @@ neoDev {
 }
 
 dependencies {
+    // Youer - generate Log4j2Plugins.dat so our console highlight converters
+    // (io.papermc.paper.console.highlight.*) are registered by name instead of
+    // bytecode scanning (which mangles converter keys under the FML classloader).
+    annotationProcessor "org.apache.logging.log4j:log4j-core:2.26.0"
+
     // For an overview of what the nonstandard configurations do,
     // have a look at NeoDevConfigurations.java in the buildSrc folder.
 
@@ -167,10 +172,10 @@ dependencies {
         }
     }
 
-    libraries "org.jline:jline-reader:4.4.6"   // Dep of TerminalConsoleAppender
-    libraries "org.jline:jline-terminal:4.4.6" // Dep of TerminalConsoleAppender
-    libraries "org.jline:jline-terminal-jansi:3.30.17" // Dep of TerminalConsoleAppender
-    libraries "org.jline:jline-terminal-ffm:4.4.6" // Dep of TerminalConsoleAppender
+    // Paper - align with pearl-console (jline-reader 4.7.1); mismatched versions caused NoClassDefFoundError: org/jline/utils/AttributedString
+    libraries "org.jline:jline-reader:4.7.1"
+    libraries "org.jline:jline-terminal:4.7.1"
+    libraries "org.jline:jline-terminal-ffm:4.7.1"
     libraries 'org.checkerframework:checker-qual:3.43.0'
     libraries 'com.google.errorprone:error_prone_annotations:2.48.0'
     libraries 'com.google.j2objc:j2objc-annotations:3.1'
@@ -672,6 +677,25 @@ task youerJar(type: Jar, dependsOn: [youerJar0, project(':youerlauncher').tasks.
     }
 
     //println(CLASS_PATH)
+
+    // Youer - put the console highlight converters + their plugin cache at the
+    // server jar root (AppClassLoader). log4j initializes before FML builds its
+    // module layer, so it cannot see the copies bundled inside the neoforge jar.
+    // Without the root-level Log4j2Plugins.dat, log4j falls back to bytecode
+    // scanning and mangles %highlightTime/%highlightLevel into stray "Time"/"Level" text.
+    from(layout.buildDirectory.dir("classes/java/main")) {
+        include "io/papermc/paper/console/highlight/**"
+        include "META-INF/org/apache/logging/log4j/core/config/plugins/Log4j2Plugins.dat"
+        into ""
+    }
+
+    // Youer - root-level ComponentLoggerProvider service file pointing to our
+    // self-contained ANSI provider (see AnsiComponentLoggerProvider). The stock
+    // provider lives in the FML layer and is invisible when log4j/ComponentLogger
+    // initializes, which made Adventure Component colours (green TPS numbers) vanish.
+    from(rootProject.file('server_files/highlight-service')) {
+        into ""
+    }
 
     from(zipTree(project(':youerlauncher').tasks.jar.outputs.getFiles().asPath.replace(".jar", "-all.jar"))) {
         into ""

@@ -25,13 +25,14 @@
      private @Nullable RconThread rconThread;
      public DedicatedServerSettings settings;
      private @Nullable MinecraftServerGui gui;
-@@ -90,9 +_,11 @@
+@@ -90,9 +_,12 @@
      private boolean isTickTimeLoggingEnabled;
      public ServerLinks serverLinks;
      private final Map<String, String> codeOfConductTexts;
 -    private final @Nullable ManagementServer jsonRpcServer;
 +    private @Nullable ManagementServer jsonRpcServer;
 +    private net.neoforged.neoforge.server.dedicated.@Nullable DedicatedLanServerPinger dediLanPinger;
++    private com.destroystokyo.paper.console.@Nullable PaperConsole paperConsole; // Paper - Use pearl
  
      public DedicatedServer(
 +        joptsimple.OptionSet options, net.minecraft.server.WorldLoader.DataLoadContext worldLoader, // CraftBukkit - Signature changed
@@ -65,8 +66,24 @@
          } catch (IOException e) {
              throw new IllegalArgumentException("Failed to read Code of Conduct folder", e);
          }
-@@ -183,6 +_,17 @@
+@@ -171,6 +_,11 @@
+         Thread consoleThread = new Thread("Server console handler") {
+             @Override
+             public void run() {
++                // Paper start - Use pearl
++                final com.destroystokyo.paper.console.PaperConsole console = DedicatedServer.this.paperConsole;
++                if (console == null) return; // no console with -noconsole
++                console.start();
++                /*
+                 BufferedReader reader = new BufferedReader(new InputStreamReader(System.in, StandardCharsets.UTF_8));
+ 
+                 String line;
+@@ -181,11 +_,24 @@
+                 } catch (IOException e) {
+                     DedicatedServer.LOGGER.error("Exception handling console input", e);
                  }
++                */
++                // Paper end - Use pearl
              }
          };
 +        // CraftBukkit - forward java.util.logging to log4j
@@ -82,7 +99,11 @@
 +        System.setErr(org.apache.logging.log4j.io.IoBuilder.forLogger(logger).setLevel(org.apache.logging.log4j.Level.WARN).buildPrintStream());
          consoleThread.setDaemon(true);
          consoleThread.setUncaughtExceptionHandler(new DefaultUncaughtExceptionHandler(LOGGER));
-         consoleThread.start();
+-        consoleThread.start();
++        // consoleThread.start(); // Paper - Enhance console tab completions for brigadier commands; moved down
+         LOGGER.info("Starting minecraft server version {}", SharedConstants.getCurrentVersion().name());
+         if (Runtime.getRuntime().maxMemory() / 1024L / 1024L < 512L) {
+             LOGGER.warn("To start the server with more ram, launch it as \"java -Xmx1024M -Xms1024M -jar minecraft_server.jar\"");
 @@ -232,6 +_,27 @@
              LOGGER.warn("To change this, set \"online-mode\" to \"true\" in the server.properties file.");
          }
@@ -111,7 +132,7 @@
          if (this.convertOldUsers()) {
              this.services.nameToIdCache().save();
          }
-@@ -240,15 +_,19 @@
+@@ -240,15 +_,24 @@
              return false;
          }
  
@@ -120,6 +141,11 @@
          this.tickTimeLogger = new RemoteSampleLogger(TpsDebugDimensions.values().length, this.debugSubscribers(), RemoteDebugSampleType.TICK_TIME);
          long levelNanoTime = Util.getNanos();
          this.services.nameToIdCache().resolveOfflineUsers(!this.usesAuthentication());
++        // Paper start - Use pearl; enhance console tab completions for brigadier commands
++        if (org.bukkit.craftbukkit.Main.useConsole) this.paperConsole = new com.destroystokyo.paper.console.PaperConsole(this);
++        consoleThread.start();
++        // Paper end - Use pearl
++        io.papermc.paper.command.PaperCommands.registerCommands(this); // Paper - setup /paper, /tps, /restart commands
 +        net.neoforged.neoforge.server.ServerLifecycleHooks.handleServerAboutToStart(this);
          LOGGER.info("Preparing level \"{}\"", this.getLevelIdName());
 -        this.loadLevel();
@@ -307,7 +333,7 @@
          Util.shutdownExecutors();
      }
  
-@@ -875,4 +_,10 @@
+@@ -875,4 +_,15 @@
      public Map<String, String> getCodeOfConducts() {
          return this.codeOfConductTexts;
      }
@@ -315,6 +341,11 @@
 +    // CraftBukkit start
 +    public boolean isDebugging() {
 +        return this.getProperties().debug;
++    }
++
++    @Override
++    public org.bukkit.command.CommandSender getBukkitSender(CommandSourceStack wrapper) {
++        return this.console;
 +    }
 +    // CraftBukkit end
  }

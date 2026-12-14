@@ -54,13 +54,35 @@ public final class PaperConsole {
         this.console.stopping();
     }
 
+    // Youer - see buildReader: check whether the classloader that loaded us can resolve the
+    // jline-terminal classes the highlighter needs. Uses our own classloader, matching the one
+    // that will resolve BrigadierCommandHighlighter's AttributedString references.
+    private static boolean canUseBrigadierHighlighting() {
+        // Youer - safety net: if some jar ever claims org.jline.utils again (as the removed
+        // ShutdownHooks.java did), the FML classloader cannot see jline-terminal's AttributedString
+        // and installing the highlighter would crash console init. Probe first; on stock Paper
+        // this always succeeds so behaviour is unchanged.
+        try {
+            Class.forName("org.jline.utils.AttributedString", false, PaperConsole.class.getClassLoader());
+            return true;
+        } catch (Throwable t) {
+            LOGGER.warn(Component.text("Brigadier console highlighting disabled: jline-terminal (org.jline.utils.AttributedString) is not visible to the FML classloader (" + t.getClass().getSimpleName() + "). Console completions remain active."));
+            return false;
+        }
+    }
+
     private LineReader buildReader(LineReaderBuilder builder) {
         builder
                 .appName("Paper")
                 .variable(LineReader.HISTORY_FILE, PaperCacheDir.moveFromServerRootAndGet(".console_history", "console_history"))
                 .completer(new ConsoleCommandCompleter(this.server))
                 .option(LineReader.Option.COMPLETE_IN_WORD, true);
-        if (GlobalConfiguration.get().console.enableBrigadierHighlighting) {
+        // Youer - NeoForge loads this class through the FML classloader, which cannot see the
+        // jline-terminal jar (org.jline.utils.AttributedString) on the launcher's classpath.
+        // Enabling the highlighter then crashes with NoClassDefFoundError on the first prompt.
+        // Probe accessibility with OUR classloader before installing it; fall back to no
+        // highlighter (completions still work). On stock Paper this probe succeeds, so behaviour is unchanged.
+        if (GlobalConfiguration.get().console.enableBrigadierHighlighting && canUseBrigadierHighlighting()) {
             builder.highlighter(new BrigadierCommandHighlighter(this.server));
         }
         if (GlobalConfiguration.get().console.enableBrigadierCompletions) {

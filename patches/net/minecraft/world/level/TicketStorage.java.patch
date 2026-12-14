@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/TicketStorage.java
 +++ b/net/minecraft/world/level/TicketStorage.java
-@@ -30,26 +_,47 @@
+@@ -30,26 +_,45 @@
  import org.jspecify.annotations.Nullable;
  import org.slf4j.Logger;
  
@@ -45,9 +45,8 @@
      private TicketStorage(Long2ObjectOpenHashMap<List<Ticket>> tickets, Long2ObjectOpenHashMap<List<Ticket>> deactivatedTickets) {
          this.tickets = tickets;
          this.deactivatedTickets = deactivatedTickets;
-         this.updateForcedChunks();
-+        // Neo: update forced natural spawning
-+        this.updateForcedNaturalSpawning();
+-        this.updateForcedChunks();
++        // Paper - rewrite chunk system: forced chunks tracked by Moonrise, no vanilla map init
      }
  
      public TicketStorage() {
@@ -85,41 +84,177 @@
          forEachTicket(output, this.deactivatedTickets);
      }
  
-@@ -173,16 +_,20 @@
-         if (ticket.getType().equals(TicketType.FORCED)) {
-             this.chunksWithForcedTickets.add(key);
-         }
+@@ -112,27 +_,26 @@
+     }
+ 
+     public boolean hasTickets() {
+-        return !this.tickets.isEmpty();
++        return ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.chunkMap.level).moonrise$getChunkTaskScheduler().chunkHolderManager.hasTickets(); // Paper - rewrite chunk system
+     }
+ 
+     public boolean shouldKeepDimensionActive() {
+-        for (List<Ticket> group : this.tickets.values()) {
+-            for (Ticket ticket : group) {
+-                if (ticket.getType().shouldKeepDimensionActive()) {
+-                    return true;
+-                }
+-            }
+-        }
+-
+-        return false;
++        // Paper start - rewrite chunk system
++        final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2LongHashTable ticketCounters = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.chunkMap.level).moonrise$getChunkTaskScheduler().chunkHolderManager
++            .getTicketCounters(ca.spottedleaf.moonrise.patches.chunk_system.ticket.ChunkSystemTicketType.COUNTER_TYPE_KEEP_DIMENSION_ACTIVE);
++        return ticketCounters != null && !ticketCounters.isEmpty();
++        // Paper end - rewrite chunk system
+     }
+ 
+     public List<Ticket> getTickets(long key) {
+-        return this.tickets.getOrDefault(key, List.of());
++        // Paper start - rewrite chunk system
++        return ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.chunkMap.level).moonrise$getChunkTaskScheduler().chunkHolderManager
++            .getTicketsAt(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkX(key), ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkZ(key));
++        // Paper end - rewrite chunk system
+     }
+ 
+     private List<Ticket> getOrCreateTickets(long key) {
+-        return this.tickets.computeIfAbsent(key, k -> new ObjectArrayList<>(4));
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
+     }
+ 
+     public void addTicketWithRadius(TicketType type, ChunkPos chunkPos, int radius) {
+@@ -145,44 +_,26 @@
+     }
+ 
+     public boolean addTicket(long key, Ticket ticket) {
+-        List<Ticket> tickets = this.getOrCreateTickets(key);
+-
+-        for (Ticket t : tickets) {
+-            if (isTicketSameTypeAndLevel(ticket, t)) {
+-                t.resetTicksLeft();
+-                this.setDirty();
+-                return false;
+-            }
+-        }
+-
+-        int oldSimulationTicketLevel = getTicketLevelAt(tickets, true);
+-        int oldLoadingTicketLevel = getTicketLevelAt(tickets, false);
+-        tickets.add(ticket);
+-        if (SharedConstants.DEBUG_VERBOSE_SERVER_EVENTS) {
+-            LOGGER.debug("ATI {} {}", ChunkPos.unpack(key), ticket);
+-        }
+-
+-        if (ticket.getType().doesSimulate() && ticket.getTicketLevel() < oldSimulationTicketLevel && this.simulationChunkUpdatedListener != null) {
+-            this.simulationChunkUpdatedListener.update(key, ticket.getTicketLevel(), true);
+-        }
+-
+-        if (ticket.getType().doesLoad() && ticket.getTicketLevel() < oldLoadingTicketLevel && this.loadingChunkUpdatedListener != null) {
+-            this.loadingChunkUpdatedListener.update(key, ticket.getTicketLevel(), true);
+-        }
+-
+-        if (ticket.getType().equals(TicketType.FORCED)) {
+-            this.chunksWithForcedTickets.add(key);
++        // Paper start - rewrite chunk system
++        final boolean ret = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.chunkMap.level).moonrise$getChunkTaskScheduler().chunkHolderManager
++            .addTicketAtLevel(ticket.getType(), key, ticket.getTicketLevel(), ((ca.spottedleaf.moonrise.patches.chunk_system.ticket.ChunkSystemTicket<?>)ticket).moonrise$getIdentifier());
++
 +        // Neo: apply forced natural spawning, if applicable
 +        if (ticket.getType().forceNaturalSpawning()) {
 +            this.chunksWithForceNaturalSpawning.add(key);
-+        }
+         }
  
          this.setDirty();
-         return true;
-     }
- 
+-        return true;
+-    }
+-
 -    private static boolean isTicketSameTypeAndLevel(Ticket ticket, Ticket t) {
 -        return t.getType() == ticket.getType() && t.getTicketLevel() == ticket.getTicketLevel();
+-    }
+-
+-    public int getTicketLevelAt(long key, boolean simulation) {
++
++        return ret;
++        // Paper end - rewrite chunk system
++    }
++
 +    private static boolean isTicketSameTypeAndLevel(final Ticket ticket, final Ticket t) {
 +        return t.getType() == ticket.getType() && t.getTicketLevel() == ticket.getTicketLevel() && java.util.Objects.equals(t.getIdentifier(), ticket.getIdentifier()); // Paper - add identifier
-     }
- 
--    public int getTicketLevelAt(long key, boolean simulation) {
++    }
++
 +    public int getTicketLevelAt(final long key, final boolean simulation) {
          return getTicketLevelAt(this.getTickets(key), simulation);
      }
  
-@@ -261,6 +_,10 @@
-         if (ticket.getType().equals(TicketType.FORCED)) {
-             this.updateForcedChunks();
-         }
+@@ -221,53 +_,25 @@
+     }
+ 
+     public boolean removeTicket(long key, Ticket ticket) {
+-        List<Ticket> tickets = this.tickets.get(key);
+-        if (tickets == null) {
+-            return false;
+-        }
+-
+-        boolean found = false;
+-        Iterator<Ticket> iterator = tickets.iterator();
+-
+-        while (iterator.hasNext()) {
+-            Ticket t = iterator.next();
+-            if (isTicketSameTypeAndLevel(ticket, t)) {
+-                iterator.remove();
+-                if (SharedConstants.DEBUG_VERBOSE_SERVER_EVENTS) {
+-                    LOGGER.debug("RTI {} {}", ChunkPos.unpack(key), t);
+-                }
+-
+-                found = true;
+-                break;
+-            }
+-        }
+-
+-        if (!found) {
+-            return false;
+-        }
+-
+-        if (tickets.isEmpty()) {
+-            this.tickets.remove(key);
+-        }
+-
+-        if (ticket.getType().doesSimulate() && this.simulationChunkUpdatedListener != null) {
+-            this.simulationChunkUpdatedListener.update(key, getTicketLevelAt(tickets, true), false);
+-        }
+-
+-        if (ticket.getType().doesLoad() && this.loadingChunkUpdatedListener != null) {
+-            this.loadingChunkUpdatedListener.update(key, getTicketLevelAt(tickets, false), false);
+-        }
+-
+-        if (ticket.getType().equals(TicketType.FORCED)) {
+-            this.updateForcedChunks();
+-        }
+-
+-        this.setDirty();
+-        return true;
++        // Paper start - rewrite chunk system
++        final boolean ret = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.chunkMap.level).moonrise$getChunkTaskScheduler().chunkHolderManager
++            .removeTicketAtLevel(ticket.getType(), key, ticket.getTicketLevel(), ((ca.spottedleaf.moonrise.patches.chunk_system.ticket.ChunkSystemTicket<?>)ticket).moonrise$getIdentifier());
++
 +        // Neo: update forced natural spawning, if needed
-+        if (ticket.getType().forceNaturalSpawning()) {
++        if (ret && ticket.getType().forceNaturalSpawning()) {
 +            this.updateForcedNaturalSpawning();
 +        }
++
++        if (ret) {
++            this.setDirty();
++        }
++
++        return ret;
++        // Paper end - rewrite chunk system
+     }
  
-         this.setDirty();
-         return true;
+     private void updateForcedChunks() {
+-        this.chunksWithForcedTickets = this.getAllChunksWithTicketThat(t -> t.getType().equals(TicketType.FORCED));
++        // Paper - rewrite chunk system: forced chunks tracked by Moonrise counter
+     }
+ 
+     public String getTicketDebugString(long key, boolean simulation) {
 @@ -277,14 +_,7 @@
      }
  
@@ -136,45 +271,132 @@
          this.setDirty();
      }
  
-@@ -303,11 +_,16 @@
+@@ -302,82 +_,18 @@
+     }
  
      public void deactivateTicketsOnClosing() {
-         this.removeTicketIf((ticket, chunkPos) -> ticket.getType() != TicketType.UNKNOWN, this.deactivatedTickets);
+-        this.removeTicketIf((ticket, chunkPos) -> ticket.getType() != TicketType.UNKNOWN, this.deactivatedTickets);
++        // Paper - rewrite chunk system
 +        // Neo: deactivate all block and entity chunk load tickets
 +        this.blockForcedChunks.deactivateTicketsOnClosing();
 +        this.entityForcedChunks.deactivateTicketsOnClosing();
      }
  
      public void removeTicketIf(TicketStorage.TicketPredicate predicate, @Nullable Long2ObjectOpenHashMap<List<Ticket>> removedTickets) {
-         ObjectIterator<Entry<List<Ticket>>> ticketsPerChunkIterator = this.tickets.long2ObjectEntrySet().fastIterator();
-         boolean removedForced = false;
-+        // Neo: indicates whether natural spawning needs to be updated
-+        boolean updateNaturalSpawning = false;
- 
-         while (ticketsPerChunkIterator.hasNext()) {
-             Entry<List<Ticket>> entry = ticketsPerChunkIterator.next();
-@@ -336,6 +_,10 @@
-                     if (ticket.getType().equals(TicketType.FORCED)) {
-                         removedForced = true;
-                     }
-+                    // Neo: mark natural spawning for update, if needed
-+                    if (ticket.getType().forceNaturalSpawning()) {
-+                        updateNaturalSpawning = true;
-+                    }
-                 }
-             }
- 
-@@ -358,6 +_,10 @@
-         if (removedForced) {
-             this.updateForcedChunks();
-         }
-+        // Neo: update natural spawning, if needed
-+        if (updateNaturalSpawning) {
-+            this.updateForcedNaturalSpawning();
-+        }
+-        ObjectIterator<Entry<List<Ticket>>> ticketsPerChunkIterator = this.tickets.long2ObjectEntrySet().fastIterator();
+-        boolean removedForced = false;
+-
+-        while (ticketsPerChunkIterator.hasNext()) {
+-            Entry<List<Ticket>> entry = ticketsPerChunkIterator.next();
+-            Iterator<Ticket> chunkTicketsIterator = entry.getValue().iterator();
+-            long chunkPos = entry.getLongKey();
+-            boolean removedSimulation = false;
+-            boolean removedLoading = false;
+-
+-            while (chunkTicketsIterator.hasNext()) {
+-                Ticket ticket = chunkTicketsIterator.next();
+-                if (predicate.test(ticket, chunkPos)) {
+-                    if (removedTickets != null) {
+-                        List<Ticket> tickets = removedTickets.computeIfAbsent(chunkPos, k -> new ObjectArrayList<>(entry.getValue().size()));
+-                        tickets.add(ticket);
+-                    }
+-
+-                    chunkTicketsIterator.remove();
+-                    if (ticket.getType().doesLoad()) {
+-                        removedLoading = true;
+-                    }
+-
+-                    if (ticket.getType().doesSimulate()) {
+-                        removedSimulation = true;
+-                    }
+-
+-                    if (ticket.getType().equals(TicketType.FORCED)) {
+-                        removedForced = true;
+-                    }
+-                }
+-            }
+-
+-            if (removedLoading || removedSimulation) {
+-                if (removedLoading && this.loadingChunkUpdatedListener != null) {
+-                    this.loadingChunkUpdatedListener.update(chunkPos, getTicketLevelAt(entry.getValue(), false), false);
+-                }
+-
+-                if (removedSimulation && this.simulationChunkUpdatedListener != null) {
+-                    this.simulationChunkUpdatedListener.update(chunkPos, getTicketLevelAt(entry.getValue(), true), false);
+-                }
+-
+-                this.setDirty();
+-                if (entry.getValue().isEmpty()) {
+-                    ticketsPerChunkIterator.remove();
+-                }
+-            }
+-        }
+-
+-        if (removedForced) {
+-            this.updateForcedChunks();
+-        }
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
      }
  
      public void replaceTicketLevelOfType(int newLevel, TicketType ticketType) {
+-        List<Pair<Ticket, Long>> affectedTickets = new ArrayList<>();
+-
+-        for (Entry<List<Ticket>> entry : this.tickets.long2ObjectEntrySet()) {
+-            for (Ticket ticket : entry.getValue()) {
+-                if (ticket.getType() == ticketType) {
+-                    affectedTickets.add(Pair.of(ticket, entry.getLongKey()));
+-                }
+-            }
+-        }
+-
+-        for (Pair<Ticket, Long> pair : affectedTickets) {
+-            Long key = pair.getSecond();
+-            Ticket ticket = pair.getFirst();
+-            this.removeTicket(key, ticket);
+-            TicketType type = ticket.getType();
+-            this.addTicket(key, new Ticket(type, newLevel));
+-        }
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
+     }
+ 
+     public boolean updateChunkForced(ChunkPos chunkPos, boolean forced) {
+@@ -386,22 +_,23 @@
+     }
+ 
+     public LongSet getForceLoadedChunks() {
+-        return this.chunksWithForcedTickets;
++        // Paper start - rewrite chunk system
++        final ca.spottedleaf.concurrentutil.map.concurrent.longs.ConcurrentChainedLong2LongHashTable forced = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.chunkMap.level).moonrise$getChunkTaskScheduler()
++            .chunkHolderManager.getTicketCounters(ca.spottedleaf.moonrise.patches.chunk_system.ticket.ChunkSystemTicketType.COUNTER_TYPE_FORCED);
++
++        if (forced == null) {
++            return new it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet();
++        }
++        final it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet ret = new it.unimi.dsi.fastutil.longs.LongLinkedOpenHashSet(forced.size(), forced.getLoadFactor());
++        for (final java.util.PrimitiveIterator.OfLong iterator = forced.keyIterator(); iterator.hasNext();) {
++           ret.add(iterator.nextLong());
++        }
++        return ret;
++        // Paper end - rewrite chunk system
+     }
+ 
+     private LongSet getAllChunksWithTicketThat(Predicate<Ticket> ticketCheck) {
+-        LongOpenHashSet chunks = new LongOpenHashSet();
+-
+-        for (Entry<List<Ticket>> entry : Long2ObjectMaps.fastIterable(this.tickets)) {
+-            for (Ticket ticket : entry.getValue()) {
+-                if (ticketCheck.test(ticket)) {
+-                    chunks.add(entry.getLongKey());
+-                    break;
+-                }
+-            }
+-        }
+-
+-        return chunks;
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
+     }
+ 
+     @FunctionalInterface
 @@ -412,4 +_,37 @@
      public interface TicketPredicate {
          boolean test(Ticket ticket, long chunkPos);
@@ -192,7 +414,7 @@
 +
 +    /// Neo: update forced natural spawning
 +    private void updateForcedNaturalSpawning() {
-+        this.chunksWithForceNaturalSpawning = this.getAllChunksWithTicketThat(ticket -> ticket.getType().forceNaturalSpawning());
++        // Neo: tracked incrementally in addTicket/removeTicket (Moonrise rewrite)
 +    }
 +
 +    /// Neo: {@return whether the given chunk has forced natural spawning}

@@ -7,7 +7,6 @@ import java.util.logging.Logger;
 import joptsimple.OptionParser;
 import joptsimple.OptionSet;
 import joptsimple.util.PathConverter;
-import org.jline.utils.ShutdownHooks;
 
 import static java.util.Arrays.asList;
 

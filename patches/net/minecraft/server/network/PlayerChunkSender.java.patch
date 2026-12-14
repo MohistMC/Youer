@@ -15,7 +15,7 @@
  
      public void sendNextChunks(ServerPlayer player) {
          if (this.unacknowledgedBatches < this.maxUnacknowledgedBatches) {
-@@ -73,14 +_,27 @@
+@@ -73,14 +_,24 @@
          }
      }
  
@@ -23,12 +23,9 @@
 -        connection.send(new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null));
 +    public static void sendChunk(ServerGamePacketListenerImpl connection, ServerLevel level, LevelChunk chunk) {
 +
-+        final boolean shouldModify = level.chunkPacketBlockController.shouldModify(connection.player, chunk);
-+        // Neo: send the auxiliary light data in a bundle packet together with the chunk data
-+        connection.send(chunk.getAuxLightManager(chunk.getPos()).sendLightDataTo(
-+                new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify) // Paper - Anti-Xray
-+        ));
 +        // Paper start - Anti-Xray
++        final boolean shouldModify = level.chunkPacketBlockController.shouldModify(connection.player, chunk);
++        connection.send(new ClientboundLevelChunkWithLightPacket(chunk, level.getLightEngine(), null, null, shouldModify));
 +        // Paper end - Anti-Xray
 +        // Paper start - PlayerChunkLoadEvent
 +        if (io.papermc.paper.event.packet.PlayerChunkLoadEvent.getHandlerList().getRegisteredListeners().length > 0) {

@@ -42,9 +42,10 @@
  import org.slf4j.Logger;
  
  import net.neoforged.neoforge.common.extensions.IMinecraftServerExtension;
-+import net.minecraft.world.level.storage.DerivedLevelData;
- 
+-
 -public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTask> implements CommandSource, ServerInfo, ChunkIOErrorReporter, IMinecraftServerExtension {
++import net.minecraft.world.level.storage.DerivedLevelData;
++
 +public abstract class MinecraftServer extends ReentrantBlockableEventLoop<TickTask> implements CommandSource, ServerInfo, ChunkIOErrorReporter, IMinecraftServerExtension, ca.spottedleaf.moonrise.patches.chunk_system.server.ChunkSystemMinecraftServer { // Paper - rewrite chunk system
 +    public final com.mohistmc.youer.util.tps.TPSCalculator tpsCalculator = new com.mohistmc.youer.util.tps.TPSCalculator();
      public static final Logger LOGGER = LogUtils.getLogger();
@@ -428,10 +429,11 @@
          if (profiledDuration != null) {
              profiledDuration.finish(true);
          }
-@@ -417,6 +_,92 @@
+@@ -416,6 +_,92 @@
+ 
      protected void forceDifficulty() {
      }
- 
++
 +    // Paper start - rework world loading process
 +    protected void initPostWorld() {
 +        com.mohistmc.youer.feature.YouerPlugin.init(); // Youer init mohist plugins
@@ -517,10 +519,9 @@
 +        this.initWorld(serverLevel, null);
 +    }
 +    // Paper end - rework world loading process
-+
+ 
      protected void createLevels() {
          ServerLevelData levelData = this.worldData.overworldData();
-         boolean isDebug = this.worldData.isDebugWorld();
 @@ -427,18 +_,20 @@
          );
          LevelStem overworldData = dimensions.getValue(LevelStem.OVERWORLD);
@@ -812,7 +813,7 @@
          this.running = false;
          if (wait) {
              try {
-@@ -708,16 +_,156 @@
+@@ -708,17 +_,163 @@
          }
      }
  
@@ -952,6 +953,7 @@
  
 +            net.neoforged.neoforge.server.ServerLifecycleHooks.handleServerStarted(this);
              this.nextTickTimeNanos = Util.getNanos();
++            this.initTickSchedule(); // Youer - Paper - improve tick loop; without this lastTickStart stays 0 and 5m/15m TPS report 0.0
              this.statusIcon = this.loadStatusIcon().orElse(null);
              this.status = this.buildServerStatus();
  
@@ -967,8 +969,14 @@
 +            // Purpur end - config for startup commands
 +
              while (this.running) {
++                // Paper - improve tick loop: record tick start for TPS/MSPT calculation.
++                // Youer's merge had dropped the currentTickStart assignment, so tick time data
++                // was always 0 and /tps reported Infinity.
++                final long tickStart = System.nanoTime();
++                this.currentTickStart = tickStart;
                  long thisTickNanos;
                  if (!this.isPaused() && this.tickRateManager.isSprinting() && this.tickRateManager.checkShouldSprintThisTick()) {
+                     thisTickNanos = 0L;
 @@ -746,7 +_,9 @@
                      this.debugCommandProfiler = new MinecraftServer.TimeProfiler(Util.getNanos(), this.tickCount);
                  }
@@ -1259,10 +1267,11 @@
          profiler.pop();
      }
  
-@@ -1184,6 +_,22 @@
+@@ -1183,6 +_,22 @@
+     public @Nullable ServerLevel getLevel(ResourceKey<Level> dimension) {
          return this.levels.get(dimension);
      }
- 
++
 +    // CraftBukkit start
 +    public void addLevel(ServerLevel level) {
 +        Map<ResourceKey<Level>, ServerLevel> oldLevels = this.levels;
@@ -1278,10 +1287,9 @@
 +        this.levels = Collections.unmodifiableMap(newLevels);
 +    }
 +    // CraftBukkit end
-+
+ 
      public Set<ResourceKey<Level>> levelKeys() {
          return this.levels.keySet();
-     }
 @@ -1207,7 +_,7 @@
      }
  
@@ -1375,11 +1383,12 @@
          for (ServerPlayer player : this.getPlayerList().getPlayers()) {
 -            if (player.setGameMode(gameType)) {
 -                count++;
+-            }
 +            // Paper start - Expand PlayerGameModeChangeEvent
 +            org.bukkit.event.player.PlayerGameModeChangeEvent event = player.setGameMode(gameType, org.bukkit.event.player.PlayerGameModeChangeEvent.Cause.DEFAULT_GAMEMODE, null);
 +            if (event == null || event.isCancelled()) {
 +                continue;
-             }
++            }
 +            count++;
 +            // Paper end - Expand PlayerGameModeChangeEvent
          }
@@ -1540,10 +1549,12 @@
          weatherData.setThunderTime(rainTime);
 -        weatherData.setRaining(raining);
 -        weatherData.setThundering(thundering);
+-    }
+-
 +        weatherData.setRaining(raining, org.bukkit.event.weather.WeatherChangeEvent.Cause.COMMAND); // Paper - per-level WeatherData
 +        weatherData.setThundering(thundering, org.bukkit.event.weather.ThunderChangeEvent.Cause.COMMAND); // Paper - per-level WeatherData
-     }
- 
++    }
++
 +    @Deprecated(forRemoval = true) @io.papermc.paper.annotation.DoNotUse // Paper
      public WeatherData getWeatherData() {
 -        return this.weatherData;
@@ -1560,10 +1571,11 @@
              gameRules.visitGameRuleTypes(new GameRuleTypeVisitor() {
                  @Override
                  public <T> void visit(GameRule<T> gameRule) {
-@@ -1924,6 +_,17 @@
+@@ -1923,6 +_,17 @@
+             }
          }
      }
- 
++
 +
 +    // CraftBukkit start
 +    public boolean isDebugging() {
@@ -1574,10 +1586,9 @@
 +        return SERVER;
 +    }
 +    // CraftBukkit end
-+
+ 
      private ProfilerFiller createProfiler() {
          if (this.willStartRecordingMetrics) {
-             this.metricsRecorder = ActiveMetricsRecorder.createStarted(
 @@ -2050,32 +_,44 @@
          return 1000000;
      }
@@ -1592,10 +1603,12 @@
 +            COMPONENT_LOGGER.info("[{}] {}", tag, decoratedMessage);
          } else {
 -            LOGGER.info("{}", decoratedMessage);
+-        }
+-    }
 +            COMPONENT_LOGGER.info("{}", decoratedMessage);
 +            // Paper end
-         }
-     }
++        }
++    }
 +
 +    public final java.util.concurrent.ExecutorService chatExecutor = java.util.concurrent.Executors.newCachedThreadPool(
 +        new com.google.common.util.concurrent.ThreadFactoryBuilder().setDaemon(true).setNameFormat("Async Chat Thread - #%d").setUncaughtExceptionHandler(new net.minecraft.DefaultUncaughtExceptionHandlerWithName(net.minecraft.server.MinecraftServer.LOGGER)).build()); // Paper
@@ -1622,10 +1635,12 @@
 +    @io.papermc.paper.annotation.DoNotUse @Deprecated(forRemoval = true) // Paper - per level load listener
      public LevelLoadListener getLevelLoadListener() {
 -        return this.levelLoadListener;
-+        throw new UnsupportedOperationException(); // Paper - per level load listener
-     }
- 
+-    }
+-
 -    public boolean setAutoSave(boolean enable) {
++        throw new UnsupportedOperationException(); // Paper - per level load listener
++    }
++
 +    public boolean setAutoSave(final boolean enable) {
          boolean success = false;
  
@@ -1679,9 +1694,11 @@
 +    @Deprecated(forRemoval = true) @io.papermc.paper.annotation.DoNotUse
      public TimerQueue<MinecraftServer> getScheduledEvents() {
 -        return this.scheduledEvents;
+-    }
+-
 +        throw new UnsupportedOperationException("Use ServerLevel.getScheduledEvents() instead"); // Paper
-     }
- 
++    }
++
 +    @Deprecated(forRemoval = true) @io.papermc.paper.annotation.DoNotUse // Paper
      public GameRules getGameRules() {
 -        return this.gameRules;
