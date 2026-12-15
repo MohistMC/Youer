@@ -127,7 +127,8 @@ public final class ModuleConflictResolver {
             JarModule module = entry.getKey();
             Set<JarModule> copies = entry.getValue();
             boolean nestedOnly = copies.stream().allMatch(copy -> copy.source().getParent() == null);
-            if (nestedOnly && isNeededBySurvivor(module, duplicates.keySet(), modDuplicates, bootLayer, pluginLayer, gameLayer)) {
+            if (neededByBootLayer(module, bootLayer, duplicates.keySet(), modDuplicates)
+                || (nestedOnly && isNeededBySurvivor(module, duplicates.keySet(), modDuplicates, bootLayer, pluginLayer, gameLayer))) {
                 for (JarModule copy : copies) {
                     MOD_LAYER_DROPS.add(copy.name());
                 }
@@ -180,6 +181,22 @@ public final class ModuleConflictResolver {
             System.setProperty(LEGACY_CLASS_PATH, String.join(File.pathSeparator, kept));
         }
         return removed;
+    }
+
+    /**
+     * Boot layer modules cannot read a copy relocated to a child layer, so their require clauses must keep the legacy copy.
+     */
+    private static boolean neededByBootLayer(JarModule module, Layer bootLayer,
+                                             Set<JarModule> conflictingLegacy, Set<JarModule> modDuplicates) {
+        for (JarModule reader : bootLayer.modules()) {
+            if (reader == module || conflictingLegacy.contains(reader) || modDuplicates.contains(reader)) {
+                continue;
+            }
+            if (reads(reader, bootLayer).contains(module)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /**

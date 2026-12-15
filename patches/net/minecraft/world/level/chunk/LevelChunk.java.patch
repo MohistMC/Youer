@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/chunk/LevelChunk.java
 +++ b/net/minecraft/world/level/chunk/LevelChunk.java
-@@ -1,12 +_,16 @@
+@@ -1,12 +_,19 @@
  package net.minecraft.world.level.chunk;
  
 +import com.destroystokyo.paper.event.server.ServerExceptionEvent;
@@ -8,9 +8,12 @@
  import com.google.common.collect.ImmutableList;
  import com.google.common.collect.Maps;
 +import com.mohistmc.youer.Youer;
++import com.mohistmc.youer.feature.blockentitylimits.BlockEntityLimits;
++import com.mohistmc.youer.feature.blockentitylimits.BlockEntityLimitsTable;
  import com.mojang.logging.LogUtils;
  import it.unimi.dsi.fastutil.ints.Int2ObjectMap;
  import it.unimi.dsi.fastutil.ints.Int2ObjectOpenHashMap;
++import it.unimi.dsi.fastutil.objects.Reference2IntOpenHashMap;
  import java.util.Map;
  import java.util.Map.Entry;
 +import java.util.concurrent.atomic.AtomicBoolean;
@@ -33,7 +36,7 @@
  import org.slf4j.Logger;
  
  public class LevelChunk extends ChunkAccess implements net.neoforged.neoforge.attachment.IAttachmentHolder {
-@@ -82,6 +_,23 @@
+@@ -82,6 +_,36 @@
      private final Int2ObjectMap<GameEventListenerRegistry> gameEventListenerRegistrySections;
      private final LevelChunkTicks<Block> blockTicks;
      private final LevelChunkTicks<Fluid> fluidTicks;
@@ -42,6 +45,19 @@
 +    public boolean mustNotSave;
 +    public boolean needsDecoration;
 +    // CraftBukkit end
++
++    // Youer start - per-chunk block entity tick limit
++    /**
++     * Counts of the monitored block entity types inside this chunk. Only allocated when the chunk actually
++     * contains a monitored type, so unconfigured servers pay nothing but the boolean below.
++     */
++    private Reference2IntOpenHashMap<BlockEntityType<?>> youer$beCounts;
++    /** {@code true} while every block entity of this chunk must stop ticking. Read once per block entity per tick. */
++    private boolean youer$beFrozen;
++    /** Version of {@link #youer$beTable}, used to pick up a config reload without touching the tick path. */
++    private int youer$beTableVersion = -1;
++    private BlockEntityLimitsTable youer$beTable;
++    // Youer end
 +
 +    // Pufferfish start - instead of using a random every time the chunk is ticked, define when lightning strikes preemptively
 +    private int lightningTick;
@@ -201,14 +217,24 @@
          } else {
              BlockState blockstate1 = p_156374_.getBlockState();
              if (blockstate != blockstate1) {
-@@ -403,6 +_,7 @@
+@@ -403,7 +_,16 @@
              BlockEntity blockentity = this.blockEntities.put(blockpos.immutable(), p_156374_);
              if (blockentity != null && blockentity != p_156374_) {
                  blockentity.setRemoved();
+-            }
 +                auxLightManager.removeLightAt(blockpos);
-             }
++            }
++            // Youer start - keep the per-chunk block entity counters in sync
++            if (blockentity != p_156374_) {
++                if (blockentity != null) {
++                    this.youer$countBlockEntity(blockentity, -1);
++                }
++                this.youer$countBlockEntity(p_156374_, 1);
++            }
++            // Youer end
          }
      }
+ 
 @@ -412,9 +_,14 @@
      public CompoundTag getBlockEntityNbtForSaving(BlockPos p_62932_, HolderLookup.Provider p_323699_) {
          BlockEntity blockentity = this.getBlockEntity(p_62932_);
@@ -224,7 +250,7 @@
          } else {
              CompoundTag compoundtag = this.pendingBlockEntities.get(p_62932_);
              if (compoundtag != null) {
-@@ -430,12 +_,20 @@
+@@ -430,12 +_,21 @@
      public void removeBlockEntity(BlockPos p_62919_) {
          if (this.isInLevel()) {
              BlockEntity blockentity = this.blockEntities.remove(p_62919_);
@@ -242,9 +268,135 @@
  
                  blockentity.setRemoved();
 +                auxLightManager.removeLightAt(p_62919_);
++                this.youer$countBlockEntity(blockentity, -1); // Youer - keep the per-chunk counters in sync
              }
          }
  
+@@ -472,6 +_,124 @@
+         }
+     }
+ 
++    // Youer start - per-chunk block entity tick limit
++
++    /**
++     * @return {@code true} while this chunk's block entities are frozen by the per-chunk type limit
++     */
++    public boolean youer$isBlockEntityTickFrozen() {
++        return this.youer$beFrozen;
++    }
++
++    /**
++     * @return how many block entities of {@code type} currently live in this chunk; {@code 0} when the type is
++     *         not monitored or the chunk holds none
++     */
++    public int youer$countBlockEntityType(BlockEntityType<?> type) {
++        return this.youer$beCounts == null ? 0 : this.youer$beCounts.getInt(type);
++    }
++
++    /**
++     * @return every block entity in this chunk, ticking or not — used by {@code /shows chunk}
++     */
++    public int youer$blockEntityCount() {
++        return this.blockEntities.size();
++    }
++
++    /**
++     * @return how many block entities of this chunk are registered on the level tick list
++     */
++    public int youer$tickingBlockEntityCount() {
++        return this.tickersInLevel.size();
++    }
++
++    /**
++     * Rebuilds the counters from {@link #blockEntities} and re-evaluates the freeze state. Only used when the
++     * configuration changed, never on the tick path.
++     */
++    public void youer$rebuildBlockEntityCounts() {
++        this.youer$beCounts = null;
++        BlockEntityLimitsTable table = this.youer$blockEntityLimitTable();
++        if (!table.isEmpty()) {
++            for (BlockEntity blockEntity : this.blockEntities.values()) {
++                if (blockEntity.isRemoved()) {
++                    continue;
++                }
++                BlockEntityType<?> type = blockEntity.getType();
++                if (table.indexOf(type) < 0) {
++                    continue;
++                }
++                if (this.youer$beCounts == null) {
++                    this.youer$beCounts = new Reference2IntOpenHashMap<>(4);
++                }
++                this.youer$beCounts.put(type, this.youer$beCounts.getInt(type) + 1);
++            }
++        }
++        this.youer$evaluateBlockEntityLimit(table);
++    }
++
++    private BlockEntityLimitsTable youer$blockEntityLimitTable() {
++        BlockEntityLimits limits = BlockEntityLimits.INSTANCE;
++        if (limits == null) {
++            return BlockEntityLimitsTable.EMPTY;
++        }
++        int version = limits.version();
++        if (this.youer$beTableVersion != version) {
++            this.youer$beTable = limits.table(this.level);
++            this.youer$beTableVersion = version;
++        }
++        return this.youer$beTable;
++    }
++
++    /**
++     * O(1) counter update; called from the two block entity funnels only.
++     */
++    private void youer$countBlockEntity(BlockEntity blockEntity, int delta) {
++        BlockEntityLimitsTable table = this.youer$blockEntityLimitTable();
++        if (table.isEmpty()) {
++            return;
++        }
++        BlockEntityType<?> type = blockEntity.getType();
++        if (table.indexOf(type) < 0) {
++            return;
++        }
++        if (this.youer$beCounts == null) {
++            this.youer$beCounts = new Reference2IntOpenHashMap<>(4);
++        }
++        int count = this.youer$beCounts.getInt(type) + delta;
++        if (count <= 0) {
++            this.youer$beCounts.removeInt(type);
++        } else {
++            this.youer$beCounts.put(type, count);
++        }
++        this.youer$evaluateBlockEntityLimit(table);
++    }
++
++    /**
++     * Freeze as soon as any monitored type exceeds its limit, resume once it is back under the (possibly
++     * hysteresis lowered) resume threshold. The number of monitored types is tiny, so a plain scan is cheapest.
++     */
++    private void youer$evaluateBlockEntityLimit(BlockEntityLimitsTable table) {
++        boolean freeze = false;
++        for (int i = 0, size = table.size(); i < size; i++) {
++            int count = this.youer$beCounts == null ? 0 : this.youer$beCounts.getInt(table.typeAt(i));
++            int threshold = this.youer$beFrozen ? table.resumeAt(i) : table.limitAt(i);
++            if (count > threshold) {
++                freeze = true;
++                break;
++            }
++        }
++        if (freeze == this.youer$beFrozen) {
++            return;
++        }
++        this.youer$beFrozen = freeze;
++        BlockEntityLimits limits = BlockEntityLimits.INSTANCE;
++        if (limits != null) {
++            limits.onChunkStateChanged(this.level, this.getPos(), freeze);
++        }
++    }
++    // Youer end
++
+     public boolean isEmpty() {
+         return false;
+     }
 @@ -496,7 +_,7 @@
          p_187974_.accept((p_338077_, p_338078_, p_338079_) -> {
              BlockEntity blockentity = this.getBlockEntity(p_338077_, LevelChunk.EntityCreationType.IMMEDIATE);
@@ -286,7 +438,7 @@
      }
  
      @Override
-@@ -604,6 +_,7 @@
+@@ -604,13 +_,19 @@
      }
  
      public void clearAllBlockEntities() {
@@ -294,7 +446,11 @@
          this.blockEntities.values().forEach(BlockEntity::setRemoved);
          this.blockEntities.clear();
          this.tickersInLevel.values().forEach(p_187966_ -> p_187966_.rebind(NULL_TICKER));
-@@ -611,6 +_,7 @@
+         this.tickersInLevel.clear();
++        // Youer start - counters mirror blockEntities, so they go with it
++        this.youer$beCounts = null;
++        this.youer$beFrozen = false;
++        // Youer end
      }
  
      public void registerAllBlockEntitiesAfterLevelLoad() {
@@ -378,7 +534,15 @@
  
          BoundTickingBlockEntity(T p_156433_, BlockEntityTicker<T> p_156434_) {
              this.blockEntity = p_156433_;
-@@ -679,20 +_,24 @@
+@@ -674,25 +_,37 @@
+ 
+         @Override
+         public void tick() {
++            if (LevelChunk.this.youer$beFrozen) {
++                return; // Youer - the chunk exceeded a block entity type limit, keep everything frozen
++            }
+             if (!this.blockEntity.isRemoved() && this.blockEntity.hasLevel()) {
+                 BlockPos blockpos = this.blockEntity.getBlockPos();
                  if (LevelChunk.this.isTicking(blockpos)) {
                      try {
                          ProfilerFiller profilerfiller = LevelChunk.this.level.getProfiler();
@@ -386,7 +550,12 @@
                          profilerfiller.push(this::getType);
                          BlockState blockstate = LevelChunk.this.getBlockState(blockpos);
                          if (this.blockEntity.getType().isValid(blockstate)) {
++                            ServerLevel youerLevel = LevelChunk.this.r; // Youer - per-chunk cost sampling
++                            long youerStart = youerLevel == null ? 0L : youerLevel.youerChunkProfiler.startUnit();
                              this.ticker.tick(LevelChunk.this.level, this.blockEntity.getBlockPos(), blockstate, this.blockEntity);
++                            if (youerLevel != null) {
++                                youerLevel.youerChunkProfiler.recordBlockEntity(LevelChunk.this.getPos().toLong(), youerStart);
++                            }
                              this.loggedInvalidBlockState = false;
 -                        } else if (!this.loggedInvalidBlockState) {
 -                            this.loggedInvalidBlockState = true;

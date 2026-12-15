@@ -12,6 +12,7 @@ import com.mohistmc.youer.commands.VanishCommand;
 import com.mohistmc.youer.feature.back.BackCommands;
 import com.mohistmc.youer.feature.back.BackConfig;
 import com.mohistmc.youer.feature.ban.BanListener;
+import com.mohistmc.youer.feature.blockentitylimits.BlockEntityLimitsCommands;
 import com.mohistmc.youer.feature.commands.CommandsConfig;
 import com.mohistmc.youer.feature.create.PotionBanListener;
 import com.mohistmc.youer.feature.entityclear.EntityClear;
@@ -107,6 +108,9 @@ public class YouerPlugin {
         }
         if (CommandsConfig.INSTANCE.enable("entitylimits.enable")) {
             commands.put("entitylimits", new EntityLimitsCommands("entitylimits"));
+        }
+        if (CommandsConfig.INSTANCE.enable("blockentitylimits.enable")) {
+            commands.put("blockentitylimits", new BlockEntityLimitsCommands("blockentitylimits"));
         }
         if (CommandsConfig.INSTANCE.enable("deepseek.enable")) {
             commands.put("deepseek", new DeepseekCommand("deepseek"));

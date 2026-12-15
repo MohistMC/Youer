@@ -5,7 +5,10 @@ import com.mohistmc.youer.api.WorldAPI;
 import com.mohistmc.youer.api.gui.DemoGUI;
 import com.mohistmc.youer.api.gui.GUIItem;
 import com.mohistmc.youer.api.gui.ItemStackFactory;
+import com.mohistmc.youer.feature.chunkprofile.ChunkProfiler;
 import com.mohistmc.youer.util.I18n;
+import it.unimi.dsi.fastutil.longs.Long2IntOpenHashMap;
+import it.unimi.dsi.fastutil.longs.Long2LongMap;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -17,7 +20,9 @@ import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.entity.TickingBlockEntity;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.bukkit.ChatColor;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -37,12 +42,12 @@ import org.bukkit.inventory.ItemStack;
  */
 public class ShowsCommand extends Command {
 
-    private final List<String> params = List.of("sound", "entitys", "blockentitys");
+    private final List<String> params = List.of("sound", "entitys", "blockentitys", "chunk");
 
     public ShowsCommand(String name) {
         super(name);
         this.description = "Youer shows commands";
-        this.usageMessage = "/shows [sound|entitys|blockentitys]";
+        this.usageMessage = "/shows [sound|entitys|blockentitys|chunk]";
         this.setPermission("youer.command.shows");
     }
 
@@ -249,6 +254,10 @@ public class ShowsCommand extends Command {
                 wh.openGUI(player);
                 return true;
             }
+            case "chunk" -> {
+                openChunkGUI(player, WorldAPI.getServerLevel(player.getWorld()));
+                return true;
+            }
             default -> {
                 sender.sendMessage(ChatColor.RED + "Usage: " + usageMessage);
                 return false;
@@ -258,6 +267,79 @@ public class ShowsCommand extends Command {
 
     private static String chunkKey(double x, double z) {
         return ((long) x >> 4) + "," + ((long) z >> 4);
+    }
+
+    /**
+     * Ranks the chunks of this world by the tick time they cost, from the per-level
+     * {@link ChunkProfiler} samples: block entities + entities + the chunk tick itself.
+     */
+    private void openChunkGUI(Player player, ServerLevel serverLevel) {
+        ChunkProfiler profiler = serverLevel.youerChunkProfiler;
+        Long2LongMap data = profiler.view();
+        int samples = profiler.samples();
+        if (samples <= 0 || data.isEmpty()) {
+            player.sendMessage(I18n.as("shows.chunk.empty"));
+            return;
+        }
+
+        long total = 0L;
+        for (Long2LongMap.Entry entry : data.long2LongEntrySet()) {
+            total += entry.getLongValue();
+        }
+
+        List<Long2LongMap.Entry> ranked = new ArrayList<>(data.long2LongEntrySet());
+        ranked.sort((a, b) -> Long.compare(b.getLongValue(), a.getLongValue()));
+        int shown = Math.min(ranked.size(), 270); // the GUI pages 45 items at a time, so cap at 6 pages
+
+        Long2IntOpenHashMap entitiesPerChunk = new Long2IntOpenHashMap();
+        for (Entity entity : serverLevel.getAllEntities()) {
+            if (entity == null || entity.isRemoved()) {
+                continue;
+            }
+            long key = entity.chunkPosition().toLong();
+            entitiesPerChunk.put(key, entitiesPerChunk.get(key) + 1);
+        }
+
+        DemoGUI gui = new DemoGUI(I18n.as("shows.chunk.title", serverLevel.getWorld().getName(), String.valueOf(samples)));
+        for (int i = 0; i < shown; i++) {
+            Long2LongMap.Entry entry = ranked.get(i);
+            long key = entry.getLongKey();
+            int chunkX = ChunkPos.getX(key);
+            int chunkZ = ChunkPos.getZ(key);
+            double avgMs = entry.getLongValue() / (double) samples / 1_000_000.0;
+            double share = total > 0L ? entry.getLongValue() * 100.0 / total : 0.0;
+            LevelChunk chunk = serverLevel.getChunkSource().getChunkNow(chunkX, chunkZ);
+            String beans = chunk == null
+                    ? "-"
+                    : chunk.youer$blockEntityCount() + " (" + chunk.youer$tickingBlockEntityCount() + ")";
+            String entities = String.valueOf(entitiesPerChunk.get(key));
+
+            List<String> lore = List.of(
+                    "§7====================",
+                    I18n.as("shows.chunk.lore.time", String.format(Locale.ROOT, "%.3f", avgMs)),
+                    I18n.as("shows.chunk.lore.share", format(share)),
+                    I18n.as("shows.chunk.lore.beans", beans),
+                    I18n.as("shows.chunk.lore.entities", entities),
+                    "",
+                    I18n.as("shows.chunk.lore.click"),
+                    "§7===================="
+            );
+
+            gui.addItem(new GUIItem(new ItemStackFactory(Material.COMPARATOR)
+                    .setDisplayName(I18n.as("shows.chunk.item.name", String.valueOf(i + 1), chunkX + "," + chunkZ))
+                    .setLore(lore)
+                    .build()) {
+                @Override
+                public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
+                    if (type.isShiftClick() || !type.isLeftClick()) {
+                        return;
+                    }
+                    u.teleport(u.getWorld().getHighestBlockAt(chunkX * 16 + 8, chunkZ * 16 + 8).getLocation().add(0.5, 1, 0.5));
+                    u.sendMessage(I18n.as("shows.chunk.teleport.success", String.valueOf(chunkX), String.valueOf(chunkZ)));
+                }
+            });
+        }
+        gui.openGUI(player);
     }
 
     private void teleportToChunk(Player player, String chunkKey, int count) {

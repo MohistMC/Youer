@@ -33,7 +33,7 @@ public class YouerCommand extends Command {
             "windows", "mods", "playermods", "reload", "version",
             "channels_incom", "channels_outgo", "speed",
             "heal", "help", "memoryfix", "showp",
-            "backupworld"
+            "backupworld", "viewdistance"
     };
 
     private final List<String> params = Arrays.asList(COMMAND_LIST);
@@ -59,6 +59,12 @@ public class YouerCommand extends Command {
                 return Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
             } else if (args.length == 2 && (args[0].equalsIgnoreCase("heal") || args[0].equalsIgnoreCase("showp"))) {
                 return Bukkit.getOnlinePlayers().stream().map(Player::getName).toList();
+            } else if (args.length == 2 && args[0].equalsIgnoreCase("viewdistance")) {
+                for (String value : new String[]{"4", "6", "8", "10", "12", "16", "24", "32"}) {
+                    if (value.startsWith(args[1])) {
+                        list.add(value);
+                    }
+                }
             }
         }
 
@@ -113,6 +119,28 @@ public class YouerCommand extends Command {
 
                 console.server.reloadCount++;
                 sender.sendMessage(ChatColor.GREEN + I18n.as("youercmd.reload.complete"));
+                return true;
+            }
+            case "viewdistance" -> {
+                if (args.length < 2) {
+                    sender.sendMessage(ChatColor.RED + I18n.as("youercmd.viewdistance.usage"));
+                    return true;
+                }
+                int distance;
+                try {
+                    distance = Integer.parseInt(args[1]);
+                } catch (NumberFormatException e) {
+                    sender.sendMessage(ChatColor.RED + I18n.as("youercmd.viewdistance.invalid", args[1]));
+                    return true;
+                }
+                if (distance < 2 || distance > 32) {
+                    sender.sendMessage(ChatColor.RED + I18n.as("youercmd.viewdistance.range"));
+                    return true;
+                }
+                for (org.bukkit.World world : Bukkit.getWorlds()) {
+                    world.setViewDistance(distance);
+                }
+                sender.sendMessage(ChatColor.GREEN + I18n.as("youercmd.viewdistance.set", distance));
                 return true;
             }
             case "version" -> {
@@ -330,6 +358,7 @@ public class YouerCommand extends Command {
         sender.sendMessage(ChatColor.GREEN + "/youer version" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.version"));
         sender.sendMessage(ChatColor.GREEN + "/youer heal [player]" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.heal"));
         sender.sendMessage(ChatColor.GREEN + "/youer speed <value>" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.speed"));
+        sender.sendMessage(ChatColor.GREEN + "/youer viewdistance <2-32>" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.viewdistance"));
         sender.sendMessage(ChatColor.GREEN + "/youer memoryfix" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.memoryfix"));
         sender.sendMessage(ChatColor.GREEN + "/youer channels_incom" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.channels_incom"));
         sender.sendMessage(ChatColor.GREEN + "/youer channels_outgo" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.channels_outgo"));

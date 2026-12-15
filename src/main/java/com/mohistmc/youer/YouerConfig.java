@@ -17,6 +17,7 @@ import com.mohistmc.youer.commands.ShowsCommand;
 import com.mohistmc.youer.commands.YouerCommand;
 import com.mohistmc.youer.feature.YouerPlugin;
 import com.mohistmc.youer.feature.ban.BansCommand;
+import com.mohistmc.youer.feature.blockentitylimits.BlockEntityLimitsConfig;
 import com.mohistmc.youer.feature.create.CreateItemDrainCommand;
 import com.mohistmc.youer.feature.create.PotionBanConfig;
 import com.mohistmc.youer.feature.enchantlimit.EnchantLimitConfig;
@@ -230,6 +231,7 @@ public class YouerConfig {
         EnchantLimitConfig.init();
         EntityDamageConfig.init();
         EntityLimitsConfig.init();
+        BlockEntityLimitsConfig.init();
         I18nOverrides.init();
         YouerPlugin.registerCommands(commands);
 

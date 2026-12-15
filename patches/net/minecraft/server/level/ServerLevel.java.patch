@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -1,7 +_,19 @@
+@@ -1,7 +_,20 @@
  package net.minecraft.server.level;
  
 +import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
@@ -11,6 +11,7 @@
 +import com.mohistmc.youer.YouerConfig;
 +import com.mohistmc.youer.api.event.block.PlayerMayInteractBlockEvent;
 +import com.mohistmc.youer.feature.NaturalSpawnGate;
++import com.mohistmc.youer.feature.chunkprofile.ChunkProfiler;
 +import com.mohistmc.youer.feature.pulsegrasp.PulseGrasp;
 +import com.mohistmc.youer.feature.ban.bans.BanEntity;
 +import com.mohistmc.youer.feature.world.WorldConfig;
@@ -411,10 +412,21 @@
      }
  
      @Override
-@@ -332,20 +_,47 @@
+@@ -326,26 +_,58 @@
+         return this.structureManager;
+     }
+ 
++    // Youer start - per-chunk tick cost for /shows chunk
++    public final ChunkProfiler youerChunkProfiler = new ChunkProfiler();
++    // Youer end
++
+     public void tick(BooleanSupplier p_8794_) {
+         ProfilerFiller profilerfiller = this.getProfiler();
+         this.handlingTick = true;
          TickRateManager tickratemanager = this.tickRateManager();
          boolean flag = tickratemanager.runsNormally();
          if (flag) {
++            this.youerChunkProfiler.beginSample(this.getGameTime()); // Youer - decide whether this tick is sampled
 +            // Youer start - Do not calculate the number of blocks when not sampling.
 +            if (PulseGrasp.isGrasping()) {
 +                PulseGrasp.setLevel(this.dimension().location().toString());
@@ -533,7 +545,7 @@
                  if (!p_308566_.isRemoved()) {
                      if (this.shouldDiscardEntity(p_308566_)) {
                          p_308566_.discard();
-@@ -412,19 +_,40 @@
+@@ -412,19 +_,41 @@
                              }
  
                              profilerfiller.push("tick");
@@ -573,6 +585,7 @@
          this.entityManager.tick();
          profilerfiller.pop();
 +        PulseGrasp.pulseComplete();
++        this.youerChunkProfiler.endSample(); // Youer - fold the sampled tick into the window
      }
  
      @Override
@@ -601,7 +614,7 @@
      }
  
      public void tickChunk(LevelChunk p_8715_, int p_8716_) {
-+        boolean youerNoBlockTick = WorldConfig.noBlockTick(this.getWorld().getName());
++        this.youerChunkProfiler.startChunkTick(); // Youer - per-chunk cost sampling
          ChunkPos chunkpos = p_8715_.getPos();
          boolean flag = this.isRaining();
          int i = chunkpos.getMinBlockX();
@@ -645,8 +658,9 @@
          }
  
          profilerfiller.popPush("iceandsnow");
- 
+-
 -        for (int i1 = 0; i1 < p_8716_; i1++) {
++        boolean youerNoBlockTick = WorldConfig.noBlockTick(this.getWorld().getName());
 +        if (!this.paperConfig().environment.disableIceAndSnow && !youerNoBlockTick) { // Paper - Option to disable ice and snow
 +            for (int i1 = 0; i1 < p_8716_; i1++) {
              if (this.random.nextInt(48) == 0) {
@@ -661,6 +675,14 @@
              LevelChunkSection[] alevelchunksection = p_8715_.getSections();
  
              for (int j1 = 0; j1 < alevelchunksection.length; j1++) {
+@@ -535,6 +_,7 @@
+         }
+ 
+         profilerfiller.pop();
++        this.youerChunkProfiler.recordChunkTick(p_8715_.getPos().toLong()); // Youer - attribute the chunk tick cost
+     }
+ 
+     @VisibleForTesting
 @@ -542,8 +_,11 @@
          BlockPos blockpos = this.getHeightmapPos(Heightmap.Types.MOTION_BLOCKING, p_295060_);
          BlockPos blockpos1 = blockpos.below();
@@ -799,16 +821,18 @@
      }
  
      public void resetEmptyTime() {
-@@ -758,7 +_,12 @@
+@@ -758,7 +_,14 @@
          p_8648_.tickCount++;
          this.getProfiler().push(() -> BuiltInRegistries.ENTITY_TYPE.getKey(p_8648_.getType()).toString());
          profilerfiller.incrementCounter("tickNonPassenger");
 -        p_8648_.tick();
 +        // Neo: Permit cancellation of Entity#tick via EntityTickEvent.Pre
 +        if (!net.neoforged.neoforge.event.EventHooks.fireEntityTickPre(p_8648_).isCanceled()) {
++            long youerStart = this.youerChunkProfiler.startUnit(); // Youer - per-chunk cost sampling
 +            p_8648_.tick();
 +            p_8648_.postTick(); // CraftBukkit
 +            net.neoforged.neoforge.event.EventHooks.fireEntityTickPost(p_8648_);
++            this.youerChunkProfiler.recordEntity(p_8648_.chunkPosition().toLong(), youerStart); // Youer - attribute the cost to the current chunk
 +        }
          this.getProfiler().pop();
  
