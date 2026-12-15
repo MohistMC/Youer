@@ -217,12 +217,16 @@
  
      public ServerPlayer(MinecraftServer server, ServerLevel level, GameProfile gameProfile, ClientInformation clientInformation) {
          super(level, gameProfile);
-@@ -389,6 +_,8 @@
+@@ -389,6 +_,12 @@
          this.advancements = server.getPlayerList().getPlayerAdvancements(this);
          this.updateOptions(clientInformation);
          this.object = null;
++        // CraftBukkit start
 +        this.displayName = this.getScoreboardName();
-+        this.adventure$displayName = net.kyori.adventure.text.Component.text(this.getScoreboardName());
++        this.adventure$displayName = net.kyori.adventure.text.Component.text(this.getScoreboardName()); // Paper
++        this.bukkitPickUpLoot = true;
++        this.maxHealthCache = this.getMaxHealth();
++        // CraftBukkit end
      }
  
      @Override
@@ -271,7 +275,7 @@
          this.setShoulderEntityLeft(input.read("ShoulderEntityLeft", CompoundTag.CODEC).orElseGet(CompoundTag::new));
          this.setShoulderEntityRight(input.read("ShoulderEntityRight", CompoundTag.CODEC).orElseGet(CompoundTag::new));
      }
-@@ -483,16 +_,56 @@
+@@ -483,18 +_,58 @@
          if (!this.getShoulderEntityRight().isEmpty()) {
              output.store("ShoulderEntityRight", CompoundTag.CODEC, this.getShoulderEntityRight());
          }
@@ -301,8 +305,8 @@
              vehicleWrapper.store("Attach", UUIDUtil.CODEC, vehicle.getUUID());
              rootVehicle.save(vehicleWrapper.child("Entity"));
          }
-+    }
-+
+     }
+ 
 +    @Override
 +    public final boolean moonrise$isRealPlayer() {
 +        return this.isRealPlayer;
@@ -326,9 +330,11 @@
 +    @Override
 +    public final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder moonrise$getViewDistanceHolder() {
 +        return this.moonrise$viewDistanceHolder;
-     }
- 
++    }
++
      public void loadAndSpawnParentVehicle(ValueInput playerInput) {
+         Optional<ValueInput> rootTag = playerInput.child("RootVehicle");
+         if (!rootTag.isEmpty()) {
 @@ -641,9 +_,18 @@
              this.damageCooldownTime--;
          }
@@ -365,6 +371,8 @@
  
                  if (!this.isSleeping()) {
 -                    this.awardStat(Stats.TIME_SINCE_REST);
+-                }
+-            }
 +                    // Neo: Advance TIME_SINCE_REST if (a) vanilla daytime handling in effect, or (b) days are shorter, or (c) dayTime has ticked, or (d) dayTime advances are off and we need to ignore day length
 +                    var defaultClock = level().dimensionType().defaultClock();
 +                    if (defaultClock.isEmpty() || !level().getGameRules().get(GameRules.ADVANCE_TIME)) {
@@ -378,7 +386,11 @@
 +                            partialTimeSinceRestTick = 0;
 +                            fullTicks++;
 +                        }
-+
+ 
+-            for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
+-                ItemStack itemStack = this.getInventory().getItem(i);
+-                if (!itemStack.isEmpty()) {
+-                    this.synchronizeSpecialItemUpdates(itemStack);
 +                        for (int i = 0; i < fullTicks; i++) {
 +                            this.awardStat(Stats.TIME_SINCE_REST);
 +                        }
@@ -386,13 +398,6 @@
 +                } else {
 +                    partialTimeSinceRestTick = 0;
                  }
--            }
--
--            for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
--                ItemStack itemStack = this.getInventory().getItem(i);
--                if (!itemStack.isEmpty()) {
--                    this.synchronizeSpecialItemUpdates(itemStack);
--                }
 +            } else if (this.valid) {
 +                this.sendMapUpdates(); // Paper - Rework map holder tracking - send each held map's updates once, instead of once per copy in the inventory
              }
@@ -405,19 +410,19 @@
                  this.lastSentHealth = this.getHealth();
                  this.lastSentFood = this.foodData.getFoodLevel();
                  this.lastFoodSaturationZero = this.foodData.getSaturationLevel() == 0.0F;
-@@ -777,6 +_,12 @@
-             if (this.totalExperience != this.lastSentExp) {
-                 this.lastSentExp = this.totalExperience;
+@@ -779,6 +_,12 @@
                  this.connection.send(new ClientboundSetExperiencePacket(this.experienceProgress, this.totalExperience, this.experienceLevel));
-+            }
-+
+             }
+ 
 +            // Neo: disable creative flight if it's no longer allowed by Abilities#mayfly or the attribute
 +            if (this.getAbilities().flying && !this.mayFly()) {
 +                this.getAbilities().flying = false;
 +                this.onUpdateAbilities();
-             }
- 
++            }
++
              if (this.tickCount % 20 == 0) {
+                 CriteriaTriggers.LOCATION.trigger(this);
+             }
 @@ -790,23 +_,29 @@
          }
      }
@@ -493,12 +498,10 @@
                          entity.setPos(this.getX(), this.getY() + 0.7F, this.getZ());
 -                        serverLevel.addWithUUID(entity);
 -                    });
--            }
--        }
 +                        return serverLevel.addWithUUID(entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.SHOULDER_ENTITY) ? entity : null;
 +                    }).orElse(null);
-+            }
-+        }
+             }
+         }
 +        return null;
 +    }
 +
@@ -665,9 +668,6 @@
  
 -        if (!this.isSpectator()) {
 -            this.dropAllDeathLoot(this.level(), source);
--        }
--
--        this.level().getScoreboard().forAllObjectives(ObjectiveCriteria.DEATH_COUNT, this, ScoreAccess::increment);
 +        // SPIGOT-5478 must be called manually now
 +        if (event.shouldDropExperience()) this.dropExperience(this.level(), source.getEntity()); // Paper - tie to event
 +        // we clean the player's inventory after the EntityDeathEvent is called so plugins can get the exact state of the inventory.
@@ -691,8 +691,9 @@
 +                }
 +            }
 +            // Paper end - PlayerDeathEvent#getItemsToKeep
-+        }
-+
+         }
+ 
+-        this.level().getScoreboard().forAllObjectives(ObjectiveCriteria.DEATH_COUNT, this, ScoreAccess::increment);
 +        this.setCamera(this); // Remove spectated target
 +        // CraftBukkit end
 +
@@ -707,19 +708,20 @@
 -        } else {
 -            Entity entity = source.getEntity();
 -            if (entity instanceof Player player && !this.canHarmPlayer(player)) {
-+        }
-+
-+        // Purpur start - Add boat fall damage config
-+        if (source.is(net.minecraft.tags.DamageTypeTags.IS_FALL)) {
-+            // Purpur start - Minecart settings and WASD controls
-+            if (getRootVehicle() instanceof AbstractMinecart && level().purpurConfig.minecartControllable && !level().purpurConfig.minecartControllableFallDamage) {
-                 return false;
+-                return false;
 -            } else {
 -                return entity instanceof AbstractArrow arrow && arrow.getOwner() instanceof Player player && !this.canHarmPlayer(player)
 -                    ? false
 -                    : super.hurtServer(level, source, damage);
 -            }
 -        }
++        }
++
++        // Purpur start - Add boat fall damage config
++        if (source.is(net.minecraft.tags.DamageTypeTags.IS_FALL)) {
++            // Purpur start - Minecart settings and WASD controls
++            if (getRootVehicle() instanceof AbstractMinecart && level().purpurConfig.minecartControllable && !level().purpurConfig.minecartControllableFallDamage) {
++                return false;
 +            }
 +            // Purpur end - Minecart settings and WASD controls
 +            if (getRootVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat && !level().purpurConfig.boatsDoFallDamage) {
@@ -803,11 +805,10 @@
      }
  
      public boolean isReceivingWaypoints() {
-@@ -1105,6 +_,19 @@
-         this.postEffectsDirty = false;
+@@ -1106,6 +_,19 @@
          this.connection.send(new ClientboundPostEffectsPacket(List.copyOf(this.postEffects)));
      }
-+
+ 
 +    // Paper start - Post effects API
 +    public boolean setPostEffects(final Collection<Identifier> postEffects) {
 +        if (com.google.common.collect.Iterables.elementsEqual(this.postEffects, postEffects)) {
@@ -820,9 +821,10 @@
 +        return true;
 +    }
 +    // Paper end - Post effects API
- 
++
      public boolean addPostEffect(Identifier postEffect) {
          if (this.postEffects.contains(postEffect)) {
+             return false;
 @@ -1157,21 +_,22 @@
                  level.setBlockAndUpdate(pos, blockState.setValue(RespawnAnchorBlock.CHARGE, blockState.getValue(RespawnAnchorBlock.CHARGE) - 1));
              }
@@ -1146,7 +1148,7 @@
          this.connection.send(new ClientboundContainerClosePacket(this.containerMenu.containerId));
          this.doCloseContainer();
      }
-+
+ 
 +    // Paper start - special close for unloaded inventory
 +    @Override
 +    public void closeUnloadedInventory(org.bukkit.event.inventory.InventoryCloseEvent.Reason reason) {
@@ -1159,7 +1161,7 @@
 +        // do not run close logic
 +    }
 +    // Paper end - special close for unloaded inventory
- 
++
      @Override
      public void doCloseContainer() {
          this.containerMenu.removed(this);
@@ -1224,8 +1226,6 @@
          this.lastSentHealth = -1.0E8F;
      }
  
--    @Override
--    protected void completeUsingItem() {
 +    // Purpur start - Component related conveniences
 +    public void sendActionBarMessage(@org.jspecify.annotations.Nullable String message) {
 +        if (message != null && !message.isEmpty()) {
@@ -1246,7 +1246,8 @@
 +    }
 +    // Purpur end - Component related conveniences
 +
-+    @Override
+     @Override
+-    protected void completeUsingItem() {
 +    public void completeUsingItem() {
          if (!this.useItem.isEmpty() && this.isUsingItem()) {
              this.connection.send(new ClientboundEntityEventPacket(this, (byte)9));

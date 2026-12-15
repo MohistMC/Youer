@@ -422,7 +422,7 @@
              server.getPlayerList().getSimulationDistance(),
              syncWrites,
 -            this.entityManager::updateChunkStatus
-+            null, // Paper - rewrite chunk system
++            null, // Paper - rewrite chunk system; entities are managed by Moonrise's entity lookup
 +            null, // Paper - initialize SavedDataStorage earlier
 +            null // Paper - initialize SavedDataStorage earlier
          );
@@ -938,7 +938,7 @@
          Entity existing = this.getEntity(player.getUUID());
          if (existing != null) {
              LOGGER.warn("Force-added player with duplicate UUID {}", player.getUUID());
-@@ -991,24 +_,57 @@
+@@ -991,24 +_,60 @@
              this.removePlayerImmediately((ServerPlayer)existing, Entity.RemovalReason.DISCARDED);
          }
  
@@ -976,7 +976,10 @@
 +                return false;
 +            }
 +            // CraftBukkit end
-+            if (this.entityManager.addNewEntity(entity)) {
++            // Youer - Paper/Moonrise: register in the same entity lookup Level#getEntities queries,
++            // otherwise AI/pickup/collision lookups can never find newly spawned entities (incl. drops).
++            // NeoForge's EntityJoinLevelEvent is fired by PaperHooks#screenEntity from this lookup.
++            if (this.moonrise$getEntityLookup().addNewEntity(entity)) {
 +                entity.onAddedToLevel();
 +                return true;
 +            } else {
@@ -986,13 +989,14 @@
      }
  
      public boolean tryAddFreshEntityWithPassengers(Entity entity) {
+-        if (entity.getSelfAndPassengers().map(Entity::getUUID).anyMatch(this.entityManager::isLoaded)) {
 +        // CraftBukkit start
 +        return this.tryAddFreshEntityWithPassengers(entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT);
 +    }
 +
 +    public boolean tryAddFreshEntityWithPassengers(Entity entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason) {
 +        // CraftBukkit end
-         if (entity.getSelfAndPassengers().map(Entity::getUUID).anyMatch(this.entityManager::isLoaded)) {
++        if (entity.getSelfAndPassengers().map(Entity::getUUID).anyMatch(this.moonrise$getEntityLookup()::hasEntity)) { // Paper - rewrite chunk system
              return false;
          }
  

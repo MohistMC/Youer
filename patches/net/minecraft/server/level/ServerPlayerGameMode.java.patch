@@ -102,10 +102,12 @@
      }
  
      private boolean isInRangeOfGround() {
-@@ -163,6 +_,29 @@
+@@ -163,6 +_,31 @@
      }
  
      public void handleBlockBreakAction(BlockPos pos, ServerboundPlayerActionPacket.Action action, Direction direction, int maxY, int sequence) {
++        // Youer-diag
++        BlockState diagState = this.level.getBlockStateIfLoaded(pos);
 +        net.neoforged.neoforge.event.entity.player.PlayerInteractEvent.LeftClickBlock event = net.neoforged.neoforge.common.CommonHooks.onLeftClickBlock(this.player, pos, direction, action);
 +        if (event.isCanceled()) {
 +                    // CraftBukkit start - fire PlayerInteractEvent
@@ -170,7 +172,30 @@
                  if (!blockState.isAir() && progress >= 1.0F) {
                      this.destroyAndAck(pos, sequence, "insta mine");
                  } else {
-@@ -272,6 +_,8 @@
+@@ -260,22 +_,33 @@
+                 this.abortDestroyBlock(pos, sequence);
+             }
+         }
++        this.level.chunkPacketBlockController.onPlayerLeftClickBlock(this.level, pos, action, direction, maxY, sequence); // Paper - Anti-Xray
+     }
+ 
+     private void abortDestroyBlock(BlockPos pos, int sequence) {
+         this.isDestroyingBlock = false;
+-        if (!Objects.equals(this.destroyPos, pos)) {
+-            LOGGER.warn("Mismatch in destroy block pos: {} {}", this.destroyPos, pos);
+-            this.level.destroyBlockProgress(this.player.getId(), this.destroyPos, -1);
+-            this.debugLogging(pos, true, sequence, "aborted mismatched destroying");
++        // Paper start - Don't allow digging into unloaded chunks
++        if (!Objects.equals(this.destroyPos, pos) && !BlockPos.ZERO.equals(this.destroyPos)) { // Paper
++            // Youer-diag - inspect mismatch states
++            BlockState destroyState = this.level.getBlockStateIfLoaded(this.destroyPos); // Don't load unloaded chunks for stale records here
++            if (destroyState != null) {
++                this.level.destroyBlockProgress(this.player.getId(), this.destroyPos, -1);
++                this.debugLogging(pos, true, sequence, "aborted mismatched destroying");
++            }
++            this.destroyPos = BlockPos.ZERO;
++            // Paper end - Don't allow digging into unloaded chunks
+         }
  
          this.level.destroyBlockProgress(this.player.getId(), pos, -1);
          this.debugLogging(pos, true, sequence, "aborted destroying");
@@ -179,7 +204,13 @@
      }
  
      public void destroyAndAck(BlockPos pos, int sequence, String exitId) {
-@@ -284,10 +_,38 @@
+         if (this.destroyBlock(pos)) {
++            // Youer - Paper: sync the broken block to the client so prediction cannot roll back
++            this.player.connection.send(new ClientboundBlockUpdatePacket(pos, this.level.getBlockState(pos)));
+             this.debugLogging(pos, true, sequence, exitId);
+         } else {
+             this.player.connection.send(new ClientboundBlockUpdatePacket(pos, this.level.getBlockState(pos)));
+@@ -284,10 +_,42 @@
      }
  
      public boolean destroyBlock(BlockPos pos) {
@@ -205,9 +236,13 @@
 +
 +        if (!breakEvent.callEvent()) {
 +            // Block entity data is not reset by the block acks, send after destroy prediction
-+            BlockEntity brokenBlockEntity = this.level.getBlockEntity(pos);
-+            if (brokenBlockEntity != null) {
-+                this.player.connection.send(brokenBlockEntity.getUpdatePacket());
++            if (!this.captureSentBlockEntities) {
++                BlockEntity brokenBlockEntity = this.level.getBlockEntity(pos);
++                if (brokenBlockEntity != null) {
++                    this.player.connection.send(brokenBlockEntity.getUpdatePacket());
++                }
++            } else {
++                this.capturedBlockEntity = true;
 +            }
 +            return false;
 +        }

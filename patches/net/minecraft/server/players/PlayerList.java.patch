@@ -370,7 +370,7 @@
                  dupes.add(player);
              }
          }
-@@ -390,17 +_,30 @@
+@@ -390,17 +_,31 @@
          return !dupes.isEmpty();
      }
  
@@ -398,12 +398,21 @@
          player.setId(serverPlayer.getId());
          player.setMainArm(serverPlayer.getMainArm());
 -        if (!respawnInfo.missingRespawnBlock()) {
++        player.isRealPlayer = true; // Paper - rewrite chunk system; respawn creates a fresh ServerPlayer, it must be marked real so RegionizedPlayerChunkLoader registers it
 +
 +        // Neo: Allow the event to control if the original spawn position is copied
 +        if (event.copyOriginalSpawnPosition()) {
              player.copyRespawnPosition(serverPlayer);
          }
  
+@@ -414,6 +_,7 @@
+ 
+         Vec3 pos = respawnInfo.position();
+         player.snapTo(pos.x, pos.y, pos.z, respawnInfo.yRot(), respawnInfo.xRot());
++        level.getChunkSource().addTicketWithRadius(net.minecraft.server.level.TicketType.POST_TELEPORT, new net.minecraft.world.level.ChunkPos(net.minecraft.util.Mth.floor(pos.x()) >> 4, net.minecraft.util.Mth.floor(pos.z()) >> 4), 1); // Paper - post teleport ticket type; ensure respawn chunk loads so the new player gets registered/tracked
+         if (respawnInfo.missingRespawnBlock()) {
+             player.connection.send(new ClientboundGameEventPacket(ClientboundGameEventPacket.NO_RESPAWN_BLOCK_AVAILABLE, 0.0F));
+         }
 @@ -433,8 +_,10 @@
          level.addRespawnedPlayer(player);
          this.players.add(player);
