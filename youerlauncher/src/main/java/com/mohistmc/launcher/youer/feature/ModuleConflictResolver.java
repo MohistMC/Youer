@@ -184,15 +184,15 @@ public final class ModuleConflictResolver {
     }
 
     /**
-     * Boot layer modules cannot read a copy relocated to a child layer, so their require clauses must keep the legacy copy.
+     * An explicit require from the boot layer cannot be satisfied by a copy relocated to a child layer.
      */
     private static boolean neededByBootLayer(JarModule module, Layer bootLayer,
                                              Set<JarModule> conflictingLegacy, Set<JarModule> modDuplicates) {
         for (JarModule reader : bootLayer.modules()) {
-            if (reader == module || conflictingLegacy.contains(reader) || modDuplicates.contains(reader)) {
+            if (reader == module || reader.automatic() || conflictingLegacy.contains(reader) || modDuplicates.contains(reader)) {
                 continue;
             }
-            if (reads(reader, bootLayer).contains(module)) {
+            if (reader.mandatoryRequires().contains(module.name())) {
                 return true;
             }
         }
