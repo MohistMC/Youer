@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/entity/animal/Animal.java
 +++ b/net/minecraft/world/entity/animal/Animal.java
-@@ -28,12 +_,14 @@
+@@ -28,12 +_,15 @@
  import net.minecraft.world.level.LevelReader;
  import net.minecraft.world.level.block.Blocks;
  import net.minecraft.world.level.pathfinder.PathType;
@@ -12,6 +12,7 @@
      @Nullable
      public UUID loveCause;
 +    public ItemStack breedItem; // CraftBukkit - Add breedItem variable
++    private int youerBreedingExperience = -1; // Youer - carry event experience without an ambiguous overload
  
      protected Animal(EntityType<? extends Animal> p_27557_, Level p_27558_) {
          super(p_27557_, p_27558_);
@@ -33,7 +34,7 @@
          }
  
          this.level().broadcastEntityEvent(this, (byte)18);
-@@ -201,26 +_,63 @@
+@@ -201,27 +_,68 @@
  
      public void spawnChildFromBreeding(ServerLevel p_27564_, Animal p_27565_) {
          AgeableMob ageablemob = this.getBreedOffspring(p_27564_, p_27565_);
@@ -62,7 +63,7 @@
 +                return;
 +            }
 +            experience = entityBreedEvent.getExperience();
-+            this.finalizeSpawnChildFromBreeding(p_27564_, p_27565_, ageablemob, experience);
++            this.youer$finalizeSpawnChildFromBreeding(p_27564_, p_27565_, ageablemob, experience);
 +            ageablemob.spawnReason(org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.BREEDING);
              p_27564_.addFreshEntityWithPassengers(ageablemob);
 +            // CraftBukkit end
@@ -74,12 +75,11 @@
 -            p_277486_.awardStat(Stats.ANIMALS_BRED);
 -            CriteriaTriggers.BRED_ANIMALS.trigger(p_277486_, this, p_277357_, p_277516_);
 -        });
-+        // CraftBukkit start
-+        this.finalizeSpawnChildFromBreeding(p_277963_, p_277357_, p_277516_, this.getRandom().nextInt(7) + 1);
-+    }
-+
-+    public void finalizeSpawnChildFromBreeding(ServerLevel p_277963_, Animal p_277357_, @Nullable AgeableMob p_277516_, int experience) {
-+        // CraftBukkit end
++        int experience = this.youerBreedingExperience;
++        this.youerBreedingExperience = -1;
++        if (experience < 0) {
++            experience = this.getRandom().nextInt(7) + 1;
++        }
 +        // Paper start
 +        ServerPlayer entityplayer = this.getLoveCause();
 +        if (entityplayer == null) entityplayer = p_277357_.getLoveCause();
@@ -101,5 +101,11 @@
 +            }
 +            // CraftBukkit end
          }
++    }
++
++    public void youer$finalizeSpawnChildFromBreeding(ServerLevel p_277963_, Animal p_277357_, @Nullable AgeableMob p_277516_, int experience) {
++        this.youerBreedingExperience = experience;
++        this.finalizeSpawnChildFromBreeding(p_277963_, p_277357_, p_277516_);
      }
  
+     @Override
