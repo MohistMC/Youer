@@ -15,11 +15,16 @@ import java.nio.file.FileVisitOption;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
+import java.nio.file.StandardCopyOption;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Arrays;
 import java.util.Comparator;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Future;
 import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.ScheduledFuture;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
@@ -37,6 +42,18 @@ public class WorldBackup {
 
     private static final int ZSTD_LEVEL = 15;
 
+    // Cap for stop() waiting on a backup that is already unwinding after cancellation.
+    private static final long STOP_TIMEOUT_SECONDS = 10L;
+
+    private static final Object BACKUP_LOCK = new Object();
+
+    private static volatile Progress progress;
+
+    // submit() returns a plain Future, only schedule() returns a ScheduledFuture
+    private static volatile Future<?> currentTask;
+
+    private static volatile boolean cancelled;
+
     public static void start() {
         if (YouerConfig.backup_world_enable) {
             SCHEDULER.scheduleAtFixedRate(() -> {
@@ -48,19 +65,50 @@ public class WorldBackup {
     }
 
     public static void stop() {
+        cancelled = true;
+        Future<?> task = currentTask;
+        if (task != null) {
+            task.cancel(true);
+        }
         SCHEDULER.shutdown();
+        try {
+            if (!SCHEDULER.awaitTermination(STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS)) {
+                SCHEDULER.shutdownNow();
+            }
+        } catch (InterruptedException e) {
+            SCHEDULER.shutdownNow();
+            Thread.currentThread().interrupt();
+        }
+        synchronized (BACKUP_LOCK) {
+            // wait for a cancelled backup to unwind and clean up its temp file
+        }
+        if (progress != null) {
+            progress = null;
+        }
     }
 
     public static void backup(CommandSender sender) {
         sender.sendMessage(I18n.as("worldbackupcmd.notice.creatingWorldBackup"));
-        new Thread(() -> {
+        currentTask = SCHEDULER.submit(() -> {
             try {
                 doBackup();
                 sender.sendMessage(I18n.as("worldbackupcmd.notice.worldComplete"));
             } catch (Exception e) {
                 Youer.LOGGER.error("Failed to backup world.", e);
             }
-        }).start();
+        });
+    }
+
+    public static String progressMessage() {
+        Progress current = progress;
+        if (current == null) {
+            return I18n.as("worldbackupcmd.notice.noBackupInProgress");
+        }
+        return current.describe();
+    }
+
+    public static boolean isRunning() {
+        return progress != null;
     }
 
     public static void backup() {
@@ -73,43 +121,81 @@ public class WorldBackup {
     }
 
     private static void doBackup() throws IOException {
-        Path worldPath = Paths.get(MinecraftServer.getServer().getLevel(Level.OVERWORLD).name);
-        String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
-        boolean useZstd = YouerConfig.backup_world_use_zstd;
-        String ext = useZstd ? ".tar.zst" : ".zip";
-        File backupDir = new File("./YouerBackups");
-        backupDir.mkdirs();
+        synchronized (BACKUP_LOCK) {
+            cancelled = false;
+            try {
+                Path worldPath = Paths.get(MinecraftServer.getServer().getLevel(Level.OVERWORLD).name);
+                String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
+                boolean useZstd = YouerConfig.backup_world_use_zstd;
+                String ext = useZstd ? ".tar.zst" : ".zip";
+                File backupDir = new File("./YouerBackups");
+                backupDir.mkdirs();
 
-        File zip = new File(backupDir, "world-" + timestamp + ext);
-        backupDirectory(worldPath, zip, useZstd);
-        cleanupOldBackups(backupDir, "world-");
+                Path overworldTarget = new File(backupDir, "world-" + timestamp + ext).toPath();
+                backupDirectory(worldPath, overworldTarget, useZstd);
+                cleanupOldBackups(backupDir, "world-");
 
-        for (World world : Bukkit.getWorlds()) {
-            if (world.isBukkit()) {
-                // Bukkit世界的存储目录独立于主世界，需单独备份
-                Path bukkitWorldPath = world.getWorldFolder().toPath();
-                String worldName = world.getName();
-                File bukkitZip = new File(backupDir, worldName + "-" + timestamp + ext);
-                backupDirectory(bukkitWorldPath, bukkitZip, useZstd);
-                cleanupOldBackups(backupDir, worldName + "-");
+                for (World world : Bukkit.getWorlds()) {
+                    if (world.isBukkit()) {
+                        // Bukkit世界的存储目录独立于主世界，需单独备份
+                        Path bukkitWorldPath = world.getWorldFolder().toPath();
+                        String worldName = world.getName();
+                        Path bukkitTarget = new File(backupDir, worldName + "-" + timestamp + ext).toPath();
+                        backupDirectory(bukkitWorldPath, bukkitTarget, useZstd);
+                        cleanupOldBackups(backupDir, worldName + "-");
+                    }
+                }
+            } finally {
+                progress = null;
+                if (cancelled) {
+                    Youer.LOGGER.info(I18n.as("worldbackupcmd.notice.backupCancelled"));
+                }
             }
         }
     }
 
-    private static void backupDirectory(Path sourceDir, File targetFile, boolean useZstd) throws IOException {
-        if (useZstd) {
-            try (OutputStream fos = Files.newOutputStream(targetFile.toPath());
-                 ZstdOutputStream zos = new ZstdOutputStream(fos, ZSTD_LEVEL)) {
-                writeTarArchive(sourceDir, zos);
+    private static void ensureNotCancelled() {
+        if (cancelled) {
+            throw new CancellationException("backup cancelled");
+        }
+    }
+
+    private static void backupDirectory(Path sourceDir, Path targetFile, boolean useZstd) throws IOException {
+        Path tempFile = targetFile.resolveSibling(targetFile.getFileName() + ".tmp");
+        Progress current = new Progress(sourceDir, targetFile);
+        progress = current;
+        Files.deleteIfExists(tempFile);
+        boolean moved = false;
+        try {
+            if (useZstd) {
+                try (OutputStream fos = Files.newOutputStream(tempFile);
+                     ZstdOutputStream zos = new ZstdOutputStream(fos, ZSTD_LEVEL)) {
+                    writeTarArchive(sourceDir, zos, current);
+                }
+            } else {
+                try (OutputStream fos = Files.newOutputStream(tempFile);
+                     ZipOutputStream zos = new ZipOutputStream(fos);
+                    Stream<Path> pathStream = Files.walk(sourceDir, FileVisitOption.FOLLOW_LINKS)) {
+                    pathStream
+                            .filter(p -> !p.equals(sourceDir))
+                            .filter(p -> !p.getFileName().toString().equals("session.lock"))
+                            .forEach(p -> {
+                                addToZip(sourceDir, p, zos);
+                                current.onEntry(p);
+                            });
+                }
             }
-        } else {
-            try (OutputStream fos = Files.newOutputStream(targetFile.toPath());
-                 ZipOutputStream zos = new ZipOutputStream(fos);
-                Stream<Path> pathStream = Files.walk(sourceDir, FileVisitOption.FOLLOW_LINKS)) {
-                pathStream
-                        .filter(p -> !p.equals(sourceDir))
-                        .filter(p -> !p.getFileName().toString().equals("session.lock"))
-                        .forEach(p -> addToZip(sourceDir, p, zos));
+            ensureNotCancelled();
+            Files.move(tempFile, targetFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
+            moved = true;
+            current.finish();
+        } finally {
+            if (!moved) {
+                try {
+                    Files.deleteIfExists(tempFile);
+                } catch (IOException e) {
+                    Youer.LOGGER.warn("Failed to delete partial backup {}", tempFile, e);
+                }
             }
         }
     }
@@ -132,14 +218,17 @@ public class WorldBackup {
         }
     }
 
-    private static void writeTarArchive(Path baseDir, OutputStream os) throws IOException {
+    private static void writeTarArchive(Path baseDir, OutputStream os, Progress current) throws IOException {
         try (var stream = Files.walk(baseDir, FileVisitOption.FOLLOW_LINKS)
                 .filter(p -> !p.equals(baseDir))
                 .filter(p -> !p.getFileName().toString().equals("session.lock"))
                 .sorted()) {
             var list = stream.toList();
+            current.setTotal(list.size());
             for (Path file : list) {
+                ensureNotCancelled();
                 writeTarEntry(baseDir, file, os);
+                current.onEntry(file);
             }
             // End of archive: two 512-byte zero blocks
             os.write(new byte[1024]);
@@ -212,6 +301,7 @@ public class WorldBackup {
                     byte[] buffer = new byte[8192];
                     int len;
                     while ((len = is.read(buffer)) != -1) {
+                        ensureNotCancelled();
                         os.write(buffer, 0, len);
                     }
                 }
@@ -312,6 +402,47 @@ public class WorldBackup {
             if (files[i].delete()) {
                 Youer.LOGGER.info(I18n.as("worldbackupcmd.notice.deletedOldBackup", files[i].getName()));
             }
+        }
+    }
+
+    private static final class Progress {
+        private final Path sourceDir;
+        private final Path targetFile;
+        private final long startNanos = System.nanoTime();
+        private volatile int total;
+        private volatile int done;
+        private volatile String currentEntry = "";
+        private volatile boolean finished;
+
+        private Progress(Path sourceDir, Path targetFile) {
+            this.sourceDir = sourceDir;
+            this.targetFile = targetFile;
+        }
+
+        private void setTotal(int total) {
+            this.total = total;
+        }
+
+        private void onEntry(Path file) {
+            this.done++;
+            this.currentEntry = sourceDir.relativize(file).toString();
+        }
+
+        private void finish() {
+            this.finished = true;
+        }
+
+        private String describe() {
+            long elapsed = (System.nanoTime() - this.startNanos) / 1_000_000_000L;
+            if (finished) {
+                return I18n.as("worldbackupcmd.notice.progressDone", targetFile.getFileName().toString(), elapsed);
+            }
+            if (total <= 0) {
+                return I18n.as("worldbackupcmd.notice.progressScanning", targetFile.getFileName().toString(), elapsed);
+            }
+            int pct = (int) Math.min(100L, done * 100L / total);
+            return I18n.as("worldbackupcmd.notice.progress", targetFile.getFileName().toString(), done, total, pct, elapsed)
+                    + (currentEntry.isEmpty() ? "" : " " + I18n.as("worldbackupcmd.notice.progressEntry", currentEntry));
         }
     }
 }

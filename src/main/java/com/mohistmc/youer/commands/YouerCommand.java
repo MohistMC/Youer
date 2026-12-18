@@ -33,7 +33,7 @@ public class YouerCommand extends Command {
             "windows", "mods", "playermods", "reload", "version",
             "channels_incom", "channels_outgo", "speed",
             "heal", "help", "memoryfix", "showp",
-            "backupworld", "viewdistance"
+            "backupworld", "backupprogress", "viewdistance"
     };
 
     private final List<String> params = Arrays.asList(COMMAND_LIST);
@@ -327,6 +327,12 @@ public class YouerCommand extends Command {
                 }
                 WorldBackup.backup(sender);
             }
+            case "backupprogress" -> {
+                if (!sender.isOp()) {
+                    return true;
+                }
+                sender.sendMessage(WorldBackup.progressMessage());
+            }
             default -> {
                 showHelp(sender);
                 return true;
@@ -359,6 +365,8 @@ public class YouerCommand extends Command {
         sender.sendMessage(ChatColor.GREEN + "/youer heal [player]" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.heal"));
         sender.sendMessage(ChatColor.GREEN + "/youer speed <value>" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.speed"));
         sender.sendMessage(ChatColor.GREEN + "/youer viewdistance <2-32>" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.viewdistance"));
+        sender.sendMessage(ChatColor.GREEN + "/youer backupworld" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.backupworld"));
+        sender.sendMessage(ChatColor.GREEN + "/youer backupprogress" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.backupprogress"));
         sender.sendMessage(ChatColor.GREEN + "/youer memoryfix" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.memoryfix"));
         sender.sendMessage(ChatColor.GREEN + "/youer channels_incom" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.channels_incom"));
         sender.sendMessage(ChatColor.GREEN + "/youer channels_outgo" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.channels_outgo"));

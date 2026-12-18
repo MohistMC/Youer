@@ -154,6 +154,7 @@ public class YouerConfig {
     public static int custom_lava_speed_nether;
     public static boolean custom_fix_flat;
     public static boolean custom_fix_cmi_tempban;
+    public static boolean custom_fix_trial_spawner_cooldown;
     public static boolean custom_disabled_spawner;
     public static boolean custom_disabled_sign_commands;
     public static boolean custom_disable_drop_equipment_persistence;
@@ -400,6 +401,7 @@ public class YouerConfig {
         custom_lava_speed_nether = getInt("custom.lava_speed.nether", 10);
         custom_fix_flat = getBoolean("custom.fix_flat", false);
         custom_fix_cmi_tempban = getBoolean("custom.fix_cmi_tempban", false);
+        custom_fix_trial_spawner_cooldown = getBoolean("custom.fix_trial_spawner_cooldown", false);
         custom_disabled_spawner = getBoolean("custom.disabled_spawner", false);
         custom_disabled_sign_commands = getBoolean("custom.disabled_signblock_commands", true);
         custom_disable_drop_equipment_persistence = getBoolean("custom.disable_drop_equipment_persistence", false);
