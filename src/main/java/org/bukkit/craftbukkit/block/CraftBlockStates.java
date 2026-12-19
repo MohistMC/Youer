@@ -92,18 +92,21 @@ public final class CraftBlockStates {
                 if (tileEntity instanceof HangingSignBlockEntity hangingSignEntity) {
                     return new CraftHangingSign(world, hangingSignEntity);
                 }
-            } else if (block instanceof SignBlock signBlock) {
+            } else if (block instanceof SignBlock signBlock && tileEntity != null) {
+                // Youer - sign/chest states need a real block entity. Structure transforms and
+                // world-gen setBlock pass tileEntity == null; constructing CraftSign/CraftChest
+                // with null NPEs in CraftBlockEntityState.<init> (tileEntity.getBlockPos()).
                 BlockEntity blockEntity = signBlock.newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
-                if (blockEntity instanceof HangingSignBlockEntity) {
+                if (blockEntity instanceof HangingSignBlockEntity && tileEntity instanceof HangingSignBlockEntity) {
                     return new CraftHangingSign(world, (HangingSignBlockEntity) tileEntity);
-                } else if (blockEntity instanceof SignBlockEntity) {
+                } else if (blockEntity instanceof SignBlockEntity && tileEntity instanceof SignBlockEntity) {
                     return new CraftSign<>(world, (SignBlockEntity) tileEntity);
                 }
-            } else if (block instanceof ChestBlock chestBlock) {
+            } else if (block instanceof ChestBlock chestBlock && tileEntity != null) {
                 BlockEntity blockEntity = chestBlock.newBlockEntity(BlockPos.ZERO, block.defaultBlockState());
-                if (blockEntity instanceof TrappedChestBlockEntity) {
+                if (blockEntity instanceof TrappedChestBlockEntity && tileEntity instanceof TrappedChestBlockEntity) {
                     return new CraftChest(world, (TrappedChestBlockEntity) tileEntity);
-                } else if (blockEntity instanceof ChestBlockEntity) {
+                } else if (blockEntity instanceof ChestBlockEntity && tileEntity instanceof ChestBlockEntity) {
                     return new CraftChest(world, (ChestBlockEntity) tileEntity);
                 }
             } else if (block instanceof DecoratedPotBlock) {
