@@ -9,11 +9,10 @@
  import java.util.Objects;
  import java.util.UUID;
  import net.minecraft.core.BlockPos;
-@@ -38,6 +_,13 @@
+@@ -38,6 +_,12 @@
  import org.jspecify.annotations.Nullable;
  
  public class ItemEntity extends Entity implements TraceableEntity {
-+    public boolean canMobPickup = true; // Paper - Item#canEntityPickup
 +    // Purpur start - Item entity immunities
 +    public boolean immuneToCactus = false;
 +    public boolean immuneToExplosion = false;
@@ -23,12 +22,17 @@
      private static final EntityDataAccessor<ItemStack> DATA_ITEM = SynchedEntityData.defineId(ItemEntity.class, EntityDataSerializers.ITEM_STACK);
      private static final float FLOAT_HEIGHT = 0.1F;
      public static final float EYE_HEIGHT = 0.2125F;
-@@ -53,6 +_,8 @@
+@@ -53,6 +_,13 @@
      public @Nullable EntityReference<Entity> thrower;
      public @Nullable UUID target;
      public final float bobOffs = this.random.nextFloat() * (float) Math.PI * 2.0F;
 +    /// Neo: The maximum age of this EntityItem. The item is expired once this is reached.
 +    public int lifespan = ItemEntity.LIFETIME;
++
++    public boolean canMobPickup = true; // Paper - Item#canEntityPickup
++    private int despawnRate = -1; // Paper - Alternative item-despawn-rate
++    public net.kyori.adventure.util.TriState frictionState = net.kyori.adventure.util.TriState.NOT_SET; // Paper - Friction API
++
  
      public ItemEntity(EntityType<? extends ItemEntity> type, Level level) {
          super(type, level);
@@ -136,6 +140,15 @@
                  if (entity.isMergable()) {
                      this.tryToMerge(entity);
                      if (this.isRemoved()) {
+@@ -217,7 +_,7 @@
+ 
+     private boolean isMergable() {
+         ItemStack item = this.getItem();
+-        return this.isAlive() && this.pickupDelay != 32767 && this.age != -32768 && this.age < 6000 && item.getCount() < item.getMaxStackSize();
++        return this.isAlive() && this.pickupDelay != 32767 && this.age != -32768 && this.age < this.despawnRate && item.getCount() < item.getMaxStackSize();
+     }
+ 
+     private void tryToMerge(ItemEntity other) {
 @@ -255,7 +_,12 @@
          toItem.pickupDelay = Math.max(toItem.pickupDelay, fromItem.pickupDelay);
          toItem.age = Math.min(toItem.age, fromItem.age);

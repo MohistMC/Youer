@@ -1274,7 +1274,7 @@
      private boolean isEntityCollidingWithAnythingNew(LevelReader level, Entity entity, AABB oldAABB, double newX, double newY, double newZ) {
          AABB newAABB = entity.getBoundingBox().move(newX - entity.getX(), newY - entity.getY(), newZ - entity.getZ());
          Iterable<VoxelShape> newCollisions = level.getPreMoveCollisions(entity, newAABB.deflate(1.0E-5F), oldAABB.getBottomCenter());
-@@ -1310,23 +_,90 @@
+@@ -1310,23 +_,97 @@
      }
  
      public void teleport(double x, double y, double z, float yRot, float xRot) {
@@ -1348,6 +1348,13 @@
          }
 -
          this.player.teleportSetPosition(destination, relatives);
++        // Paper start - Sync entity tracker on teleport - riders move with the player now, as on its next tick; their old chunk may stop ticking first
++        if (this.player.valid) { // not while changing level: a rider kept by a cancelled dismount is still in the old one
++            for (final net.minecraft.world.entity.Entity passenger : this.player.getIndirectPassengers()) {
++                passenger.getVehicle().positionRider(passenger);
++            }
++        }
++        // Paper end - Sync entity tracker on teleport
          this.awaitingPositionFromClient = this.player.position();
 +        // CraftBukkit start - update last location
 +        this.lastPosX = this.awaitingPositionFromClient.x;

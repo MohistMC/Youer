@@ -73,7 +73,7 @@
      }
  
      public Optional<RecipeHolder<?>> byKey(ResourceKey<Recipe<?>> recipeId) {
-@@ -166,6 +_,22 @@
+@@ -166,17 +_,45 @@
          }
      }
  
@@ -96,6 +96,30 @@
      public static <I extends RecipeInput, T extends Recipe<I>> RecipeManager.CachedCheck<I, T> createCheck(RecipeType<T> type) {
          return new RecipeManager.CachedCheck<I, T>() {
              private @Nullable ResourceKey<Recipe<?>> lastRecipe;
++            // Paper start - track last input for correct cache invalidation
++            private @Nullable I lastInput;
++            public boolean recipeInputEqual(final I first, final I second) {
++                if (first == null) return second == null;
++                if (first.size() != second.size()) return false;
++                for (int slot = 0; slot < first.size(); slot++) {
++                    if (!net.minecraft.world.item.ItemStack.isSameItemSameComponents(first.getItem(slot), second.getItem(slot))) return false;
++                }
++                return true;
++            }
++            // Paper end - track last input for correct cache invalidation
+ 
+             @Override
+             public Optional<RecipeHolder<T>> getRecipeFor(I input, ServerLevel level) {
+                 RecipeManager recipeManager = level.recipeAccess();
+-                Optional<RecipeHolder<T>> result = recipeManager.getRecipeFor(type, input, level, this.lastRecipe);
++                Optional<RecipeHolder<T>> result = recipeManager.getRecipeFor(type, input, level, recipeInputEqual(this.lastInput, input) ? this.lastRecipe : null); // Paper - only provide cached recipe if cache key matches
+                 if (result.isPresent()) {
+                     RecipeHolder<T> unpackedResult = result.get();
+                     this.lastRecipe = unpackedResult.id();
++                    this.lastInput = input; // Paper - track last input for correct cache invalidation
+                     return Optional.of(unpackedResult);
+                 } else {
+                     return Optional.empty();
 @@ -222,6 +_,16 @@
          return recipe -> recipe.getType() == type && recipe instanceof SingleItemRecipe singleItemRecipe
              ? Optional.of(singleItemRecipe.input())
