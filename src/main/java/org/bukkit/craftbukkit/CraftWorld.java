@@ -2457,8 +2457,11 @@ public class CraftWorld extends CraftRegionAccessor implements World {
             throw new IllegalArgumentException("View distance " + viewDistance + " is out of range of [2, 32]");
         }
         this.getHandle().chunkSource.chunkMap.setServerViewDistance(viewDistance);
-        net.minecraft.server.MinecraftServer.getServer().getPlayerList()
-                .broadcastAll(new ClientboundSetChunkCacheRadiusPacket(viewDistance));
+        // Keep the value used by login/respawn/dimension-change packets in sync.
+        this.getHandle().spigotConfig.viewDistance = viewDistance;
+        for (ServerPlayer player : this.getHandle().players()) {
+            player.connection.send(new ClientboundSetChunkCacheRadiusPacket(viewDistance));
+        }
     }
 
     @Override
@@ -2467,9 +2470,11 @@ public class CraftWorld extends CraftRegionAccessor implements World {
             throw new IllegalArgumentException("Simulation distance " + simulationDistance + " is out of range of [2, 32]");
         }
         this.getHandle().chunkSource.setSimulationDistance(simulationDistance);
-        net.minecraft.server.MinecraftServer.getServer().getPlayerList()
-                .broadcastAll(new ClientboundSetSimulationDistancePacket(simulationDistance));
-
+        // Keep the value used by login/respawn/dimension-change packets in sync.
+        this.getHandle().spigotConfig.simulationDistance = simulationDistance;
+        for (ServerPlayer player : this.getHandle().players()) {
+            player.connection.send(new ClientboundSetSimulationDistancePacket(simulationDistance));
+        }
     }
 
     @Override

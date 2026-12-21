@@ -6,10 +6,13 @@ import com.mohistmc.youer.api.gui.GUIItem;
 import com.mohistmc.youer.api.gui.ItemStackFactory;
 import com.mohistmc.youer.util.I18n;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.HashMap;
 import java.util.Iterator;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.ScheduledThreadPoolExecutor;
@@ -17,11 +20,14 @@ import java.util.concurrent.TimeUnit;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.util.thread.NamedThreadFactory;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.Material;
 import org.bukkit.World;
+import org.bukkit.entity.Item;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
 import org.bukkit.inventory.ItemStack;
+import org.bukkit.inventory.meta.ItemMeta;
 
 /**
  * Item trash can: cleared dropped items go here, players can freely take them out.
@@ -33,12 +39,37 @@ import org.bukkit.inventory.ItemStack;
  */
 public class EntityClearTrash {
 
+    private static final double NEARBY_PLAYER_RANGE = 64.0D;
+
     // Shared trash item list
-    private static final List<ItemStack> trashItems = new ArrayList<>();
+    private static final List<TrashEntry> trashItems = new ArrayList<>();
     // Per-player DemoGUI cache to preserve page state across refreshes
     private static final Map<UUID, DemoGUI> playerGUIs = new HashMap<>();
     // Day index of the last cleanup
     private static long lastTrashDay = -1;
+
+    private static final class TrashEntry {
+        final ItemStack stack;
+        final Set<String> chunks = new LinkedHashSet<>();
+        final Set<String> nearbyPlayers = new LinkedHashSet<>();
+
+        TrashEntry(ItemStack stack, String chunk, Collection<String> players) {
+            this.stack = stack;
+            this.chunks.add(chunk);
+            this.nearbyPlayers.addAll(players);
+        }
+
+        TrashEntry(ItemStack stack, Collection<String> chunks, Collection<String> players) {
+            this.stack = stack;
+            this.chunks.addAll(chunks);
+            this.nearbyPlayers.addAll(players);
+        }
+
+        void merge(TrashEntry other) {
+            this.chunks.addAll(other.chunks);
+            this.nearbyPlayers.addAll(other.nearbyPlayers);
+        }
+    }
 
     public static final ScheduledExecutorService TRASH = new ScheduledThreadPoolExecutor(1, new NamedThreadFactory("EntityClear - Trash"));
 
@@ -60,21 +91,33 @@ public class EntityClearTrash {
     }
 
     // Put a cleared dropped item into the trash
-    public static void addItem(ItemStack itemStack) {
+    public static void addItem(Item itemEntity) {
+        ItemStack itemStack = itemEntity.getItemStack();
         if (itemStack == null || itemStack.isEmpty()) return;
+        World world = itemEntity.getWorld();
+        Location location = itemEntity.getLocation();
+        String chunk = world.getName() + " (" + (location.getBlockX() >> 4) + ", " + (location.getBlockZ() >> 4) + ")";
+        List<String> nearbyPlayers = new ArrayList<>();
+        for (Player player : world.getPlayers()) {
+            if (player.getLocation().distanceSquared(location) <= NEARBY_PLAYER_RANGE * NEARBY_PLAYER_RANGE) {
+                nearbyPlayers.add(player.getName());
+            }
+        }
         synchronized (trashItems) {
             // Try to stack with existing items first
-            for (ItemStack existing : trashItems) {
-                if (existing.isSimilar(itemStack) && existing.getAmount() < existing.getMaxStackSize()) {
-                    int space = existing.getMaxStackSize() - existing.getAmount();
+            for (TrashEntry existing : trashItems) {
+                if (existing.stack.isSimilar(itemStack) && existing.stack.getAmount() < existing.stack.getMaxStackSize()) {
+                    int space = existing.stack.getMaxStackSize() - existing.stack.getAmount();
                     int toAdd = Math.min(space, itemStack.getAmount());
-                    existing.setAmount(existing.getAmount() + toAdd);
+                    existing.stack.setAmount(existing.stack.getAmount() + toAdd);
+                    existing.chunks.add(chunk);
+                    existing.nearbyPlayers.addAll(nearbyPlayers);
                     itemStack.setAmount(itemStack.getAmount() - toAdd);
                     if (itemStack.getAmount() <= 0) return;
                 }
             }
             // Remainder that didn't fit into existing stacks
-            trashItems.add(itemStack.clone());
+            trashItems.add(new TrashEntry(itemStack.clone(), chunk, nearbyPlayers));
         }
     }
 
@@ -83,20 +126,21 @@ public class EntityClearTrash {
      */
     private static void compactItems() {
         for (int i = 0; i < trashItems.size(); i++) {
-            ItemStack base = trashItems.get(i);
-            if (base == null || base.isEmpty()) continue;
-            int maxStack = base.getMaxStackSize();
-            if (base.getAmount() >= maxStack) continue;
-            Iterator<ItemStack> iter = trashItems.listIterator(i + 1);
+            TrashEntry base = trashItems.get(i);
+            if (base.stack == null || base.stack.isEmpty()) continue;
+            int maxStack = base.stack.getMaxStackSize();
+            if (base.stack.getAmount() >= maxStack) continue;
+            Iterator<TrashEntry> iter = trashItems.listIterator(i + 1);
             while (iter.hasNext()) {
-                ItemStack other = iter.next();
-                if (base.isSimilar(other)) {
-                    int space = maxStack - base.getAmount();
+                TrashEntry other = iter.next();
+                if (base.stack.isSimilar(other.stack)) {
+                    int space = maxStack - base.stack.getAmount();
                     if (space <= 0) break;
-                    int toAdd = Math.min(space, other.getAmount());
-                    base.setAmount(base.getAmount() + toAdd);
-                    other.setAmount(other.getAmount() - toAdd);
-                    if (other.getAmount() <= 0) {
+                    int toAdd = Math.min(space, other.stack.getAmount());
+                    base.stack.setAmount(base.stack.getAmount() + toAdd);
+                    other.stack.setAmount(other.stack.getAmount() - toAdd);
+                    base.merge(other);
+                    if (other.stack.getAmount() <= 0) {
                         iter.remove();
                     }
                 }
@@ -129,6 +173,27 @@ public class EntityClearTrash {
         playerGUIs.remove(uuid);
     }
 
+    private static ItemStack decorateTrashItem(TrashEntry entry) {
+        ItemStack display = entry.stack.clone();
+        ItemMeta meta = display.getItemMeta();
+        if (meta == null) {
+            return display;
+        }
+        List<String> lore = new ArrayList<>();
+        if (meta.hasLore() && meta.getLore() != null) {
+            lore.addAll(meta.getLore());
+            lore.add("");
+        }
+        lore.add(I18n.as("entityclear.trash.chunk").formatted(String.join(", ", entry.chunks)));
+        lore.add(I18n.as("entityclear.trash.players").formatted(
+                entry.nearbyPlayers.isEmpty()
+                        ? I18n.as("entityclear.trash.players.none")
+                        : String.join(", ", entry.nearbyPlayers)));
+        meta.setLore(lore);
+        display.setItemMeta(meta);
+        return display;
+    }
+
     public static void openTrash(Player player) {
         DemoGUI demoGUI = playerGUIs.computeIfAbsent(player.getUniqueId(),
                 k -> new DemoGUI(I18n.as("entityclear.trash.title")));
@@ -139,19 +204,21 @@ public class EntityClearTrash {
             compactItems();
             // Reverse iteration: newest items (appended last) appear first in the GUI
             for (int i = trashItems.size() - 1; i >= 0; i--) {
-                final ItemStack original = trashItems.get(i);
-                GUIItem guiItem = new GUIItem(original.clone()) {
+                final TrashEntry entry = trashItems.get(i);
+                GUIItem guiItem = new GUIItem(decorateTrashItem(entry)) {
                     @Override
                     public void ClickAction(ClickType type, Player p, ItemStack itemStack) {
                         if (!type.isShiftClick() && type.isLeftClick()) {
                             synchronized (trashItems) {
-                                Iterator<ItemStack> iter = trashItems.iterator();
+                                Iterator<TrashEntry> iter = trashItems.iterator();
                                 while (iter.hasNext()) {
-                                    if (iter.next() == original) {
+                                    TrashEntry current = iter.next();
+                                    if (current == entry) {
                                         iter.remove();
                                         // Give the item to the player; if inventory is full, put it back
-                                        trashItems.addAll(p.getInventory().addItem(original.clone())
-                                            .values());
+                                        for (ItemStack leftover : p.getInventory().addItem(entry.stack.clone()).values()) {
+                                            trashItems.add(new TrashEntry(leftover, entry.chunks, entry.nearbyPlayers));
+                                        }
                                         break;
                                     }
                                 }

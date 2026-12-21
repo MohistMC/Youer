@@ -112,11 +112,12 @@ public final class ModuleLayerFilter {
                     }
                     return new MethodVisitor(Opcodes.ASM9, visitor) {
                         private boolean injected;
+                        private boolean layerInjected;
 
                         @Override
                         public void visitVarInsn(int opcode, int var) {
                             super.visitVarInsn(opcode, var);
-                            if (injected || opcode != Opcodes.ASTORE || var != 3) {
+                            if (opcode != Opcodes.ASTORE || var != 3 || injected) {
                                 return;
                             }
                             injected = true;
@@ -126,6 +127,22 @@ public final class ModuleLayerFilter {
                                 "filter", "([Ljava/lang/Object;)[Ljava/lang/Object;", false);
                             super.visitTypeInsn(Opcodes.CHECKCAST, "[Lcpw/mods/jarhandling/SecureJar;");
                             super.visitVarInsn(Opcodes.ASTORE, 3);
+                        }
+
+                        @Override
+                        public void visitMethodInsn(int opcode, String owner, String name, String descriptor, boolean isInterface) {
+                            super.visitMethodInsn(opcode, owner, name, descriptor, isInterface);
+                            if (layerInjected || opcode != Opcodes.INVOKEVIRTUAL
+                                || !"java/lang/ModuleLayer$Controller".equals(owner)
+                                || !"layer".equals(name) || !"()Ljava/lang/ModuleLayer;".equals(descriptor)) {
+                                return;
+                            }
+                            // the defined layer is on top of the stack right after Controller.layer()
+                            layerInjected = true;
+                            super.visitInsn(Opcodes.DUP);
+                            super.visitMethodInsn(Opcodes.INVOKESTATIC,
+                                "com/mohistmc/launcher/youer/feature/ModuleLayerFilterHelper",
+                                "afterLayerDefined", "(Ljava/lang/ModuleLayer;)V", false);
                         }
                     };
                 }

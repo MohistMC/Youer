@@ -1,6 +1,6 @@
 --- a/net/minecraft/server/level/ServerLevel.java
 +++ b/net/minecraft/server/level/ServerLevel.java
-@@ -1,7 +_,20 @@
+@@ -1,7 +_,19 @@
  package net.minecraft.server.level;
  
 +import com.destroystokyo.paper.event.entity.EntityAddToWorldEvent;
@@ -12,7 +12,6 @@
 +import com.mohistmc.youer.api.event.block.PlayerMayInteractBlockEvent;
 +import com.mohistmc.youer.feature.NaturalSpawnGate;
 +import com.mohistmc.youer.feature.chunkprofile.ChunkProfiler;
-+import com.mohistmc.youer.feature.pulsegrasp.PulseGrasp;
 +import com.mohistmc.youer.feature.ban.bans.BanEntity;
 +import com.mohistmc.youer.feature.world.WorldConfig;
 +import com.mohistmc.youer.neoforge.NeoForgeInjectBukkit;
@@ -412,7 +411,7 @@
      }
  
      @Override
-@@ -326,26 +_,58 @@
+@@ -326,26 +_,41 @@
          return this.structureManager;
      }
  
@@ -427,28 +426,11 @@
          boolean flag = tickratemanager.runsNormally();
          if (flag) {
 +            this.youerChunkProfiler.beginSample(this.getGameTime()); // Youer - decide whether this tick is sampled
-+            // Youer start - Do not calculate the number of blocks when not sampling.
-+            if (PulseGrasp.isGrasping()) {
-+                PulseGrasp.setLevel(this.dimension().location().toString());
-+                // counting active chunks walks every chunk, so it is sampled, not measured
-+                if (PulseGrasp.shouldSampleChunkStats()) {
-+                    PulseGrasp.recordChunkStats(this.getChunkSource().getLoadedChunksCount(), this.getChunkSource().getActiveChunksCount());
-+                }
-+                // counting entities walks the whole entity list, so it is sampled too
-+                if (PulseGrasp.shouldSampleChunkStats()) {
-+                    PulseGrasp.recordEntityCounts(this.getAllEntities());
-+                }
-+            }
-+            // Youer end
-+            PulseGrasp.feelPulse("world_border");
              profilerfiller.push("world border");
              this.getWorldBorder().tick();
 +            profilerfiller.pop();
-+            PulseGrasp.pulseComplete();
-+            PulseGrasp.feelPulse("weather");
              profilerfiller.popPush("weather");
              this.advanceWeatherCycle();
-+            PulseGrasp.pulseComplete();
          }
  
          int i = this.getGameRules().getInt(GameRules.RULE_PLAYERS_SLEEPING_PERCENTAGE);
@@ -476,49 +458,27 @@
              if (this.getGameRules().getBoolean(GameRules.RULE_WEATHER_CYCLE) && this.isRaining()) {
                  this.resetWeatherCycle();
              }
-@@ -356,36 +_,52 @@
+@@ -356,13 +_,16 @@
              this.tickTime();
          }
  
 +        boolean youerNoBlockTick = WorldConfig.noBlockTick(this.getWorld().getName());
 +        boolean youerNoEntityTick = WorldConfig.noEntityTick(this.getWorld().getName());
-+        PulseGrasp.feelPulse("tickPending");
          profilerfiller.popPush("tickPending");
 -        if (!this.isDebug() && flag) {
 +        if (!this.isDebug() && flag && !youerNoBlockTick) {
              long k = this.getGameTime();
-+            PulseGrasp.feelPulse("blockTicks");
              profilerfiller.push("blockTicks");
 -            this.blockTicks.tick(k, 65536, this::tickBlock);
 +            this.blockTicks.tick(k, paperConfig().environment.maxBlockTicks, this::tickBlock); // Paper - configurable max block ticks
 +            profilerfiller.pop();
-+            PulseGrasp.pulseComplete();
-+            PulseGrasp.feelPulse("fluidTicks");
              profilerfiller.popPush("fluidTicks");
 -            this.fluidTicks.tick(k, 65536, this::tickFluid);
 +            this.fluidTicks.tick(k, paperConfig().environment.maxFluidTicks, this::tickFluid); // Paper - configurable max block ticks
              profilerfiller.pop();
-+            PulseGrasp.pulseComplete();
          }
-+        PulseGrasp.pulseComplete();
  
-+        PulseGrasp.feelPulse("raid");
-         profilerfiller.popPush("raid");
-         if (flag) {
-             this.raids.tick();
-         }
-+        PulseGrasp.pulseComplete();
- 
-+        PulseGrasp.feelPulse("chunkSource");
-         profilerfiller.popPush("chunkSource");
-         this.getChunkSource().tick(p_8794_, true);
-+        PulseGrasp.pulseComplete();
-+        PulseGrasp.feelPulse("blockEvents");
-         profilerfiller.popPush("blockEvents");
-         if (flag) {
-             this.runBlockEvents();
-         }
-+        PulseGrasp.pulseComplete();
+@@ -380,7 +_,7 @@
  
          this.handlingTick = false;
          profilerfiller.pop();
@@ -527,12 +487,6 @@
          if (flag1) {
              this.resetEmptyTime();
          }
- 
-         if (flag1 || this.emptyTime++ < 300) {
-+            PulseGrasp.feelPulse("entities");
-             profilerfiller.push("entities");
-             if (this.dragonFight != null && flag) {
-                 profilerfiller.push("dragonFight");
 @@ -393,7 +_,11 @@
                  profilerfiller.pop();
              }
@@ -545,24 +499,13 @@
                  if (!p_308566_.isRemoved()) {
                      if (this.shouldDiscardEntity(p_308566_)) {
                          p_308566_.discard();
-@@ -412,19 +_,41 @@
+@@ -412,19 +_,25 @@
                              }
  
                              profilerfiller.push("tick");
 -                            this.guardEntityTick(this::tickNonPassenger, p_308566_);
 +                            if (!p_308566_.isRemoved() && !(p_308566_ instanceof net.neoforged.neoforge.entity.PartEntity)) {
-+                                long entityStart = PulseGrasp.isGrasping() ? System.nanoTime() : 0L;
 +                                this.guardEntityTick(this::tickNonPassenger, p_308566_);
-+                                if (PulseGrasp.isGrasping()) {
-+                                    PulseGrasp.recordEntityPulse(
-+                                            BuiltInRegistries.ENTITY_TYPE.getKey(p_308566_.getType()).toString(),
-+                                            System.nanoTime() - entityStart,
-+                                            p_308566_.getUUID(),
-+                                            p_308566_.level().dimension().location().toString(),
-+                                            p_308566_.blockPosition().getX(),
-+                                            p_308566_.blockPosition().getY(),
-+                                            p_308566_.blockPosition().getZ());
-+                                }
 +                            }
                              profilerfiller.pop();
                          }
@@ -571,20 +514,15 @@
              });
              profilerfiller.pop();
 -            this.tickBlockEntities();
-+            PulseGrasp.pulseComplete();
-+            PulseGrasp.feelPulse("blockEntities");
 +            if (!youerNoBlockTick) {
 +                this.tickBlockEntities();
 +            }
-+            PulseGrasp.pulseComplete();
 +            spigotConfig.currentPrimedTnt = 0; // Spigot // Mohist move form Level#tickBlockEntities
          }
  
-+        PulseGrasp.feelPulse("entityManagement");
          profilerfiller.push("entityManagement");
          this.entityManager.tick();
          profilerfiller.pop();
-+        PulseGrasp.pulseComplete();
 +        this.youerChunkProfiler.endSample(); // Youer - fold the sampled tick into the window
      }
  
@@ -821,7 +759,40 @@
      }
  
      public void resetEmptyTime() {
-@@ -758,7 +_,14 @@
+@@ -741,14 +_,30 @@
+     private void tickFluid(BlockPos p_184077_, Fluid p_184078_) {
+         FluidState fluidstate = this.getFluidState(p_184077_);
+         if (fluidstate.is(p_184078_)) {
+-            fluidstate.tick(this, p_184077_);
++            // Youer - observable-style per-position attribution with sampled stacks
++            com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.Timing youerObsTiming =
++                    com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.beginFluidTick(this, p_184077_, fluidstate);
++            long youerObsStart = youerObsTiming != null ? System.nanoTime() : 0L;
++            try {
++                fluidstate.tick(this, p_184077_);
++            } finally {
++                com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.endTick(youerObsTiming, youerObsStart);
++            }
+         }
+     }
+ 
+     private void tickBlock(BlockPos p_184113_, Block p_184114_) {
+         BlockState blockstate = this.getBlockState(p_184113_);
+         if (blockstate.is(p_184114_)) {
+-            blockstate.tick(this, p_184113_, this.random);
++            // Youer - observable-style per-position attribution with sampled stacks
++            com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.Timing youerObsTiming =
++                    com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.beginBlockTick(this, p_184113_, blockstate);
++            long youerObsStart = youerObsTiming != null ? System.nanoTime() : 0L;
++            try {
++                blockstate.tick(this, p_184113_, this.random);
++            } finally {
++                com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.endTick(youerObsTiming, youerObsStart);
++            }
+         }
+     }
+ 
+@@ -758,7 +_,22 @@
          p_8648_.tickCount++;
          this.getProfiler().push(() -> BuiltInRegistries.ENTITY_TYPE.getKey(p_8648_.getType()).toString());
          profilerfiller.incrementCounter("tickNonPassenger");
@@ -829,7 +800,15 @@
 +        // Neo: Permit cancellation of Entity#tick via EntityTickEvent.Pre
 +        if (!net.neoforged.neoforge.event.EventHooks.fireEntityTickPre(p_8648_).isCanceled()) {
 +            long youerStart = this.youerChunkProfiler.startUnit(); // Youer - per-chunk cost sampling
-+            p_8648_.tick();
++            // Youer - observable-style per-entity attribution with sampled stacks
++            com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.Timing youerObsTiming =
++                    com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.beginEntityTick(p_8648_);
++            long youerObsStart = youerObsTiming != null ? System.nanoTime() : 0L;
++            try {
++                p_8648_.tick();
++            } finally {
++                com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.endTick(youerObsTiming, youerObsStart);
++            }
 +            p_8648_.postTick(); // CraftBukkit
 +            net.neoforged.neoforge.event.EventHooks.fireEntityTickPost(p_8648_);
 +            this.youerChunkProfiler.recordEntity(p_8648_.chunkPosition().toLong(), youerStart); // Youer - attribute the cost to the current chunk
@@ -837,10 +816,20 @@
          this.getProfiler().pop();
  
          for (Entity entity : p_8648_.getPassengers()) {
-@@ -776,22 +_,42 @@
+@@ -775,23 +_,51 @@
+             ProfilerFiller profilerfiller = this.getProfiler();
              profilerfiller.push(() -> BuiltInRegistries.ENTITY_TYPE.getKey(p_8664_.getType()).toString());
              profilerfiller.incrementCounter("tickPassenger");
-             p_8664_.rideTick();
+-            p_8664_.rideTick();
++            // Youer - observable-style per-entity attribution with sampled stacks
++            com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.Timing youerObsTiming =
++                    com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.beginEntityTick(p_8664_);
++            long youerObsStart = youerObsTiming != null ? System.nanoTime() : 0L;
++            try {
++                p_8664_.rideTick();
++            } finally {
++                com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.endTick(youerObsTiming, youerObsStart);
++            }
 +            p_8664_.postTick(); // CraftBukkit
              profilerfiller.pop();
 -
@@ -1215,18 +1204,12 @@
          if (!explosion.interactsWithBlocks()) {
              explosion.clearToBlow();
          }
-@@ -1145,7 +_,14 @@
+@@ -1145,7 +_,8 @@
          while (!this.blockEvents.isEmpty()) {
              BlockEventData blockeventdata = this.blockEvents.removeFirst();
              if (this.shouldTickBlocksAt(blockeventdata.pos())) {
 -                if (this.doBlockEvent(blockeventdata)) {
-+                long pgEvent = PulseGrasp.isGrasping() ? System.nanoTime() : 0L;
 +                boolean pgHandled = this.doBlockEvent(blockeventdata);
-+                if (pgEvent != 0) {
-+                    // the registry lookup must stay inside the guard: block events fire every tick,
-+                    // and doing the lookup unconditionally would cost every server forever
-+                    PulseGrasp.recordBlockEventPulse(BuiltInRegistries.BLOCK.getKey(blockeventdata.block()).toString(), pgEvent);
-+                }
 +                if (pgHandled) {
                      this.server
                          .getPlayerList()

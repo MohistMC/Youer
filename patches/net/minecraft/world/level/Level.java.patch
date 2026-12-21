@@ -5,8 +5,8 @@
  
  import com.google.common.collect.Lists;
 +import com.mohistmc.youer.YouerConfig;
++import com.mohistmc.youer.api.ServerAPI;
 +import com.mohistmc.youer.api.event.block.SetBlockEvent;
-+import com.mohistmc.youer.feature.pulsegrasp.PulseGrasp;
 +import com.mohistmc.youer.feature.ban.bans.BanBlock;
  import com.mojang.serialization.Codec;
 +import it.unimi.dsi.fastutil.objects.Object2LongOpenHashMap;
@@ -736,18 +736,20 @@
          if (!this.pendingBlockEntityTickers.isEmpty()) {
              this.blockEntityTickers.addAll(this.pendingBlockEntityTickers);
              this.pendingBlockEntityTickers.clear();
-@@ -506,7 +_,15 @@
+@@ -506,7 +_,16 @@
              if (tickingblockentity.isRemoved()) {
                  iterator.remove();
              } else if (flag && this.shouldTickBlocksAt(tickingblockentity.getPos())) {
-+                long beStart = PulseGrasp.isGrasping() ? System.nanoTime() : 0L;
-                 tickingblockentity.tick();
-+                if (beStart != 0L) {
-+                    // Youer - read the position once instead of three more times
-+                    BlockPos youerBePos = tickingblockentity.getPos();
-+                    PulseGrasp.recordBlockEntityPulse(tickingblockentity.getType(), System.nanoTime() - beStart,
-+                            this.dimension().location().toString(),
-+                            youerBePos.getX(), youerBePos.getY(), youerBePos.getZ());
+-                tickingblockentity.tick();
++                // Youer - observable-style per-block-entity attribution with sampled stacks
++                com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.Timing youerObsTiming =
++                        ServerAPI.hasMod("observable") ? null
++                                : com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.beginBlockEntityTick(tickingblockentity, this);
++                long youerObsStart = youerObsTiming != null ? System.nanoTime() : 0L;
++                try {
++                    tickingblockentity.tick();
++                } finally {
++                    com.mohistmc.youer.feature.pulsegrasp.ObservableProfiler.endTick(youerObsTiming, youerObsStart);
 +                }
              }
          }

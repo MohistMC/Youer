@@ -27,8 +27,11 @@ import org.bukkit.Bukkit;
  */
 public class PulseGrasp {
 
-    /** Every run lasts exactly this long. */
+    /** Default run length; the command can override it with a custom duration. */
     public static final long GRASP_DURATION_MS = 30_000L;
+    /** Bounds for a custom duration passed to /pulsegrasp start. */
+    public static final long MIN_DURATION_MS = 5_000L;
+    public static final long MAX_DURATION_MS = 600_000L;
     /**
      * Runs have to be spaced out because the report service accepts one upload per minute per IP.
      * A 30s run uploads at t+30, so a 60s gap between starts puts uploads exactly 60s apart.
@@ -45,6 +48,11 @@ public class PulseGrasp {
     private volatile boolean grasping = false;
     private long graspStartMs;
     private long lastStartMs;
+    private volatile long graspDurationMs = GRASP_DURATION_MS;
+
+    /** Vanilla profiler collector attached for the duration of a run; read once at stop. */
+    private volatile net.minecraft.util.profiling.ActiveProfiler profilerCollector;
+    private volatile net.minecraft.util.profiling.ProfileResults profilerResults;
 
     // Who ran /pulsegrasp start; the run ends by itself, so there is no separate stopper.
     private String startName;
@@ -56,6 +64,7 @@ public class PulseGrasp {
     private final SystemProfiler systemProfiler = new SystemProfiler();
     private final MethodSampler methodSampler = new MethodSampler();
     private final AsyncProfiler asyncProfiler = new AsyncProfiler();
+    private final ObservableProfiler observableProfiler = ObservableProfiler.instance();
 
     // Set only when a player started the run; console runs show no progress at all.
     private volatile String progressUuid;
@@ -71,6 +80,15 @@ public class PulseGrasp {
         return instance.grasping;
     }
 
+    /**
+     * The vanilla profiler collector attached to {@code MinecraftServer.profiler} during a run.
+     * Never returns {@code null}: the patched call site tees it unconditionally while grasping.
+     */
+    public static net.minecraft.util.profiling.ProfilerFiller profilerFiller() {
+        net.minecraft.util.profiling.ActiveProfiler collector = instance.profilerCollector;
+        return collector != null ? collector : net.minecraft.util.profiling.InactiveProfiler.INSTANCE;
+    }
+
     /** Run length in whole seconds, for user-facing messages. */
     public static long durationSeconds() {
         return GRASP_DURATION_MS / 1000;
@@ -82,18 +100,43 @@ public class PulseGrasp {
     }
 
     /**
-     * Start a fixed-length run. Returns false when a run is already in progress or the cooldown has
-     * not elapsed yet, so the caller can say which of the two it was.
+     * Start a run with the default length. Returns false when a run is already in progress or the
+     * cooldown has not elapsed yet, so the caller can say which of the two it was.
      * {@code uuid} is "none" for non-players, which disables progress.
      */
     public static boolean start(String name, String uuid) {
-        return instance.startGrasp(name, uuid);
+        return start(name, uuid, GRASP_DURATION_MS);
     }
 
-    private synchronized boolean startGrasp(String name, String uuid) {
+    /** Start a run with a custom length in milliseconds, clamped to {@link #MIN_DURATION_MS}..{@link #MAX_DURATION_MS}. */
+    public static boolean start(String name, String uuid, long durationMs) {
+        return instance.startGrasp(name, uuid, Math.max(MIN_DURATION_MS, Math.min(MAX_DURATION_MS, durationMs)));
+    }
+
+    /** End the current run now instead of waiting for its duration. */
+    public static boolean stop() {
+        return instance.stopGraspAndDiagnose();
+    }
+
+    /** Maximum length accepted by the command, in seconds. */
+    public static long maxDurationSeconds() {
+        return MAX_DURATION_MS / 1000L;
+    }
+
+    /** Minimum length accepted by the command, in seconds. */
+    public static long minDurationSeconds() {
+        return MIN_DURATION_MS / 1000L;
+    }
+
+    private synchronized boolean startGrasp(String name, String uuid, long durationMs) {
         if (grasping || cooldownRemainingSeconds() > 0) return false;
         joinDiagnoseThread(); // wait for the previous report to be read out
         grasping = true;
+        graspDurationMs = durationMs;
+        profilerResults = null;
+        net.minecraft.server.MinecraftServer server = net.minecraft.server.MinecraftServer.getServer();
+        profilerCollector = server == null ? null
+                : new net.minecraft.util.profiling.ActiveProfiler(net.minecraft.Util.timeSource, server::getTickCount, false);
         graspStartMs = System.currentTimeMillis();
         lastStartMs = graspStartMs;
         startName = name;
@@ -107,6 +150,7 @@ public class PulseGrasp {
         methodSampler.start(serverThreadId(), tickProfiler);
         asyncProfiler.reset();
         asyncProfiler.start(Thread.currentThread().getName());
+        observableProfiler.start(server);
 
         Thread timer = new Thread(this::countdown, "PulseGrasp-Timer");
         timer.setDaemon(true);
@@ -128,7 +172,7 @@ public class PulseGrasp {
 
     /** Ticks the countdown, refreshes the action bar, then ends the run when the time is up. */
     private void countdown() {
-        long deadline = graspStartMs + GRASP_DURATION_MS;
+        long deadline = graspStartMs + graspDurationMs;
         try {
             while (grasping) {
                 showProgress();
@@ -150,15 +194,15 @@ public class PulseGrasp {
         String uuid = progressUuid;
         if (uuid == null || !grasping) return;
         long elapsed = System.currentTimeMillis() - graspStartMs;
-        long remainingSec = Math.max(0, (GRASP_DURATION_MS - elapsed + 999) / 1000);
+        long remainingSec = Math.max(0, (graspDurationMs - elapsed + 999) / 1000);
         String bar = progressBar(elapsed);
         String ticks = String.valueOf(getTickCount());
         withPlayer(uuid, player -> player.sendActionBar(I18n.as("pulsegrasp.progress",
                 bar, String.valueOf(remainingSec), ticks)));
     }
 
-    private static String progressBar(long elapsedMs) {
-        long filled = Math.max(0, Math.min(PROGRESS_BAR_LENGTH, elapsedMs * PROGRESS_BAR_LENGTH / GRASP_DURATION_MS));
+    private String progressBar(long elapsedMs) {
+        long filled = Math.max(0, Math.min(PROGRESS_BAR_LENGTH, elapsedMs * PROGRESS_BAR_LENGTH / graspDurationMs));
         return "§a" + "■".repeat((int) filled) + "§7" + "□".repeat(PROGRESS_BAR_LENGTH - (int) filled);
     }
 
@@ -167,14 +211,24 @@ public class PulseGrasp {
      * Upload runs on its own thread because the next start joins the diagnose thread,
      * so a slow network must not be part of it.
      */
-    private synchronized void stopGraspAndDiagnose() {
-        if (!grasping) return;
+    private synchronized boolean stopGraspAndDiagnose() {
+        if (!grasping) return false;
         grasping = false;
         progressUuid = null;
+        net.minecraft.util.profiling.ActiveProfiler collector = this.profilerCollector;
+        if (collector != null) {
+            try {
+                this.profilerResults = collector.getResults();
+            } catch (Throwable t) {
+                Bukkit.getLogger().warning("[PulseGrasp] failed to read vanilla profiler results: " + t);
+            }
+            this.profilerCollector = null;
+        }
         packetProfiler.stop();
         systemProfiler.stop();
         methodSampler.stop();
         asyncProfiler.stop();
+        observableProfiler.stop();
         String requester = startUuid;
         diagnoseThread = new Thread(() -> {
             Report report = diagnose();
@@ -184,6 +238,7 @@ public class PulseGrasp {
         }, "PulseGrasp-Diagnose");
         diagnoseThread.setDaemon(true); // don't block server shutdown
         diagnoseThread.start();
+        return true;
     }
 
     private void joinDiagnoseThread() {
@@ -491,8 +546,6 @@ public class PulseGrasp {
         String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
 
         JsonObject root = new JsonObject();
-        root.addProperty("system", "PulseGrasp");
-        root.addProperty("durationMs", durationMs);
         root.addProperty("durationSeconds", durationMs / 1000);
 
         JsonObject recordedBy = new JsonObject();
@@ -515,11 +568,19 @@ public class PulseGrasp {
             root.add(entry.getKey(), entry.getValue());
         }
 
+        // The phase meridians now come from the vanilla ProfilerFiller tree instead of hand-written
+        // feelPulse hooks. Overwrite the old (now empty) section and expose the full tree as well.
+        net.minecraft.util.profiling.ProfileResults profilerSnapshot = this.profilerResults;
+        root.add("meridians", ProfilerFillerExport.meridians(profilerSnapshot));
+        // observable port: per-entity / per-block tick attribution + sampled stacks
+        // observable_web-compatible Profile: entities/blocks/ticks/traces, feed straight into the web UI
+        root.add("observableProfile", observableProfiler.profileJson());
+
         root.add("worldTickTimes", buildWorldTickTimes());
 
         JsonObject diagnosis = buildDiagnosis(durationMs,
                 tickData.getAsJsonObject("tickStats"),
-                tickData.getAsJsonArray("worstTicks"));
+                tickProfiler.worstTicksForDiagnosis());
         root.add("diagnosis", diagnosis);
 
         // packet data — built once, used by both the block-entity merge and the network section
@@ -728,9 +789,6 @@ public class PulseGrasp {
                 accumulate(t.getAsJsonArray("blockEntityTypes"), blockEntityAgg);
             }
         }
-        d.add("slowTickPhases", topList(phaseAgg, slowTickTotalNanos, 10));
-        d.add("slowTickEntityTypes", topList(entityAgg, slowTickTotalNanos, 10));
-        d.add("slowTickBlockEntityTypes", topList(blockEntityAgg, slowTickTotalNanos, 10));
 
         // the composition of an average tick, as segments that add up to its real duration
         d.add("tickBudget", tickProfiler.sessionBudget());
@@ -793,11 +851,6 @@ public class PulseGrasp {
             summary.append("这类负载删掉「最重的那个」几乎无效，应按总量削减：")
                     .append("实体数量/密度、方块实体规模（注意 Create 传送带与物品仓数量），")
                     .append("或减少同时加载的区块/视距。");
-            d.addProperty("diffuseEntityKindPercent", String.format("%.2f", entityKindShare));
-            d.addProperty("diffuseBlockEntityKindPercent", String.format("%.2f", blockEntityKindShare));
-            d.addProperty("diffuseTopOwnerPercent", String.format("%.4f", concentration));
-            d.addProperty("diffuseDominantKind", domKind != null ? domKind : "");
-            d.addProperty("diffuseDominantKindPercent", String.format("%.2f", domKindShare));
         } else if (slowPct >= 5) {
             verdict = "OVERALL_LOAD";
             summary.append("主因倾向整体负载过高：").append(String.format("%.1f", slowPct))
@@ -806,7 +859,7 @@ public class PulseGrasp {
             verdict = "TRANSIENT_SPIKE";
             summary.append("主因倾向偶发抖动：平均 MSPT ").append(String.format("%.2f", avg))
                     .append("ms 正常，但出现 ").append(slow).append(" 次超过 50ms 的慢 tick（P99=")
-                    .append(String.format("%.2f", p99)).append("ms）。请查看「慢 tick 成因证据」里聚合出的阶段/实体。");
+                    .append(String.format("%.2f", p99)).append("ms）。请查看「MSPT 构成拆解」与「总排名」。");
         } else if (avg < 50) {
             verdict = "HEALTHY";
             summary.append("未发现明显瓶颈：平均 MSPT ").append(String.format("%.2f", avg)).append("ms，无慢 tick。");
@@ -819,17 +872,12 @@ public class PulseGrasp {
         d.addProperty("verdict", verdict);
         d.addProperty("summary", summary.toString());
 
-        // natural-spawn evidence; the per-chunk breakdown is the naturalSpawnHeatmap section
+        // natural-spawn evidence; the web report exposes it as the spawner segment in the tick budget
         double spawnMs = tickProfiler.naturalSpawnTotalNanos() / 1_000_000.0;
         double spawnShare = durationMs > 0 ? spawnMs * 100.0 / durationMs : 0;
-        JsonObject spawner = new JsonObject();
-        spawner.addProperty("totalMs", String.format("%.2f", spawnMs));
-        spawner.addProperty("shareOfWallTimePercent", String.format("%.2f", spawnShare));
-        spawner.addProperty("perSecondMs", String.format("%.2f", durationMs > 0 ? spawnMs / (durationMs / 1000.0) : 0));
-        d.add("naturalSpawn", spawner);
         if (spawnShare >= 10) {
             summary.append(" 其中自然生成（spawner）占墙钟 ").append(String.format("%.1f", spawnShare))
-                    .append("%，逐区块热点见 naturalSpawnHeatmap。");
+                    .append("%，见「MSPT 构成拆解」中的 spawner 阶段。");
             d.addProperty("summary", summary.toString());
         }
         return d;

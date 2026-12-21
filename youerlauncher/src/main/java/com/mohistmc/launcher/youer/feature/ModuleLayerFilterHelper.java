@@ -18,12 +18,18 @@
 
 package com.mohistmc.launcher.youer.feature;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.lang.module.ModuleDescriptor;
+import java.lang.reflect.Field;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
 import java.lang.reflect.Method;
 import java.lang.reflect.Proxy;
+import java.util.ArrayDeque;
 import java.util.Arrays;
+import java.util.Deque;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -35,12 +41,99 @@ public final class ModuleLayerFilterHelper {
 
     private static final String DROPS = "youer.modLayerDrops";
     private static final String EXPORT_DROPS = "youer.modLayerExportDrops";
+    private static final String[] GAME_MODULES = {"neoforge", "minecraft"};
+    private static final MethodHandle ADD_READS = createAddReads();
 
     private ModuleLayerFilterHelper() {
     }
 
+    private static MethodHandle createAddReads() {
+        try {
+            Field theUnsafe = sun.misc.Unsafe.class.getDeclaredField("theUnsafe");
+            theUnsafe.setAccessible(true);
+            sun.misc.Unsafe unsafe = (sun.misc.Unsafe) theUnsafe.get(null);
+            MethodHandles.lookup().ensureInitialized(MethodHandles.Lookup.class);
+            Field implLookup = MethodHandles.Lookup.class.getDeclaredField("IMPL_LOOKUP");
+            Object base = unsafe.staticFieldBase(implLookup);
+            long offset = unsafe.staticFieldOffset(implLookup);
+            MethodHandles.Lookup lookup = (MethodHandles.Lookup) unsafe.getObject(base, offset);
+            return lookup.findVirtual(Module.class, "implAddReads", MethodType.methodType(void.class, Module.class));
+        } catch (Throwable t) {
+            System.err.println("[ModuleLayerFilter] cannot access Module.implAddReads: " + t);
+            return null;
+        }
+    }
+
     public static Object[] filter(Object[] jars) {
         return adjustExports(dropModules(jars));
+    }
+
+    /**
+     * Youer compiles the Paper patched Brigadier classes and the game classes into the
+     * {@code neoforge} and {@code minecraft} modules of the game layer. Libraries nested
+     * in mods are defined as modules of the plugin layer, which only reads its parent
+     * layers, so an automatic library module cannot see those classes and fails with an
+     * {@code IllegalAccessError} even though the class loader of the plugin layer falls
+     * back to the game layer.
+     * <p>
+     * Adding a read edge from every module of the game layer and its parents to the game
+     * modules restores the visibility those libraries expect from the boot layer.
+     */
+    public static void afterLayerDefined(ModuleLayer layer) {
+        Set<ModuleLayer> layers = new HashSet<>();
+        Deque<ModuleLayer> queue = new ArrayDeque<>();
+        queue.add(layer);
+        while (!queue.isEmpty()) {
+            ModuleLayer current = queue.poll();
+            if (current == null || !layers.add(current)) {
+                continue;
+            }
+            queue.addAll(current.parents());
+        }
+        for (String name : GAME_MODULES) {
+            Module target = null;
+            for (ModuleLayer current : layers) {
+                Optional<Module> module = current.findModule(name);
+                if (module.isPresent()) {
+                    target = module.get();
+                    break;
+                }
+            }
+            if (target != null) {
+                addReads(layers, target);
+            }
+        }
+    }
+
+    private static void addReads(Set<ModuleLayer> layers, Module target) {
+        if (ADD_READS == null) {
+            return;
+        }
+        for (ModuleLayer layer : layers) {
+            for (Module module : layer.modules()) {
+                if (module == target || skips(module)) {
+                    continue;
+                }
+                if (!module.canRead(target)) {
+                    try {
+                        ADD_READS.invoke(module, target);
+                    } catch (Throwable t) {
+                        System.err.println("[ModuleLayerFilter] cannot make '" + module.getName()
+                            + "' read '" + target.getName() + "': " + t);
+                        continue;
+                    }
+                    if (Boolean.getBoolean("youer.debug")) {
+                        System.out.println("[ModuleLayerFilter] module '" + module.getName()
+                            + "' now reads '" + target.getName() + "'");
+                    }
+                }
+            }
+        }
+    }
+
+    private static boolean skips(Module module) {
+        String name = module.getName();
+        return name.startsWith("java.") || name.startsWith("jdk.");
     }
 
     private static Object[] dropModules(Object[] jars) {

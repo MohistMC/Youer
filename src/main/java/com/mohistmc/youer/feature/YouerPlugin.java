@@ -110,7 +110,7 @@ public class YouerPlugin {
             commands.put("entitylimits", new EntityLimitsCommands("entitylimits"));
         }
         if (CommandsConfig.INSTANCE.enable("blockentitylimits.enable")) {
-            commands.put("blockentitylimits", new BlockEntityLimitsCommands("blockentitylimits"));
+            commands.put("belimits", new BlockEntityLimitsCommands("belimits"));
         }
         if (CommandsConfig.INSTANCE.enable("deepseek.enable")) {
             commands.put("deepseek", new DeepseekCommand("deepseek"));

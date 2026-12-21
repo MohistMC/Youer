@@ -1,6 +1,7 @@
 package com.mohistmc.youer.feature.blockentitylimits;
 
 import com.mohistmc.youer.api.WorldAPI;
+import com.mohistmc.youer.util.I18n;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -8,24 +9,23 @@ import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.level.ChunkHolder;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.entity.BlockEntity;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.chunk.LevelChunk;
 import org.bukkit.Bukkit;
 import org.bukkit.World;
 
 /**
- * Runtime side of the per-chunk block entity limit: keeps one immutable {@link BlockEntityLimitsTable} per world
- * and bumps a version whenever the config changes so chunks refresh lazily.
- *
- * <p>Nothing here is called from the tick path: chunks only read their own frozen flag.</p>
- *
- * @author Mgazul
+ * Runtime for per-chunk block entity limits.
  */
 public final class BlockEntityLimits {
 
@@ -33,7 +33,6 @@ public final class BlockEntityLimits {
 
     private final BlockEntityLimitsConfig config;
     private final AtomicInteger version = new AtomicInteger();
-    /** Keyed by world name, never by {@link Level}: holding a level reference would pin an unloaded world. */
     private final Map<String, BlockEntityLimitsTable> tables = new ConcurrentHashMap<>();
 
     private BlockEntityLimits(BlockEntityLimitsConfig config) {
@@ -96,8 +95,7 @@ public final class BlockEntityLimits {
     }
 
     /**
-     * Re-reads the config, invalidates every cached table and rebuilds the counters of all loaded chunks.
-     * O(total block entities) but only ever runs on an admin command.
+     * Reloads config and rebuilds counts for all loaded chunks.
      */
     public void reload() {
         this.config.reloadConfig();
@@ -109,7 +107,7 @@ public final class BlockEntityLimits {
     }
 
     /**
-     * Called on freeze/resume transitions only, for logging.
+     * Logs freeze/resume transitions.
      */
     public void onChunkStateChanged(Level level, ChunkPos pos, boolean frozen) {
         if (!this.config.log()) {
@@ -122,11 +120,45 @@ public final class BlockEntityLimits {
     }
 
     /**
-     * Iterates the fully loaded chunks of a world without allocating Bukkit chunk wrappers.
+     * Returns true if placing the block would exceed the per-chunk limit. Ops bypass this check.
+     */
+    public static boolean denyPlacement(ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state) {
+        BlockEntityLimits limits = INSTANCE;
+        if (limits == null || !limits.config.preventPlace() || !state.hasBlockEntity() || player.getBukkitEntity().isOp()) {
+            return false;
+        }
+        BlockEntityLimitsTable table = limits.table(level);
+        if (table.isEmpty()) {
+            return false;
+        }
+        BlockEntity existing = level.getBlockEntity(pos);
+        for (int i = 0, size = table.size(); i < size; i++) {
+            BlockEntityType<?> type = table.typeAt(i);
+            if (!type.isValid(state)) {
+                continue;
+            }
+            // Replacing the same type keeps the count unchanged.
+            if (existing != null && existing.getType() == type) {
+                continue;
+            }
+            LevelChunk chunk = level.getChunkAt(pos);
+            int count = chunk.youer$countBlockEntityType(type);
+            int limit = table.limitAt(i);
+            if (count >= limit) {
+                player.getBukkitEntity().sendMessage(
+                        I18n.as("blockentitylimits.place.denied", table.nameAt(i), limit));
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Runs action for every fully loaded chunk of a world.
      */
     public static void forEachLoadedChunk(World world, Consumer<LevelChunk> action) {
         ServerLevel serverLevel = WorldAPI.getServerLevel(world);
-        for (ChunkHolder holder : serverLevel.getChunkSource().chunkMap.visibleChunkMap.values()) {
+        for (ChunkHolder holder : serverLevel.getChunkSource().chunkMap.updatingChunkMap.values()) {
             LevelChunk chunk = holder.getFullChunkNow();
             if (chunk != null) {
                 action.accept(chunk);

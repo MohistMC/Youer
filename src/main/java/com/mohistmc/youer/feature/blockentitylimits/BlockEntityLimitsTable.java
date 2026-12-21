@@ -4,13 +4,7 @@ import java.util.List;
 import net.minecraft.world.level.block.entity.BlockEntityType;
 
 /**
- * Immutable {@code BlockEntityType -> per chunk limit} snapshot for a single world.
- *
- * <p>Built once per world (and once more after every config reload), read on the block entity add/remove path
- * and never from the tick path, so plain arrays plus a linear {@link #indexOf(BlockEntityType)} scan (a handful
- * of reference compares) beat any hash map here.</p>
- *
- * @author Mgazul
+ * Immutable per-world snapshot of monitored block entity types and limits.
  */
 public final class BlockEntityLimitsTable {
 
@@ -29,12 +23,6 @@ public final class BlockEntityLimitsTable {
         this.resumeAt = resumeAt;
     }
 
-    /**
-     * @param types      monitored types
-     * @param names      registry names of {@code types}, kept for messages and the GUI
-     * @param limits     freeze threshold per type
-     * @param hysteresis resume once the count drops to {@code limit - hysteresis}
-     */
     public static BlockEntityLimitsTable of(List<BlockEntityType<?>> types, List<String> names, List<Integer> limits, int hysteresis) {
         int size = types.size();
         BlockEntityType<?>[] typeArray = types.toArray(new BlockEntityType<?>[0]);
@@ -74,7 +62,7 @@ public final class BlockEntityLimitsTable {
     }
 
     /**
-     * @return the index of {@code type}, or {@code -1} when the type is not monitored in this world
+     * Returns the index of type, or -1 if not monitored.
      */
     public int indexOf(BlockEntityType<?> type) {
         BlockEntityType<?>[] local = this.types;

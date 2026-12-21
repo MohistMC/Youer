@@ -94,6 +94,7 @@ public final class ModuleConflictResolver {
         BUNDLED_PACKAGES.clear();
         List<JarModule> boot = legacyModules(legacyClassPath);
         List<JarModule> game = gameModules(modFiles(args));
+        ModuleLayerFilter.install(legacyClassPath);
         if (boot.isEmpty() || game.isEmpty()) {
             return;
         }
@@ -116,7 +117,6 @@ public final class ModuleConflictResolver {
         if (duplicates.isEmpty() && EXPORT_DROPS.isEmpty() && MOD_LAYER_DROPS.isEmpty()) {
             return;
         }
-        ModuleLayerFilter.install(legacyClassPath);
 
         Set<JarModule> modDuplicates = new LinkedHashSet<>();
         for (Set<JarModule> copies : duplicates.values()) {

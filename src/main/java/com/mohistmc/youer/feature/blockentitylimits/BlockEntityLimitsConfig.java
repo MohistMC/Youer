@@ -5,27 +5,14 @@ import java.io.File;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 /**
- * {@code youer-config/blockentitylimits.yml}
- *
- * <pre>
- * default:
- *   minecraft:hopper: 64
- * world:
- *   world:
- *     minecraft:hopper: 128
- * hysteresis: 0
- * log: false
- * </pre>
- *
- * <p>The parsed result is cached as plain maps, so the hot path never touches YAML or builds strings.</p>
- *
- * @author Mgazul
+ * Config for {@code youer-config/blockentitylimits.yml}.
  */
 public class BlockEntityLimitsConfig extends YouerPluginConfig {
 
@@ -36,20 +23,22 @@ public class BlockEntityLimitsConfig extends YouerPluginConfig {
             "its limit, every block entity of that chunk stops ticking.",
             "Saves, block updates, container interaction and redstone keep working normally.",
             "",
-            "default:",
-            "  <type>: <limit>        Limits used by every world without its own section.",
+            "global:",
+            "  <type>: <limit>        Global limits applied to all worlds.",
             "world:",
             "  <world name>:",
-            "    <type>: <limit>      Replaces 'default' for that world (not merged).",
+            "    <type>: <limit>      Overrides 'global' for that world (other types inherit global).",
             "hysteresis: 0            Ticking resumes only after the count drops to",
             "                         limit - hysteresis. 0 resumes immediately.",
             "log: false               Log freeze / resume transitions to the console.",
+            "prevent_place: true      Block placing a block when its block entity type",
+            "                         has reached the per-chunk limit; player is warned.",
             "",
             "<type> is the block entity type id, e.g. minecraft:hopper, minecraft:furnace.",
             "",
             "Example (uncomment to use):",
             "",
-            "default:",
+            "global:",
             "  minecraft:hopper: 64",
             "  minecraft:furnace: 32",
             "world:",
@@ -63,6 +52,7 @@ public class BlockEntityLimitsConfig extends YouerPluginConfig {
     private volatile Map<String, Map<String, Integer>> worldLimits = Map.of();
     private volatile int hysteresis;
     private volatile boolean log;
+    private volatile boolean preventPlace;
 
     public BlockEntityLimitsConfig(File file) {
         super(file);
@@ -70,7 +60,7 @@ public class BlockEntityLimitsConfig extends YouerPluginConfig {
             this.yaml.options().setHeader(HEADER);
             save();
         } else if (hasLegacyHeader()) {
-            // Older builds wrote a bilingual header; refresh it once so existing installs get the English one
+            // Refresh the old bilingual header once
             this.yaml.options().setHeader(HEADER);
             save();
         }
@@ -96,11 +86,19 @@ public class BlockEntityLimitsConfig extends YouerPluginConfig {
     }
 
     /**
-     * @return the effective limits for a world: its own section when present, otherwise {@code default}
+     * Returns global limits merged with world-specific overrides.
      */
     public Map<String, Integer> getLimits(String worldName) {
-        Map<String, Integer> limits = this.worldLimits.get(worldName);
-        return limits != null ? limits : this.defaultLimits;
+        Map<String, Integer> world = this.worldLimits.get(worldName);
+        if (world == null || world.isEmpty()) {
+            return this.defaultLimits;
+        }
+        if (this.defaultLimits.isEmpty()) {
+            return world;
+        }
+        Map<String, Integer> merged = new LinkedHashMap<>(this.defaultLimits);
+        merged.putAll(world);
+        return merged;
     }
 
     public boolean isEmpty() {
@@ -115,8 +113,18 @@ public class BlockEntityLimitsConfig extends YouerPluginConfig {
         return this.log;
     }
 
+    public boolean preventPlace() {
+        return this.preventPlace;
+    }
+
     public void setLimit(String worldName, String typeName, int limit) {
         this.yaml.set("world." + worldName + "." + typeName, limit);
+        save();
+        reloadRuntime();
+    }
+
+    public void setGlobalLimit(String typeName, int limit) {
+        this.yaml.set("global." + typeName, limit);
         save();
         reloadRuntime();
     }
@@ -128,8 +136,7 @@ public class BlockEntityLimitsConfig extends YouerPluginConfig {
     }
 
     /**
-     * Re-reads the file and lets the runtime refresh every cached table plus all loaded chunks, so a
-     * {@code /belimits set} takes effect immediately instead of on the next restart.
+     * Applies config changes to runtime and loaded chunks immediately.
      */
     private static void reloadRuntime() {
         BlockEntityLimits limits = BlockEntityLimits.INSTANCE;
@@ -139,14 +146,25 @@ public class BlockEntityLimitsConfig extends YouerPluginConfig {
     }
 
     /**
-     * Re-reads the file from disk. Called on reload and after every {@code set}/{@code remove}.
+     * Re-reads the file from disk.
      */
     public void reloadConfig() {
-        parse(YamlConfiguration.loadConfiguration(this.config));
+        YamlConfiguration loaded = YamlConfiguration.loadConfiguration(this.config);
+        loaded.options().setHeader(HEADER);
+        this.yaml = loaded;
+        parse(loaded);
     }
 
     private void parse(FileConfiguration source) {
-        Map<String, Integer> defaults = readSection(source.getConfigurationSection("default"));
+        Map<String, Integer> defaults = new LinkedHashMap<>();
+        ConfigurationSection defaultSection = source.getConfigurationSection("default");
+        if (defaultSection != null) {
+            defaults.putAll(readSection(defaultSection));
+        }
+        ConfigurationSection globalSection = source.getConfigurationSection("global");
+        if (globalSection != null) {
+            defaults.putAll(readSection(globalSection));
+        }
         Map<String, Map<String, Integer>> worlds = new HashMap<>();
         ConfigurationSection worldSection = source.getConfigurationSection("world");
         if (worldSection != null) {
@@ -161,6 +179,7 @@ public class BlockEntityLimitsConfig extends YouerPluginConfig {
         this.worldLimits = worlds;
         this.hysteresis = Math.max(0, source.getInt("hysteresis", 0));
         this.log = source.getBoolean("log", false);
+        this.preventPlace = source.getBoolean("prevent_place", true);
     }
 
     private static Map<String, Integer> readSection(ConfigurationSection section) {
@@ -171,7 +190,7 @@ public class BlockEntityLimitsConfig extends YouerPluginConfig {
         for (String key : section.getKeys(false)) {
             int limit = section.getInt(key, -1);
             if (limit >= 0) {
-                limits.put(key.trim(), limit);
+                limits.put(key.trim().toLowerCase(Locale.ROOT), limit);
             }
         }
         return limits;

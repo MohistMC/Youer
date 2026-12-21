@@ -889,12 +889,7 @@
                  this.finishMeasuringTaskExecutionTime();
                  if (flag) {
                      this.tickRateManager.endTickWork();
-@@ -710,34 +_,46 @@
- 
-                 this.profiler.pop();
-                 this.logFullTickTime();
--                this.endMetricsRecordingTick();
-+                // this.endMetricsRecordingTick(); // Purpur
+@@ -714,30 +_,42 @@
                  this.isReady = true;
                  JvmProfiler.INSTANCE.onServerTick(this.smoothedTickTimeMillis);
              }
@@ -1021,7 +1016,7 @@
          }
      }
  
-@@ -900,33 +_,65 @@
+@@ -900,24 +_,47 @@
  
      public void tickServer(BooleanSupplier p_129871_) {
          long i = Util.getNanos();
@@ -1072,10 +1067,9 @@
 +        new com.destroystokyo.paper.event.server.ServerTickEndEvent(this.tickCount, ((double)(endTime - lastTick) / 1000000D), remaining).callEvent();
 +        // Paper end - Server Tick Events
          this.profiler.push("tallying");
-+        PulseGrasp.feelPulse("tallying");
          long j = Util.getNanos() - i;
          int k = this.tickCount % 100;
-         this.aggregatedTickTimesNanos = this.aggregatedTickTimesNanos - this.tickTimesNanos[k];
+@@ -925,8 +_,15 @@
          this.aggregatedTickTimesNanos += j;
          this.tickTimesNanos[k] = j;
          this.smoothedTickTimeMillis = this.smoothedTickTimeMillis * 0.8F + (float)j / (float)TimeUtil.NANOSECONDS_PER_MILLISECOND * 0.19999999F;
@@ -1086,7 +1080,6 @@
 +        this.tickTimes60s.add(this.tickCount, j);
 +        // Paper end - Add tick times API and /mspt command
          this.profiler.pop();
-+        PulseGrasp.pulseComplete();
 +        PulseGrasp.markTick(j); // Youer - pass the real measured tick time (nanos) for precise MSPT stats
 +        org.spigotmc.WatchdogThread.tick(); // Spigot
 +        EventHooks.fireServerTickPost(p_129871_, this);
@@ -1135,7 +1128,7 @@
              ObjectArrayList<GameProfile> objectarraylist = new ObjectArrayList<>(j);
              int k = Mth.nextInt(this.random, 0, list.size() - j);
  
-@@ -992,19 +_,81 @@
+@@ -992,19 +_,78 @@
  
      public void tickChildren(BooleanSupplier p_129954_) {
          this.getPlayerList().getPlayers().forEach(p_341570_ -> p_341570_.connection.suspendFlushing());
@@ -1166,14 +1159,11 @@
 +        // Paper end - Folia scheduler API
 +        // Youer end
 +        io.papermc.paper.adventure.providers.ClickCallbackProviderImpl.CALLBACK_MANAGER.handleQueue(this.tickCount); // Paper
-+        PulseGrasp.feelPulse("commandFunctions");
          this.profiler.push("commandFunctions");
          this.getFunctions().tick();
-+        PulseGrasp.pulseComplete();
          this.profiler.popPush("levels");
 -
 -        for (ServerLevel serverlevel : this.getAllLevels()) {
-+        PulseGrasp.feelPulse("levels");
 +        // Run tasks that are waiting on processing
 +        while (!processQueue.isEmpty()) {
 +            processQueue.remove().run();
@@ -1220,7 +1210,7 @@
  
              try {
                  serverlevel.tick(p_129954_);
-@@ -1013,16 +_,24 @@
+@@ -1013,16 +_,19 @@
                  serverlevel.fillReportDetails(crashreport);
                  throw new ReportedException(crashreport);
              }
@@ -1231,34 +1221,17 @@
 +            perWorldTickTimes.computeIfAbsent(serverlevel.dimension(), k -> new long[100])[this.tickCount % 100] = Util.getNanos() - tickStart;
          }
 +        this.isIteratingOverLevels = false; // Paper - Throw exception on world create while being ticked
-+        PulseGrasp.pulseComplete(); // levels
  
-+        PulseGrasp.feelPulse("connection");
          this.profiler.popPush("connection");
          this.getConnection().tick();
-+        PulseGrasp.pulseComplete();
-+        PulseGrasp.feelPulse("players");
          this.profiler.popPush("players");
          this.playerList.tick();
 -        if (SharedConstants.IS_RUNNING_IN_IDE && this.tickRateManager.runsNormally()) {
-+        PulseGrasp.pulseComplete();
 +        if (GameTestHooks.isGametestEnabled() && this.tickRateManager.runsNormally()) {
              GameTestTicker.SINGLETON.tick();
          }
  
-@@ -1032,6 +_,7 @@
-             this.tickables.get(i).run();
-         }
- 
-+        PulseGrasp.feelPulse("send_chunks");
-         this.profiler.popPush("send chunks");
- 
-         for (ServerPlayer serverplayer : this.playerList.getPlayers()) {
-@@ -1040,14 +_,21 @@
-         }
- 
-         this.profiler.pop();
-+        PulseGrasp.pulseComplete();
+@@ -1043,11 +_,17 @@
      }
  
      private void synchronizeTime(ServerLevel p_276371_) {
@@ -1561,14 +1534,19 @@
      public void dumpServerProperties(Path p_177911_) throws IOException {
      }
  
-@@ -1808,6 +_,7 @@
-     }
+@@ -1824,6 +_,12 @@
+         }
  
-     private void startMetricsRecordingTick() {
-+        if (true) return;
-         if (this.willStartRecordingMetrics) {
-             this.metricsRecorder = ActiveMetricsRecorder.createStarted(
-                 new ServerMetricsSamplersProvider(Util.timeSource, this.isDedicatedServer()),
+         this.profiler = SingleTickProfiler.decorateFiller(this.metricsRecorder.getProfiler(), SingleTickProfiler.createTickProfiler("Server"));
++        // Youer - attach PulseGrasp's own ActiveProfiler for the duration of a run, so the vanilla
++        // push/pop tree is collected without any per-phase PulseGrasp hooks in patched classes.
++        if (com.mohistmc.youer.feature.pulsegrasp.PulseGrasp.isGrasping()) {
++            this.profiler = ProfilerFiller.tee(this.profiler,
++                    com.mohistmc.youer.feature.pulsegrasp.PulseGrasp.profilerFiller());
++        }
+         this.metricsRecorder.startTick();
+         this.profiler.startTick();
+     }
 @@ -1875,6 +_,10 @@
          return this.worldData;
      }

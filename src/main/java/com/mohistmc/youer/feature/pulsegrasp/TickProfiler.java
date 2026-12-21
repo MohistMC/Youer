@@ -552,22 +552,13 @@ public class TickProfiler {
     JsonObject toJson(long totalDurationMs) {
         JsonObject root = new JsonObject();
         root.addProperty("graspedTicks", tickCount);
-        root.addProperty("avgTickTimeMs", tickCount > 0 ? String.format("%.2f", (double) totalDurationMs / tickCount) : "0");
 
         root.add("tickStats", buildTickStats(totalDurationMs));
-        root.add("worstTicks", buildWorstTicksJson());
         // carved times, so the phase ranking agrees with the tick budget
         root.add("meridians", buildSortedJsonArray(carvedPhaseTimes(), carvedPhaseCounts(), totalDurationMs));
 
         // the instance maps are keyed differently (UUID vs packed position) and neither key is
         // emitted — the coordinates come from the trace — so the report only needs the values
-        root.add("entityMeridians", buildEntityJsonArray(entityMeridianTimes, entityMeridianCounts,
-                key -> entityInstanceTraces.getOrDefault(key, Map.of()).values(), totalDurationMs,
-                (obj, trace, typeName) -> {
-                    obj.addProperty("uuid", ((EntityTrace) trace).uuid.toString());
-                    obj.addProperty("type", typeName);
-                }));
-
         root.add("blockEntityMeridians", buildEntityJsonArray(blockEntityMeridianTimes, blockEntityMeridianCounts,
                 key -> blockEntityInstanceTraces.getOrDefault(key, Long2ObjectMaps.emptyMap()).values(), totalDurationMs,
                 (obj, trace, typeName) -> {
@@ -575,7 +566,6 @@ public class TickProfiler {
                     obj.addProperty("world", trace.world());
                 }));
 
-        root.add("topOwners", buildTopOwnersJson(totalDurationMs));
 
         JsonArray vitalArray = new JsonArray();
         for (VitalSign vs : vitalSigns) {
@@ -587,13 +577,12 @@ public class TickProfiler {
             vitalArray.add(obj);
         }
         root.add("vitalSigns", vitalArray);
-        root.add("worldChunks", buildChunkJsonArray());
-        root.add("entityCounts", buildEntityCountJson());
-        root.add("playerTrails", buildPlayerTrailsJson(totalDurationMs));
-        root.add("chunkLoads", buildChunkLoadsJson());
-        root.add("naturalSpawnHeatmap", buildNaturalSpawnHeatmapJson());
-
         return root;
+    }
+
+    /** Worst ticks are needed by the diagnosis summary but are no longer part of the report payload. */
+    JsonArray worstTicksForDiagnosis() {
+        return buildWorstTicksJson();
     }
 
     /** Per-chunk natural-spawn cost grouped by dimension, hottest first (the heat map source). */
@@ -653,7 +642,6 @@ public class TickProfiler {
         JsonObject o = new JsonObject();
         o.addProperty("samples", tickCount);
         o.addProperty("measuredAvgMs", fmtMs(tickCount > 0 ? (double) tickNanosSum / tickCount : 0));
-        o.addProperty("measuredMinMs", fmtMs(tickCount > 0 && tickNanosMin != Long.MAX_VALUE ? tickNanosMin : 0));
         o.addProperty("measuredMaxMs", fmtMs(tickNanosMax));
         o.addProperty("slowTicks", slowTickCount);
         o.addProperty("slowTickThresholdMs", SLOW_TICK_THRESHOLD_NANOS / 1_000_000);
@@ -668,13 +656,9 @@ public class TickProfiler {
             perSecond.add(ticks);
         }
         o.addProperty("perSecondSamples", perSecond.size());
-        o.add("tpsPerSecond", perSecond);
 
         // The tick rate can be lowered at runtime, and then a low TPS is by design — recording it
         // stops the report sending someone hunting for a fault that does not exist.
-        o.addProperty("tickRate", String.format("%.1f", tickRate));
-        o.addProperty("frozen", frozen);
-        o.addProperty("sprinting", sprinting);
 
         // Where the second went: TPS x MSPT is the time actually spent inside ticks. The rest is a
         // wall-clock hole that tickBudget cannot see, because it only measures the inside of a tick.
@@ -682,26 +666,15 @@ public class TickProfiler {
         double actualTps = totalDurationMs > 0 ? tickCount * 1000.0 / totalDurationMs : 0;
         double tickMs = actualTps * mspt;
         double expectedTps = Math.min(tickRate, mspt > 0 ? 1000.0 / mspt : tickRate);
-        o.addProperty("tickOccupancyPercent", String.format("%.2f", tickMs / 10.0));
-        o.addProperty("expectedTps", String.format("%.2f", expectedTps));
-        o.addProperty("holeMsPerSecond", String.format("%.2f", Math.max(0, 1000.0 - tickMs)));
-        o.addProperty("occupancyVerdict", occupancyVerdict(actualTps, expectedTps, mspt));
 
         // The measured half of the hole: time the main thread spent waiting for async work, which
         // happens between ticks and therefore never shows up in MSPT.
-        o.addProperty("asyncWaitSamples", asyncWaitCount);
-        o.addProperty("asyncWaitAvgMs", asyncWaitCount > 0
-                ? String.format("%.3f", asyncWaitNanosSum / 1_000_000.0 / asyncWaitCount) : "0.000");
-        o.addProperty("asyncWaitMaxMs", String.format("%.3f", asyncWaitNanosMax / 1_000_000.0));
-        o.addProperty("asyncWaitShareOfWallTimePercent", totalDurationMs > 0
-                ? String.format("%.2f", asyncWaitNanosSum / 1_000_000.0 / totalDurationMs * 100) : "0.00");
 
         int n = Math.min(tickRingCount, TICK_RING_SIZE);
         if (n > 0) {
             long[] copy = new long[n];
             System.arraycopy(tickRing, 0, copy, 0, n);
             Arrays.sort(copy);
-            o.addProperty("windowSamples", n);
             o.addProperty("p50Ms", fmtMs(copy[percentileIndex(n, 0.50)]));
             o.addProperty("p95Ms", fmtMs(copy[percentileIndex(n, 0.95)]));
             o.addProperty("p99Ms", fmtMs(copy[percentileIndex(n, 0.99)]));

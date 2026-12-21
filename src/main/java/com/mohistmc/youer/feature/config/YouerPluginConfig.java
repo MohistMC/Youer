@@ -8,7 +8,7 @@ import org.bukkit.configuration.file.YamlConfiguration;
 public class YouerPluginConfig {
 
     public static final String CONFIG_FILE = "youer-config";
-    public final FileConfiguration yaml;
+    public FileConfiguration yaml;
     public final File config;
 
     public YouerPluginConfig(File file) {

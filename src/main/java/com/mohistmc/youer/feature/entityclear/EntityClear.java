@@ -299,7 +299,7 @@ public class EntityClear {
                     if (entity instanceof Item item && !shouldSkipItem(item.getItemStack(), YouerConfig.clear_item_whitelist)) {
                         size_item += item.getItemStack().getAmount();
                         if (YouerConfig.trash_enable) {
-                            EntityClearTrash.addItem(item.getItemStack());
+                            EntityClearTrash.addItem(item);
                         }
                         entity.remove();
                         size_stack++;
