@@ -1,12 +1,18 @@
 --- a/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
 +++ b/net/minecraft/server/network/ServerConfigurationPacketListenerImpl.java
-@@ -1,5 +_,6 @@
+@@ -1,10 +_,12 @@
  package net.minecraft.server.network;
  
 +import com.mohistmc.youer.util.ThreadUtils;
  import com.mojang.authlib.GameProfile;
  import com.mojang.logging.LogUtils;
  import java.util.List;
+ import java.util.Queue;
+ import java.util.concurrent.ConcurrentLinkedQueue;
++import java.util.concurrent.atomic.AtomicBoolean;
+ import javax.annotation.Nullable;
+ import net.minecraft.core.LayeredRegistryAccess;
+ import net.minecraft.network.Connection;
 @@ -32,10 +_,10 @@
  import net.minecraft.server.network.config.JoinWorldTask;
  import net.minecraft.server.network.config.ServerResourcePackConfigurationTask;
@@ -19,7 +25,15 @@
  import org.slf4j.Logger;
  
  public class ServerConfigurationPacketListenerImpl extends ServerCommonPacketListenerImpl implements ServerConfigurationPacketListener, TickablePacketListener {
-@@ -72,15 +_,32 @@
+@@ -48,6 +_,7 @@
+     private ClientInformation clientInformation;
+     @Nullable
+     private SynchronizeRegistriesTask synchronizeRegistriesTask;
++    private final AtomicBoolean configurationStarted = new AtomicBoolean();
+ 
+     public ServerConfigurationPacketListenerImpl(MinecraftServer p_294645_, Connection p_295787_, CommonListenerCookie p_302003_) {
+         super(p_294645_, p_295787_, p_302003_);
+@@ -72,15 +_,35 @@
      }
  
      public void startConfiguration() {
@@ -32,6 +46,9 @@
 +
 +    // Neo: Hide vanilla's startConfiguration() in this method so we can call it in handlePong below.
 +    private void runConfiguration() {
++        if (this.currentTask != null || this.synchronizeRegistriesTask != null) {
++            return;
++        }
          this.send(new ClientboundCustomPayloadPacket(new BrandPayload(this.server.getServerModName())));
          ServerLinks serverlinks = this.server.serverLinks();
 -        if (!serverlinks.isEmpty()) {
@@ -54,7 +71,7 @@
          this.synchronizeRegistriesTask = new SynchronizeRegistriesTask(list, layeredregistryaccess);
          this.configurationTasks.add(this.synchronizeRegistriesTask);
          this.addOptionalTasks();
-@@ -95,11 +_,41 @@
+@@ -95,11 +_,43 @@
  
      private void addOptionalTasks() {
          this.server.getServerResourcePack().ifPresent(p_296496_ -> this.configurationTasks.add(new ServerResourcePackConfigurationTask(p_296496_)));
@@ -84,7 +101,9 @@
 +            }
 +            // Youer start - handlePong() runs on the Netty event loop, move the configuration
 +            // to the server thread without blocking Netty
-+            ThreadUtils.executeOnMainThread(this::runConfiguration);
++            if (this.configurationStarted.compareAndSet(false, true)) {
++                ThreadUtils.executeOnMainThread(this::runConfiguration);
++            }
 +            // Youer end
 +        }
      }

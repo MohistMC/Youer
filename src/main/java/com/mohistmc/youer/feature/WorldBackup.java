@@ -124,6 +124,7 @@ public class WorldBackup {
         synchronized (BACKUP_LOCK) {
             cancelled = false;
             try {
+                String overworldName = MinecraftServer.getServer().getLevel(Level.OVERWORLD).getWorld().getName();
                 Path worldPath = Paths.get(MinecraftServer.getServer().getLevel(Level.OVERWORLD).name);
                 String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd_HH-mm-ss"));
                 boolean useZstd = YouerConfig.backup_world_use_zstd;
@@ -131,12 +132,14 @@ public class WorldBackup {
                 File backupDir = new File("./YouerBackups");
                 backupDir.mkdirs();
 
-                Path overworldTarget = new File(backupDir, "world-" + timestamp + ext).toPath();
-                backupDirectory(worldPath, overworldTarget, useZstd);
-                cleanupOldBackups(backupDir, "world-");
+                if (!isBypassed(overworldName)) {
+                    Path overworldTarget = new File(backupDir, "world-" + timestamp + ext).toPath();
+                    backupDirectory(worldPath, overworldTarget, useZstd);
+                    cleanupOldBackups(backupDir, "world-");
+                }
 
                 for (World world : Bukkit.getWorlds()) {
-                    if (world.isBukkit()) {
+                    if (world.isBukkit() && !isBypassed(world.getName())) {
                         // Bukkit世界的存储目录独立于主世界，需单独备份
                         Path bukkitWorldPath = world.getWorldFolder().toPath();
                         String worldName = world.getName();
@@ -152,6 +155,10 @@ public class WorldBackup {
                 }
             }
         }
+    }
+
+    private static boolean isBypassed(String worldName) {
+        return YouerConfig.backup_world_bypass.stream().anyMatch(worldName::startsWith);
     }
 
     private static void ensureNotCancelled() {

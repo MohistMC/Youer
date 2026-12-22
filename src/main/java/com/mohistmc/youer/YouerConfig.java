@@ -168,6 +168,11 @@ public class YouerConfig {
     public static String message_require_neoforge;
     public static boolean no_damage_particle;
     public static boolean nonblocking_structure_spawn_lookup;
+    public static boolean freeze_ai_without_player;
+    public static boolean freeze_animals_without_player;
+    public static boolean freeze_projectiles_without_player;
+    public static boolean freeze_monsters_without_player;
+    public static boolean freeze_others_without_player;
     public static boolean NoRaining;
     public static boolean SkyLight15;
     public static boolean disable_skullblock_skin;
@@ -175,6 +180,7 @@ public class YouerConfig {
     public static int backup_world_interval;
     public static int backup_world_max_backups;
     public static boolean backup_world_use_zstd;
+    public static List<String> backup_world_bypass;
     // Mod Compatibility
     public static ModCompatibilityConfig terrablender_compat;
     public static ModCompatibilityConfig lithostitched_compat;
@@ -416,6 +422,7 @@ public class YouerConfig {
         backup_world_interval = getInt("backup_world.interval", 3600);
         backup_world_max_backups = getInt("backup_world.max_backups", 5);
         backup_world_use_zstd = getBoolean("backup_world.use_zstd", false);
+        backup_world_bypass = getStringList("backup_world.bypass", new ArrayList<>());
 
         player_modlist_blacklist_enable = getBoolean("player_modlist_blacklist.enable", false);
         player_modlist_blacklist_use_real_feedback = getBoolean("player_modlist_blacklist.use_real_feedback", false);
@@ -426,6 +433,11 @@ public class YouerConfig {
         message_require_neoforge = getString("message.require_neoforge", I18n.as("neoforge.network.negotiation.failure.vanilla.client.not_supported"));
 
         nonblocking_structure_spawn_lookup = getBoolean("entity.nonblocking_structure_spawn_lookup", true);
+        freeze_ai_without_player = getBoolean("entity.freeze_ai_without_player", false);
+        freeze_animals_without_player = getBoolean("entity.freeze_animals_without_player", true);
+        freeze_projectiles_without_player = getBoolean("entity.freeze_projectiles_without_player", false);
+        freeze_monsters_without_player = getBoolean("entity.freeze_monsters_without_player", true);
+        freeze_others_without_player = getBoolean("entity.freeze_others_without_player", true);
         NoRaining = getBoolean("event.NoRaining", false);
         SkyLight15 = getBoolean("SkyLight15", false);
         disable_skullblock_skin = getBoolean("disable_skullblock_skin", false);

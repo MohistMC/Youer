@@ -8,6 +8,7 @@ import com.mohistmc.youer.YouerConfig;
 import com.mohistmc.youer.api.PlayerAPI;
 import com.mohistmc.youer.api.ServerAPI;
 import com.mohistmc.youer.feature.WorldBackup;
+import com.mohistmc.youer.feature.entityai.EntityAiFreeze;
 import com.mohistmc.youer.feature.entityclear.EntityClear;
 import com.mohistmc.youer.util.I18n;
 import com.mohistmc.youer.util.MemoryUtils;
@@ -17,6 +18,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import java.util.Set;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import org.bukkit.Bukkit;
@@ -33,7 +35,7 @@ public class YouerCommand extends Command {
             "windows", "mods", "playermods", "reload", "version",
             "channels_incom", "channels_outgo", "speed",
             "heal", "help", "memoryfix", "showp",
-            "backupworld", "backupprogress", "viewdistance"
+            "backupworld", "backupprogress", "viewdistance", "freezeai", "freezeaiworld"
     };
 
     private final List<String> params = Arrays.asList(COMMAND_LIST);
@@ -62,6 +64,37 @@ public class YouerCommand extends Command {
             } else if (args.length == 2 && args[0].equalsIgnoreCase("viewdistance")) {
                 for (String value : new String[]{"4", "6", "8", "10", "12", "16", "24", "32"}) {
                     if (value.startsWith(args[1])) {
+                        list.add(value);
+                    }
+                }
+            } else if (args.length == 2 && args[0].equalsIgnoreCase("freezeai")) {
+                for (String value : new String[]{"on", "off", "animals", "projectiles", "monsters", "others"}) {
+                    if (value.startsWith(args[1].toLowerCase(Locale.ENGLISH))) {
+                        list.add(value);
+                    }
+                }
+            } else if (args.length == 3 && args[0].equalsIgnoreCase("freezeai")
+                    && EntityAiFreeze.isCategory(args[1].toLowerCase(Locale.ENGLISH))) {
+                for (String value : new String[]{"on", "off"}) {
+                    if (value.startsWith(args[2].toLowerCase(Locale.ENGLISH))) {
+                        list.add(value);
+                    }
+                }
+            } else if (args.length == 2 && args[0].equalsIgnoreCase("freezeaiworld")) {
+                for (String value : new String[]{"add", "remove", "list"}) {
+                    if (value.startsWith(args[1].toLowerCase(Locale.ENGLISH))) {
+                        list.add(value);
+                    }
+                }
+            } else if (args.length == 3 && args[0].equalsIgnoreCase("freezeaiworld") && args[1].equalsIgnoreCase("add")) {
+                for (String value : Bukkit.getWorldsByName()) {
+                    if (value.toLowerCase(Locale.ENGLISH).startsWith(args[2].toLowerCase(Locale.ENGLISH))) {
+                        list.add(value);
+                    }
+                }
+            } else if (args.length == 3 && args[0].equalsIgnoreCase("freezeaiworld") && args[1].equalsIgnoreCase("remove")) {
+                for (String value : EntityAiFreeze.exemptWorlds()) {
+                    if (value.toLowerCase(Locale.ENGLISH).startsWith(args[2].toLowerCase(Locale.ENGLISH))) {
                         list.add(value);
                     }
                 }
@@ -333,6 +366,79 @@ public class YouerCommand extends Command {
                 }
                 sender.sendMessage(WorldBackup.progressMessage());
             }
+            case "freezeai" -> {
+                if (args.length >= 2 && EntityAiFreeze.isCategory(args[1].toLowerCase(Locale.ENGLISH))) {
+                    String type = args[1].toLowerCase(Locale.ENGLISH);
+                    boolean target;
+                    if (args.length >= 3) {
+                        String value = args[2].toLowerCase(Locale.ENGLISH);
+                        if (value.equals("on")) {
+                            target = true;
+                        } else if (value.equals("off")) {
+                            target = false;
+                        } else {
+                            sender.sendMessage(ChatColor.RED + I18n.as("youercmd.freezeai.usage"));
+                            return true;
+                        }
+                    } else {
+                        target = !EntityAiFreeze.categoryEnabled(type);
+                    }
+                    EntityAiFreeze.setCategoryEnabled(type, target);
+                    sender.sendMessage(ChatColor.GREEN + I18n.as(
+                            target ? "youercmd.freezeai.category.enabled" : "youercmd.freezeai.category.disabled",
+                            I18n.as("youercmd.freezeai.type." + type)));
+                    return true;
+                }
+                boolean target;
+                if (args.length >= 2) {
+                    String value = args[1].toLowerCase(Locale.ENGLISH);
+                    if (value.equals("on")) {
+                        target = true;
+                    } else if (value.equals("off")) {
+                        target = false;
+                    } else {
+                        sender.sendMessage(ChatColor.RED + I18n.as("youercmd.freezeai.usage"));
+                        return true;
+                    }
+                } else {
+                    target = !YouerConfig.freeze_ai_without_player;
+                }
+                EntityAiFreeze.setEnabled(target);
+                sender.sendMessage(ChatColor.GREEN + I18n.as(target ? "youercmd.freezeai.enabled" : "youercmd.freezeai.disabled"));
+            }
+            case "freezeaiworld" -> {
+                if (args.length < 2) {
+                    sender.sendMessage(ChatColor.RED + I18n.as("youercmd.freezeaiworld.usage"));
+                    return true;
+                }
+                String action = args[1].toLowerCase(Locale.ENGLISH);
+                if (action.equals("list")) {
+                    Set<String> worlds = EntityAiFreeze.exemptWorlds();
+                    sender.sendMessage(ChatColor.GREEN + (worlds.isEmpty()
+                            ? I18n.as("youercmd.freezeaiworld.empty")
+                            : I18n.as("youercmd.freezeaiworld.list", String.join(", ", worlds))));
+                    return true;
+                }
+                if ((!action.equals("add") && !action.equals("remove")) || args.length < 3) {
+                    sender.sendMessage(ChatColor.RED + I18n.as("youercmd.freezeaiworld.usage"));
+                    return true;
+                }
+                String world = args[2];
+                if (action.equals("add") && (world.equals("*")
+                        || (!world.endsWith("*") && Bukkit.getWorld(world) == null))) {
+                    sender.sendMessage(ChatColor.RED + (world.equals("*")
+                            ? I18n.as("youercmd.freezeaiworld.usage")
+                            : I18n.as("youercmd.freezeaiworld.worldNotExists", world)));
+                    return true;
+                }
+                boolean changed = action.equals("add")
+                        ? EntityAiFreeze.addWorld(world)
+                        : EntityAiFreeze.removeWorld(world);
+                String key = action.equals("add")
+                        ? (changed ? "youercmd.freezeaiworld.added" : "youercmd.freezeaiworld.exists")
+                        : (changed ? "youercmd.freezeaiworld.removed" : "youercmd.freezeaiworld.notfound");
+                sender.sendMessage(ChatColor.GREEN + I18n.as(key, world));
+            }
             default -> {
                 showHelp(sender);
                 return true;
@@ -365,6 +471,8 @@ public class YouerCommand extends Command {
         sender.sendMessage(ChatColor.GREEN + "/youer heal [player]" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.heal"));
         sender.sendMessage(ChatColor.GREEN + "/youer speed <value>" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.speed"));
         sender.sendMessage(ChatColor.GREEN + "/youer viewdistance <2-32>" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.viewdistance"));
+        sender.sendMessage(ChatColor.GREEN + "/youer freezeai [on|off]" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.freezeai"));
+        sender.sendMessage(ChatColor.GREEN + "/youer freezeaiworld <add|remove|list> [world]" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.freezeaiworld"));
         sender.sendMessage(ChatColor.GREEN + "/youer backupworld" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.backupworld"));
         sender.sendMessage(ChatColor.GREEN + "/youer backupprogress" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.backupprogress"));
         sender.sendMessage(ChatColor.GREEN + "/youer memoryfix" + ChatColor.GRAY + " - " + ChatColor.YELLOW + I18n.as("youercmd.help.memoryfix"));
