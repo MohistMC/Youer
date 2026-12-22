@@ -1,5 +1,7 @@
 package com.mohistmc.youer.bukkit.inventory;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Objects;
 import net.minecraft.world.item.crafting.Ingredient;
 import org.bukkit.Material;
@@ -17,6 +19,23 @@ public record MohistSpecialIngredient(Ingredient ingredient) implements RecipeCh
     public ItemStack getItemStack() {
         net.minecraft.world.item.ItemStack[] items = ingredient.getItems();
         return items.length > 0 ? CraftItemStack.asCraftMirror(items[0]) : new ItemStack(Material.AIR, 0);
+    }
+
+    /**
+     * Gets all item stacks this custom ingredient can match.
+     *
+     * @return an immutable list of matching item stacks
+     */
+    public List<ItemStack> getItems() {
+        net.minecraft.world.item.ItemStack[] items = ingredient.getItems();
+        if (items.length == 0) {
+            return List.of();
+        }
+        List<ItemStack> result = new ArrayList<>(items.length);
+        for (net.minecraft.world.item.ItemStack item : items) {
+            result.add(CraftItemStack.asBukkitCopy(item));
+        }
+        return List.copyOf(result);
     }
 
     @Override

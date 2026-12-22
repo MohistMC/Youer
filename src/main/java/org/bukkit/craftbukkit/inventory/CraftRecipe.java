@@ -1,18 +1,57 @@
 package org.bukkit.craftbukkit.inventory;
 
+import com.mohistmc.youer.api.inventory.ModCustomRequirement;
+import com.mohistmc.youer.api.inventory.ModFluidIngredient;
+import com.mohistmc.youer.api.inventory.ModdedRecipe;
+import com.mohistmc.youer.bukkit.inventory.ModRecipeMetadata;
 import com.mohistmc.youer.bukkit.inventory.MohistSpecialIngredient;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.world.item.crafting.Ingredient;
+import org.bukkit.NamespacedKey;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.Recipe;
 import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.recipe.CookingBookCategory;
 import org.bukkit.inventory.recipe.CraftingBookCategory;
 
-public interface CraftRecipe extends Recipe {
+public interface CraftRecipe extends Recipe, ModdedRecipe {
 
     void addToCraftingManager();
+
+    default ModRecipeMetadata getModRecipeMetadata() {
+        return null;
+    }
+
+    @Override
+    default NamespacedKey getRecipeType() {
+        ModRecipeMetadata metadata = this.getModRecipeMetadata();
+        return metadata == null ? ModRecipeMetadata.UNKNOWN_TYPE : metadata.getRecipeType();
+    }
+
+    @Override
+    default NamespacedKey getRecipeSerializer() {
+        ModRecipeMetadata metadata = this.getModRecipeMetadata();
+        return metadata == null ? ModRecipeMetadata.UNKNOWN_SERIALIZER : metadata.getRecipeSerializer();
+    }
+
+    @Override
+    default List<RecipeChoice> getItemIngredients() {
+        ModRecipeMetadata metadata = this.getModRecipeMetadata();
+        return metadata == null ? List.of() : metadata.getItemIngredients();
+    }
+
+    @Override
+    default List<ModFluidIngredient> getFluidIngredients() {
+        ModRecipeMetadata metadata = this.getModRecipeMetadata();
+        return metadata == null ? List.of() : metadata.getFluidIngredients();
+    }
+
+    @Override
+    default List<ModCustomRequirement> getCustomRequirements() {
+        ModRecipeMetadata metadata = this.getModRecipeMetadata();
+        return metadata == null ? List.of() : metadata.getCustomRequirements();
+    }
 
     default Ingredient toNMS(RecipeChoice bukkit, boolean requireNotEmpty) {
         // Paper start

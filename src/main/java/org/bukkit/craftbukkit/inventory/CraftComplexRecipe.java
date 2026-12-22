@@ -1,5 +1,7 @@
 package org.bukkit.craftbukkit.inventory;
 
+import com.mohistmc.youer.bukkit.inventory.ModRecipeMetadata;
+import com.mohistmc.youer.bukkit.inventory.ModRecipeSupport;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.world.item.crafting.CustomRecipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
@@ -16,6 +18,11 @@ public class CraftComplexRecipe extends CraftingRecipe implements CraftRecipe, C
     public CraftComplexRecipe(NamespacedKey key, ItemStack result, CustomRecipe recipe) {
         super(key, result);
         this.recipe = recipe;
+    }
+
+    @Override
+    public ModRecipeMetadata getModRecipeMetadata() {
+        return this.recipe == null ? null : ModRecipeSupport.extract(this.recipe);
     }
 
     @Override

@@ -1,6 +1,8 @@
 package org.bukkit.craftbukkit.inventory;
 
 import com.google.common.collect.Maps;
+import com.mohistmc.youer.bukkit.inventory.ModRecipeMetadata;
+import com.mohistmc.youer.bukkit.inventory.ModRecipeSupport;
 import java.util.Map;
 import java.util.Objects;
 import net.minecraft.server.MinecraftServer;
@@ -43,6 +45,11 @@ public class CraftShapedRecipe extends ShapedRecipe implements CraftRecipe {
             }
         }
         return ret;
+    }
+
+    @Override
+    public ModRecipeMetadata getModRecipeMetadata() {
+        return this.recipe == null ? null : ModRecipeSupport.extract(this.recipe);
     }
 
     @Override

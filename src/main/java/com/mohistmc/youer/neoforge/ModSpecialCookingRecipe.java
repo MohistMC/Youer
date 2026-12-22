@@ -1,6 +1,8 @@
 package com.mohistmc.youer.neoforge;
 
 import com.mohistmc.youer.api.ServerAPI;
+import com.mohistmc.youer.bukkit.inventory.ModRecipeMetadata;
+import com.mohistmc.youer.bukkit.inventory.ModRecipeSupport;
 import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import org.bukkit.Material;
@@ -27,6 +29,11 @@ public class ModSpecialCookingRecipe extends CraftFurnaceRecipe {
     @Override
     public ItemStack getResult() {
         return CraftItemStack.asCraftMirror(this.recipe.getResultItem(ServerAPI.getNMSServer().registryAccess()));
+    }
+
+    @Override
+    public ModRecipeMetadata getModRecipeMetadata() {
+        return ModRecipeSupport.extract(this.recipe);
     }
 
     @Override

@@ -1,6 +1,9 @@
 package org.bukkit.craftbukkit.inventory;
 
+import com.mohistmc.youer.bukkit.inventory.ModRecipeMetadata;
+import com.mohistmc.youer.bukkit.inventory.ModRecipeSupport;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import org.bukkit.NamespacedKey;
 import org.bukkit.craftbukkit.util.CraftNamespacedKey;
@@ -9,8 +12,21 @@ import org.bukkit.inventory.RecipeChoice;
 import org.bukkit.inventory.SmokingRecipe;
 
 public class CraftSmokingRecipe extends SmokingRecipe implements CraftRecipe {
+
+    private final ModRecipeMetadata modRecipeMetadata;
+
     public CraftSmokingRecipe(NamespacedKey key, ItemStack result, RecipeChoice source, float experience, int cookingTime) {
+        this(key, result, source, experience, cookingTime, null);
+    }
+
+    public CraftSmokingRecipe(NamespacedKey key, ItemStack result, RecipeChoice source, float experience, int cookingTime, Recipe<?> nmsRecipe) {
         super(key, result, source, experience, cookingTime);
+        this.modRecipeMetadata = nmsRecipe == null ? null : ModRecipeSupport.extract(nmsRecipe);
+    }
+
+    @Override
+    public ModRecipeMetadata getModRecipeMetadata() {
+        return this.modRecipeMetadata;
     }
 
     public static CraftSmokingRecipe fromBukkitRecipe(SmokingRecipe recipe) {

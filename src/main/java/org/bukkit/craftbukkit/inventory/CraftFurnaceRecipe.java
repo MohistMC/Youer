@@ -1,6 +1,9 @@
 package org.bukkit.craftbukkit.inventory;
 
+import com.mohistmc.youer.bukkit.inventory.ModRecipeMetadata;
+import com.mohistmc.youer.bukkit.inventory.ModRecipeSupport;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.item.crafting.Recipe;
 import net.minecraft.world.item.crafting.RecipeHolder;
 import org.bukkit.NamespacedKey;
 import org.bukkit.craftbukkit.util.CraftNamespacedKey;
@@ -9,8 +12,21 @@ import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.RecipeChoice;
 
 public class CraftFurnaceRecipe extends FurnaceRecipe implements CraftRecipe {
+
+    private final ModRecipeMetadata modRecipeMetadata;
+
     public CraftFurnaceRecipe(NamespacedKey key, ItemStack result, RecipeChoice source, float experience, int cookingTime) {
+        this(key, result, source, experience, cookingTime, null);
+    }
+
+    public CraftFurnaceRecipe(NamespacedKey key, ItemStack result, RecipeChoice source, float experience, int cookingTime, Recipe<?> nmsRecipe) {
         super(key, result, source, experience, cookingTime);
+        this.modRecipeMetadata = nmsRecipe == null ? null : ModRecipeSupport.extract(nmsRecipe);
+    }
+
+    @Override
+    public ModRecipeMetadata getModRecipeMetadata() {
+        return this.modRecipeMetadata;
     }
 
     public static CraftFurnaceRecipe fromBukkitRecipe(FurnaceRecipe recipe) {

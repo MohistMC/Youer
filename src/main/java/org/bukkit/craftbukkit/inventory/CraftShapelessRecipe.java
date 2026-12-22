@@ -1,5 +1,7 @@
 package org.bukkit.craftbukkit.inventory;
 
+import com.mohistmc.youer.bukkit.inventory.ModRecipeMetadata;
+import com.mohistmc.youer.bukkit.inventory.ModRecipeSupport;
 import java.util.List;
 import net.minecraft.core.NonNullList;
 import net.minecraft.server.MinecraftServer;
@@ -35,6 +37,11 @@ public class CraftShapelessRecipe extends ShapelessRecipe implements CraftRecipe
             ret.addIngredient(ingred);
         }
         return ret;
+    }
+
+    @Override
+    public ModRecipeMetadata getModRecipeMetadata() {
+        return this.recipe == null ? null : ModRecipeSupport.extract(this.recipe);
     }
 
     @Override
