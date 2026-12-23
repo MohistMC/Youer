@@ -11,7 +11,7 @@
      }
  
      HolderGetter.Provider holderGetters();
-@@ -23,13 +_,14 @@
+@@ -23,13 +_,15 @@
  
      <T extends Validatable> ValidationWrapper<T> getOrCreateValidationWrapper(Holder<T> element, ContextKeySet contextKeySet) throws CommandSyntaxException;
  
@@ -24,21 +24,29 @@
              enabledFeatures,
              ValidationWrapper.Provider.IMMEDIATE
 +            , sender // Paper - brigadier API - yield back command source stack for too wide suggestions and requirement blocks
++            , sender.player()
          );
      }
  
-@@ -40,12 +_,25 @@
+@@ -40,12 +_,32 @@
              sender.level().getServer().reloadableRegistries().lookup().filterFeatures(enabledFeatures),
              enabledFeatures,
              ValidationWrapper.Provider.IMMEDIATE
 +            , sender.createCommandSourceStack() // Paper - brigadier API - yield back command source stack for too wide suggestions and requirement blocks
++            , sender
          );
      }
  
      record Simple(
          PermissionSet permissions, HolderGetter.Provider holderGetters, FeatureFlagSet enabledFeatures, ValidationWrapper.Provider validationWrapperProvider
 +        , CommandSourceStack legacyCommandSourceStack // Paper - brigadier API - yield back command source stack for too wide suggestions and requirement blocks
++        , @org.jspecify.annotations.Nullable ServerPlayer player
      ) implements ParseContext {
++
++        public Simple(PermissionSet permissions, HolderGetter.Provider holderGetters, FeatureFlagSet enabledFeatures, ValidationWrapper.Provider validationWrapperProvider, CommandSourceStack legacyCommandSourceStack) {
++            this(permissions, holderGetters, enabledFeatures, validationWrapperProvider, legacyCommandSourceStack, null);
++        }
++
 +        // Paper start - respect bukkit permissions
 +        @Override
 +        public boolean hasPermission(final net.minecraft.server.permissions.Permission permission, final String bukkitPermission) {

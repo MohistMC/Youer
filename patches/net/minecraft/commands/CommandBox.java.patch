@@ -20,7 +20,7 @@
      protected static boolean canNodeRun(CommandNode<? extends PermissionSetSupplier> node, PermissionSetSupplier context) {
          if (node instanceof RootCommandNode) {
              return true;
-@@ -40,17 +_,44 @@
+@@ -40,18 +_,51 @@
              Predicate<? extends PermissionSetSupplier> requirement = node.getRequirement();
              if (requirement instanceof PermissionProviderCheck<?> check) {
                  return check.test(context);
@@ -37,6 +37,9 @@
 +                return legacyCommandSourceStackBasedRequirement.test(context);
 +                // Paper end - brigadier API - support legacy command source stack based requirements
              } else {
++                if (requirement instanceof net.neoforged.neoforge.server.permission.handler.NeoPermissionProviderCheck<?> check) {
++                    return check.cast().test(context);
++                }
                  throw new UnsupportedOperationException("Unsupported predicate: " + requirement + ", use PermissionProviderCheck instead");
              }
          }
@@ -63,8 +66,12 @@
 +            return (LegacyCommandSourceStackBasedRequirement<T>) t -> ((java.util.function.Predicate) original).test(t.legacyCommandSourceStack());
 +        // Paper end - brigadier API - convert non-tightened suggestion providers using legacy command source stack
          } else {
++            if (original instanceof net.neoforged.neoforge.server.permission.handler.NeoPermissionProviderCheck<?> check) {
++                return check.cast();
++            }
              throw new UnsupportedOperationException("Unsupported predicate: " + original + ", use PermissionProviderCheck instead");
          }
+     }
 @@ -105,6 +_,48 @@
              return output;
          }
