@@ -44,7 +44,7 @@
              return !CommandBox.canNodeRun(node, this.noPermissionSource);
          }
      };
-@@ -86,26 +_,90 @@
+@@ -86,26 +_,101 @@
          super(dispatcher);
      }
  
@@ -56,29 +56,34 @@
 +
      public static SuggestionBox fromFullTree(CommandDispatcher<CommandSourceStack> dispatcher) {
 -        return new SuggestionBox(new SuggestionBox.SuggestionNodeConverter().convert(dispatcher));
--    }
--
--    public static SuggestionBox fromPacket(ClientboundCommandsPacket packet) {
--        return new SuggestionBox(new CommandDispatcher<>(packet.getRoot(COMMAND_NODE_BUILDER)));
--    }
--
--    public ClientboundCommandsPacket toPacket(ServerPlayer player) {
 +        final SuggestionBox.SuggestionNodeConverter converter = new SuggestionBox.SuggestionNodeConverter(); // Paper - Brigadier API - incremental node conversion
 +        return new SuggestionBox(converter.convert(dispatcher), converter); // Paper - Brigadier API - incremental node conversion
-+    }
-+
+     }
+ 
+-    public static SuggestionBox fromPacket(ClientboundCommandsPacket packet) {
++    public static SuggestionBox fromPacket(final ClientboundCommandsPacket packet) {
+         return new SuggestionBox(new CommandDispatcher<>(packet.getRoot(COMMAND_NODE_BUILDER)));
+     }
+ 
+-    public ClientboundCommandsPacket toPacket(ServerPlayer player) {
 +    public CommandDispatcher<SuggestionContext> dispatcher() {
 +        return this.dispatcher;
 +    }
 +
 +    public RootCommandNode<SuggestionContext> buildUsableCommandRoot(final ServerPlayer player) { // Paper - Perf: Async command map building
++    // Paper start - Console command view
++        return this.buildUsableCommandRoot(new ServerPlayerSuggestionContext(player), io.papermc.paper.configuration.GlobalConfiguration.get().commands.sendNamespacedCommands);
++    }
++
++    public RootCommandNode<SuggestionContext> buildUsableCommandRoot(final SuggestionContext commandFilter, final boolean includeNamespaced) {
++    // Paper end - Console command view
          Map<CommandNode<SuggestionContext>, CommandNode<SuggestionContext>> playerCommands = new HashMap<>();
          RootCommandNode<SuggestionContext> root = new RootCommandNode<>();
          playerCommands.put(this.dispatcher.getRoot(), root);
 -        fillUsableCommands(this.dispatcher.getRoot(), root, new ServerPlayerSuggestionContext(player), playerCommands);
 -        return new ClientboundCommandsPacket(root, COMMAND_NODE_INSPECTOR);
 +        // Neo: Use our own command node merging method to handle redirect nodes properly, see issue MinecraftForge#7551
-+        net.neoforged.neoforge.server.command.CommandHelper.mergeCommandNode(this.dispatcher.getRoot(), root, playerCommands, new ServerPlayerSuggestionContext(player), _ -> 0, suggest -> suggest);
++        net.neoforged.neoforge.server.command.CommandHelper.mergeCommandNode(this.dispatcher.getRoot(), root, playerCommands, commandFilter, _ -> 0, suggest -> suggest);
 +        // Paper start - Perf: Async command map building
 +        return root;
 +    }
@@ -87,16 +92,18 @@
 +    // Paper end - Perf: Async command map building
      }
  
+-    private static <S> void fillUsableCommands(CommandNode<S> source, CommandNode<S> target, S commandFilter, Map<CommandNode<S>, CommandNode<S>> converted) {
 +    /// @deprecated Neo: Replaced by our own command merging logic
 +    @Deprecated
-     private static <S> void fillUsableCommands(CommandNode<S> source, CommandNode<S> target, S commandFilter, Map<CommandNode<S>, CommandNode<S>> converted) {
++    private static <S> void fillUsableCommands(CommandNode<S> source, CommandNode<S> target, S commandFilter, Map<CommandNode<S>, CommandNode<S>> converted, final boolean includeNamespaced // Paper - Console command view
++    ) {
          for (CommandNode<S> child : source.getChildren()) {
 +            // Paper start - Brigadier API
 +            if (child.clientNode != null) {
 +                child = child.clientNode;
 +            }
 +            // Paper end - Brigadier API
-+            if (!io.papermc.paper.configuration.GlobalConfiguration.get().commands.sendNamespacedCommands && child.getName().contains(":")) continue; // Spigot
++            if (!includeNamespaced && child.getName().contains(":")) continue; // Paper - sendNamespaced, console command view
              if (child.canUse(commandFilter)) {
                  ArgumentBuilder<S, ?> builder = child.createBuilder();
 +                // Paper start
@@ -145,3 +152,12 @@
                  if (builder.getRedirect() != null) {
                      builder.redirect(converted.get(builder.getRedirect()));
                  }
+@@ -114,7 +_,7 @@
+                 converted.put(child, node);
+                 target.addChild(node);
+                 if (!child.getChildren().isEmpty()) {
+-                    fillUsableCommands(child, node, commandFilter, converted);
++                    fillUsableCommands(child, node, commandFilter, converted, includeNamespaced); // Paper - Console command view
+                 }
+             }
+         }

@@ -33,6 +33,7 @@ public final class MCTypeRegistry {
     public static final MCValueType ENTITY_NAME        = new MCValueType("EntityName");
     public static final IDDataType ENTITY              = new IDDataType("Entity");
     public static final MCValueType BLOCK_NAME         = new MCValueType("BlockName");
+    public static final MCValueType FLUID_NAME         = new MCValueType("FluidName");
     public static final MCValueType ITEM_NAME          = new MCValueType("ItemName");
     public static final MCDataType UNTAGGED_SPAWNER    = new MCDataType("Spawner");
     public static final MCDataType STRUCTURE_FEATURE   = new MCDataType("StructureFeature");
@@ -414,6 +415,15 @@ public final class MCTypeRegistry {
         V5013.register();
         V5014.register();
         V5016.register();
+
+        // V26.4
+        V5116.register();
+        // V5117 is client only
+        V5121.register();
+        V5122.register();
+        V5123.register();
+        V5125.register();
+        V5138.register();
     }
 
     private MCTypeRegistry() {}

@@ -21,7 +21,7 @@
  
      public Commands(Consumer<CommandDispatcher<CommandSourceStack>> commandRegistration) {
          CommandDispatcher<CommandSourceStack> dispatcher = new CommandDispatcher<>();
-@@ -147,15 +_,32 @@
+@@ -147,14 +_,31 @@
          dispatcher.setConsumer(ExecutionCommandSource.resultConsumer());
          this.suggestionBox = SuggestionBox.fromFullTree(dispatcher);
          this.parseBox = ParseBox.fromFullTree(dispatcher);
@@ -45,16 +45,15 @@
  
      public static void registerVanillaCommands(
          CommandDispatcher<CommandSourceStack> dispatcher, Commands.CommandSelection commandSelection, CommandBuildContext context
-     ) {
++    ) {
 +        registerVanillaCommands(dispatcher, commandSelection, context, false);
 +    }
 +
 +    public static void registerVanillaCommands(
 +        CommandDispatcher<CommandSourceStack> dispatcher, Commands.CommandSelection commandSelection, CommandBuildContext context, boolean modernVanillaNamespacing
-+    ) {
+     ) {
          AdvancementCommands.register(dispatcher);
          AttributeCommand.register(dispatcher);
-         ExecuteCommand.register(dispatcher);
 @@ -235,11 +_,11 @@
              JfrCommand.register(dispatcher);
          }
@@ -204,7 +203,7 @@
              }
  
              return null;
-@@ -369,8 +_,52 @@
+@@ -369,8 +_,53 @@
          }
      }
  
@@ -222,6 +221,7 @@
 +
      public void sendCommands(ServerPlayer player) {
 -        player.connection.send(this.suggestionBox.toPacket(player));
++        player.level().getServer().invalidateConsoleCommandTree(); // Paper - Console command view; the requirements the console's tree was filtered with may have changed too
 +        // Paper start - Send empty commands if tab completion is disabled
 +        if (!io.papermc.paper.configuration.GlobalConfiguration.get().commands.tabCompletion) {
 +            player.connection.send(new net.minecraft.network.protocol.game.ClientboundCommandsPacket(new com.mojang.brigadier.tree.RootCommandNode<>(), SuggestionBox.COMMAND_NODE_INSPECTOR));

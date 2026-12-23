@@ -30,7 +30,7 @@ public final class MCVersionRegistry {
     private static final LongArrayList BREAKPOINTS = new LongArrayList();
 
     // Anything above this version will pass conversion through Vanilla fixers instead
-    private static final int MAX_IMPLEMENTED_VERSION = MCVersions.V26_3;
+    private static final int MAX_IMPLEMENTED_VERSION = MCVersions.V26_4_1;
 
     static {
         // Note: Some of these are nameless.
@@ -312,7 +312,13 @@ public final class MCVersionRegistry {
             5013,
             5014,
             5016,
-            // All up to 26.3
+            5116,
+            5121,
+            5122,
+            5123,
+            5125,
+            5138,
+            // All up to 26.4.1
         };
         Arrays.sort(converterVersions);
 
@@ -378,6 +384,7 @@ public final class MCVersionRegistry {
         registerBreakpointAfter(MCVersions.V26_1_2, Integer.MAX_VALUE);
         // V4996 creates item stacks from item names. Finish converting the old item data first.
         registerBreakpointAfter(MCVersions.V26_2, Integer.MAX_VALUE);
+        registerBreakpointAfter(MCVersions.V26_3, Integer.MAX_VALUE);
     }
 
     static {

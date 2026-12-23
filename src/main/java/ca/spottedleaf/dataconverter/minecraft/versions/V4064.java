@@ -2,6 +2,7 @@ package ca.spottedleaf.dataconverter.minecraft.versions;
 
 import ca.spottedleaf.converter.DataConverter;
 import ca.spottedleaf.dataconverter.minecraft.MCVersions;
+import ca.spottedleaf.dataconverter.minecraft.converters.helpers.HelperDataComponentPatch;
 import ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry;
 import ca.spottedleaf.converter.types.MapType;
 
@@ -26,6 +27,7 @@ public final class V4064 {
 
                     damageResistant.setString("types", "#minecraft:is_fire");
                 }
+                HelperDataComponentPatch.replaceRemovedComponent(components, "minecraft:fire_resistant", "minecraft:damage_resistant");
 
                 return null;
             }

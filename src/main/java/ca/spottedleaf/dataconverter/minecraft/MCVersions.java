@@ -684,6 +684,27 @@ public final class MCVersions {
     public static final int V26_3_RC2             = 5021;
     public static final int V26_3_RC3             = 5022;
     public static final int V26_3                 = 5023;
+    public static final int V26_4_SNAPSHOT1       = 5119;
+    public static final int V26_4_SNAPSHOT2       = 5120;
+    public static final int V26_4_SNAPSHOT3       = 5122;
+    public static final int V26_4_SNAPSHOT4       = 5124;
+    public static final int V26_4_SNAPSHOT5       = 5125;
+    public static final int V26_4_SNAPSHOT6       = 5126;
+    public static final int V26_4_SNAPSHOT7       = 5127;
+    public static final int V26_4_SNAPSHOT8       = 5128;
+    public static final int V26_4_SNAPSHOT9       = 5129;
+    public static final int V26_4_SNAPSHOT10      = 5130;
+    public static final int V26_4_PRE1            = 5131;
+    public static final int V26_4_PRE2            = 5132;
+    public static final int V26_4_PRE3            = 5133;
+    public static final int V26_4_RC1             = 5134;
+    public static final int V26_4_RC2             = 5135;
+    public static final int V26_4                 = 5136;
+    public static final int V26_4_1_RC1           = 5137;
+    public static final int V26_4_1_RC2           = 5138;
+    public static final int V26_4_1_RC3           = 5139;
+    public static final int V26_4_1_RC4           = 5140;
+    public static final int V26_4_1               = 5141;
 
     private MCVersions() {}
 }

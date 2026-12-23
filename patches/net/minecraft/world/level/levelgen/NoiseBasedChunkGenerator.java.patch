@@ -1,15 +1,15 @@
 --- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
 +++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
-@@ -229,7 +_,30 @@
+@@ -229,14 +_,38 @@
          @Nullable WorldGenRegion carverBiomeRegion,
          Set<Holder<Biome>> possibleBiomes
      ) {
-+        // Paper start - Bukkit chunk generator callbacks
++        // Paper start - custom chunk generator support
 +        return this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, (org.bukkit.craftbukkit.generator.CustomChunkGenerator) null);
-+        // Paper end - Bukkit chunk generator callbacks
++        // Paper end - custom chunk generator support
 +    }
 +
-+    // Paper start - Bukkit chunk generator callbacks
++    // Paper start - custom chunk generator support
 +    public CompletableFuture<ChunkAccess> buildTerrain(
 +        ChunkAccess chunk,
 +        Blender blender,
@@ -30,16 +30,32 @@
 +        }
          return noiseSettings.height() > 0 && !SharedConstants.debugVoidTerrain(chunk.getPos())
              ? CompletableFuture.supplyAsync(
-                 () -> this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, noiseSettings),
-@@ -237,6 +_,7 @@
+-                () -> this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, noiseSettings),
++                () -> this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, noiseSettings, customGenerator), // Paper - custom chunk generator support
+                 Util.backgroundExecutor().forName("buildTerrain")
              )
              : CompletableFuture.completedFuture(chunk);
      }
-+    // Paper end - Bukkit chunk generator callbacks
++    // Paper end - custom chunk generator support
  
      private ChunkAccess buildTerrain(
          ChunkAccess chunk,
-@@ -263,7 +_,7 @@
+@@ -246,6 +_,7 @@
+         @Nullable WorldGenRegion carverBiomeRegion,
+         Set<Holder<Biome>> possibleBiomes,
+         NoiseSettings noiseSettings
++        , org.bukkit.craftbukkit.generator.@Nullable CustomChunkGenerator customGenerator // Paper - custom chunk generator support
+     ) {
+         ProfilerFiller profiler = Profiler.get();
+         DensityVolume volume = chunkVolume(chunk, noiseSettings);
+@@ -257,17 +_,17 @@
+ 
+             CarvingMask carvingMask;
+             try (Zone terrainBuilder = profiler.zone("generateCarvingMask")) {
+-                carvingMask = this.generateCarvingMask(
++                carvingMask = (customGenerator != null && !customGenerator.shouldGenerateCaves(chunk)) ? null : this.generateCarvingMask( // Paper - custom chunk generator support
+                     chunk, blender, randomState, carverBiomeRegion, noiseBiomeResolver, chunk.getHeightAccessorForGeneration(), randomState.verticalAnchors()
+                 );
              }
  
              ChunkTerrainBuilder terrainBuilder = new ChunkTerrainBuilder(
@@ -48,3 +64,8 @@
              );
  
              try (Zone var16 = profiler.zone("fillChunk")) {
+-                terrainBuilder.fillChunk(chunk, noiseChunk, carvingMask);
++                terrainBuilder.fillChunk(chunk, noiseChunk, carvingMask, structureManager.level.getMinecraftWorld(), customGenerator); // Paper - custom chunk generator support
+             }
+ 
+             return chunk;

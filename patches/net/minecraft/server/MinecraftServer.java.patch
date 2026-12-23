@@ -428,7 +428,7 @@
          if (profiledDuration != null) {
              profiledDuration.finish(true);
          }
-@@ -417,6 +_,92 @@
+@@ -417,6 +_,93 @@
      protected void forceDifficulty() {
      }
  
@@ -456,6 +456,7 @@
 +        this.server.getCommandMap().registerServerAliases();
 +        ((org.bukkit.craftbukkit.help.SimpleHelpMap) this.server.getHelpMap()).initializeCommands();
 +        this.server.getPluginManager().callEvent(new org.bukkit.event.server.ServerLoadEvent(org.bukkit.event.server.ServerLoadEvent.LoadType.STARTUP));
++        if (this.consoleCommandView != null) this.consoleCommandView.build(); // Paper - Console command view
 +    }
 +    // Paper end - rework world loading process
 +
@@ -1266,7 +1267,7 @@
          profiler.pop();
      }
  
-@@ -1184,6 +_,22 @@
+@@ -1184,6 +_,42 @@
          return this.levels.get(dimension);
      }
  
@@ -1276,6 +1277,7 @@
 +        Map<ResourceKey<Level>, ServerLevel> newLevels = new LinkedHashMap<>(oldLevels);
 +        newLevels.put(level.dimension(), level);
 +        this.levels = Collections.unmodifiableMap(newLevels);
++        this.invalidateConsoleCommandData(); // Paper - Console command view
 +    }
 +
 +    public void removeLevel(ServerLevel level) {
@@ -1283,8 +1285,27 @@
 +        Map<ResourceKey<Level>, ServerLevel> newLevels = new LinkedHashMap<>(oldLevels);
 +        newLevels.remove(level.dimension());
 +        this.levels = Collections.unmodifiableMap(newLevels);
++        this.invalidateConsoleCommandData(); // Paper - Console command view
 +    }
 +    // CraftBukkit end
++
++    // Paper start - Console command view
++    public io.papermc.paper.console.@Nullable ConsoleCommandView consoleCommandView;
++
++    public void invalidateConsoleCommandTree() {
++        final io.papermc.paper.console.ConsoleCommandView view = this.consoleCommandView;
++        if (view != null) {
++            view.invalidateTree();
++        }
++    }
++
++    public void invalidateConsoleCommandData() {
++        final io.papermc.paper.console.ConsoleCommandView view = this.consoleCommandView;
++        if (view != null) {
++            view.invalidateData();
++        }
++    }
++    // Paper end - Console command view
 +
      public Set<ResourceKey<Level>> levelKeys() {
          return this.levels.keySet();
@@ -1446,7 +1467,7 @@
                          )
                          .whenComplete((unit, throwable) -> {
                              if (throwable != null) {
-@@ -1547,15 +_,19 @@
+@@ -1547,15 +_,20 @@
              .thenAcceptAsync(newResources -> {
                  this.resources.close();
                  this.resources = newResources;
@@ -1464,6 +1485,7 @@
                  this.structureTemplateManager.onResourceManagerReload(this.resources.resourceManager);
 +                // Neo: Fix newly added/modified commands not being sent to the client when commands reload.
 +                this.getPlayerList().getPlayers().forEach(this.getPlayerList()::sendPlayerPermissionLevel);
++                this.invalidateConsoleCommandTree(); // Paper - Console command view; the command tree was replaced
 +                new io.papermc.paper.event.server.ServerResourcesReloadedEvent(cause).callEvent(); // Paper - Add ServerResourcesReloadedEvent
              }, this);
          if (this.isSameThread()) {
@@ -1532,6 +1554,14 @@
      public void setRespawnData(LevelData.RespawnData respawnData) {
          ServerLevelData levelData = this.worldData.overworldData();
          LevelData.RespawnData oldRespawnData = levelData.getRespawnData();
+@@ -1714,6 +_,7 @@
+             levelData.setSpawn(respawnData);
+             this.getPlayerList().broadcastAll(new ClientboundSetDefaultSpawnPositionPacket(respawnData));
+             this.updateEffectiveRespawnData();
++            this.invalidateConsoleCommandData(); // Paper - Console command view
+         }
+     }
+ 
 @@ -1774,17 +_,20 @@
          return this.randomSequences;
      }
@@ -1567,10 +1597,11 @@
              gameRules.visitGameRuleTypes(new GameRuleTypeVisitor() {
                  @Override
                  public <T> void visit(GameRule<T> gameRule) {
-@@ -1924,6 +_,17 @@
+@@ -1923,6 +_,17 @@
+             }
          }
      }
- 
++
 +
 +    // CraftBukkit start
 +    public boolean isDebugging() {
@@ -1581,10 +1612,9 @@
 +        return SERVER;
 +    }
 +    // CraftBukkit end
-+
+ 
      private ProfilerFiller createProfiler() {
          if (this.willStartRecordingMetrics) {
-             this.metricsRecorder = ActiveMetricsRecorder.createStarted(
 @@ -2050,32 +_,44 @@
          return 1000000;
      }
@@ -1603,11 +1633,11 @@
 +            // Paper end
          }
      }
-+
+ 
 +    public final java.util.concurrent.ExecutorService chatExecutor = java.util.concurrent.Executors.newCachedThreadPool(
 +        new com.google.common.util.concurrent.ThreadFactoryBuilder().setDaemon(true).setNameFormat("Async Chat Thread - #%d").setUncaughtExceptionHandler(new net.minecraft.DefaultUncaughtExceptionHandlerWithName(net.minecraft.server.MinecraftServer.LOGGER)).build()); // Paper
 +    public final ChatDecorator improvedChatDecorator = new io.papermc.paper.adventure.ImprovedChatDecorator(this); // Paper - adventure
- 
++
      public ChatDecorator getChatDecorator() {
 -        return ChatDecorator.PLAIN;
 +        return this.improvedChatDecorator; // Paper - support async chat decoration events

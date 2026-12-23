@@ -5,7 +5,6 @@ import ca.spottedleaf.dataconverter.minecraft.MCVersions;
 import ca.spottedleaf.dataconverter.minecraft.converters.itemname.ConverterAbstractItemRename;
 import ca.spottedleaf.dataconverter.minecraft.datatypes.MCTypeRegistry;
 import ca.spottedleaf.converter.types.MapType;
-import java.util.concurrent.ThreadLocalRandom;
 
 public final class V502 {
 
@@ -28,13 +27,10 @@ public final class V502 {
                     return null;
                 }
 
-                int type = data.getInt("VillagerProfession", -1);
+                final int profession = data.getInt("VillagerProfession", 0);
                 // Vanilla doesn't remove the profession tag, so we don't!
-                if (type < 0 || type >= 6) {
-                    type = ThreadLocalRandom.current().nextInt(6);
-                }
-
-                data.setInt("ZombieType", type);
+                // 0 is a regular zombie, 1-5 are the villager professions
+                data.setInt("ZombieType", profession >= 0 && profession <= 4 ? profession + 1 : 0);
 
                 return null;
             }

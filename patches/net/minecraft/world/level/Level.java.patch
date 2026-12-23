@@ -826,7 +826,7 @@
          this.levelData = levelData;
          this.dimensionTypeRegistration = dimensionTypeRegistration;
          this.dimension = dimension;
-@@ -147,12 +_,67 @@
+@@ -147,11 +_,66 @@
          this.registryAccess = registryAccess;
          this.palettedContainerFactory = PalettedContainerFactory.create(registryAccess);
          this.damageSources = new DamageSources(registryAccess);
@@ -850,7 +850,7 @@
      public int getNextEntityId() {
          return 0;
      }
- 
++
 +    // Paper start - Cancel hit for vanished players
 +    // ret true if no collision
 +    public final boolean checkEntityCollision(BlockState state, Entity source, net.minecraft.world.phys.shapes.CollisionContext context,
@@ -890,10 +890,9 @@
 +        return true;
 +    }
 +    // Paper end - Cancel hit for vanished players
-+
+ 
      @Override
      public boolean isClientSide() {
-         return this.isClientSide;
 @@ -163,8 +_,15 @@
          return null;
      }
@@ -925,7 +924,6 @@
  
      public LevelChunk getChunk(int chunkX, int chunkZ) {
 -        return (LevelChunk)this.getChunk(chunkX, chunkZ, ChunkStatus.FULL);
--    }
 +        // Paper start - Perf: make sure loaded chunks get the inlined variant of this function
 +        net.minecraft.server.level.ServerChunkCache cps = ((ServerLevel)this).getChunkSource();
 +        LevelChunk ifLoaded = cps.getChunkAtIfLoadedImmediately(chunkX, chunkZ);
@@ -934,7 +932,7 @@
 +        }
 +        return (LevelChunk) cps.getChunk(chunkX, chunkZ, ChunkStatus.FULL, true); // Paper - avoid a method jump
 +        // Paper end - Perf: make sure loaded chunks get the inlined variant of this function
-+    }
+     }
 +
 +    // Paper start - if loaded
 +    @Nullable
@@ -1189,7 +1187,7 @@
          return chunk.getBlockState(pos);
      }
  
-@@ -452,38 +_,99 @@
+@@ -452,38 +_,102 @@
          (this.tickingBlockEntities ? this.pendingBlockEntityTickers : this.blockEntityTickers).add(ticker);
      }
  
@@ -1233,8 +1231,7 @@
 -            TickingBlockEntity ticker = iterator.next();
 +        int tickedEntities = 0; // Paper - rewrite chunk system
 +        // Paper start - Fix MC-117075 use removeAll
-+        final it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<@Nullable TickingBlockEntity> toRemove = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
-+        toRemove.add(null);
++        final it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<TickingBlockEntity> toRemove = new it.unimi.dsi.fastutil.objects.ReferenceOpenHashSet<>();
 +        for (int tickerIndex = 0; tickerIndex < this.blockEntityTickers.size(); tickerIndex++) {
 +            final TickingBlockEntity ticker = this.blockEntityTickers.get(tickerIndex);
 +        // Paper end - Fix MC-117075 use removeAll
@@ -1251,7 +1248,11 @@
              }
          }
  
-+        this.blockEntityTickers.removeAll(toRemove); // Paper - Fix MC-117075 use removeAll
++        // Paper start - Fix MC-117075 use removeAll
++        if (!toRemove.isEmpty()) {
++            this.blockEntityTickers.removeAll(toRemove);
++        }
++        // Paper end - Fix MC-117075 use removeAll
          this.tickingBlockEntities = false;
      }
  
@@ -1269,13 +1270,11 @@
 +                return;
 +            }
              throw new ReportedException(report);
--        }
--    }
 +        } finally {
 +            net.neoforged.neoforge.server.timings.TimeTracker.ENTITY_UPDATE.trackEnd(entity);
-+        }
+         }
 +        this.moonrise$midTickTasks(); // Paper - rewrite chunk system
-+    }
+     }
 +
 +    // Paper start - Option to prevent armor stands from doing entity lookups
 +    @Override
@@ -1341,19 +1340,17 @@
 -                output.add(entity);
 -            }
 -        });
--
++        // Paper start - rewrite chunk system
++        final List<Entity> ret = new java.util.ArrayList<>();
+ 
 -        for (EnderDragonPart dragonPart : this.dragonParts()) {
 -            if (dragonPart != except && dragonPart.parentMob != except && selector.test(dragonPart) && bb.intersects(dragonPart.getBoundingBox())) {
 -                output.add(dragonPart);
 -            }
 -        }
--
--        return output;
-+        // Paper start - rewrite chunk system
-+        final List<Entity> ret = new java.util.ArrayList<>();
-+
 +        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities(except, bb, ret, selector);
-+
+ 
+-        return output;
 +        ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, except, bb, selector, ret);
 +
 +        return ret;
@@ -1376,24 +1373,6 @@
 -                output.add(e);
 -                if (output.size() >= maxResults) {
 -                    return Continuation.ABORT;
--                }
--            }
--
--            if (e instanceof EnderDragon enderDragon) {
--                for (EnderDragonPart subEntity : enderDragon.getSubEntities()) {
--                    T castSubPart = type.tryCast(subEntity);
--                    if (castSubPart != null && selector.test(castSubPart)) {
--                        output.add(castSubPart);
--                        if (output.size() >= maxResults) {
--                            return Continuation.ABORT;
--                        }
--                    }
--                }
--            }
--
--            return Continuation.CONTINUE;
--        });
--    }
 +
 +        if (entityTypeTest instanceof net.minecraft.world.entity.EntityType<T> byType) {
 +            if (maxCount != Integer.MAX_VALUE) {
@@ -1431,7 +1410,7 @@
 +                final T casted = entityTypeTest.tryCast(obj);
 +                if (casted == null) {
 +                    return false;
-+                }
+                 }
 +
 +                return predicate.test(casted);
 +            };
@@ -1446,7 +1425,7 @@
 +                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities((Entity)null, boundingBox, (List)into, (Predicate)modifiedPredicate);
 +                ca.spottedleaf.moonrise.common.PlatformHooks.get().addToGetEntities((Level)(Object)this, entityTypeTest, boundingBox, predicate, into, maxCount);
 +                return;
-+            }
+             }
 +        } else {
 +            if (maxCount != Integer.MAX_VALUE) {
 +                ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemLevel)this).moonrise$getEntityLookup().getEntities(base, null, boundingBox, (List)into, (Predicate)modifiedPredicate, maxCount);
@@ -1459,7 +1438,17 @@
 +            }
 +        }
 +    }
-+
+ 
+-            if (e instanceof EnderDragon enderDragon) {
+-                for (EnderDragonPart subEntity : enderDragon.getSubEntities()) {
+-                    T castSubPart = type.tryCast(subEntity);
+-                    if (castSubPart != null && selector.test(castSubPart)) {
+-                        output.add(castSubPart);
+-                        if (output.size() >= maxResults) {
+-                            return Continuation.ABORT;
+-                        }
+-                    }
+-                }
 +    public org.bukkit.entity.Entity[] getChunkEntities(int chunkX, int chunkZ) {
 +        ca.spottedleaf.moonrise.patches.chunk_system.level.entity.ChunkEntitySlices slices = ((ServerLevel)this).moonrise$getEntityLookup().getChunk(chunkX, chunkZ);
 +        if (slices == null) {
@@ -1471,11 +1460,13 @@
 +            org.bukkit.entity.Entity bukkit = entity.getBukkitEntity();
 +            if (bukkit != null && bukkit.isValid()) {
 +                ret.add(bukkit);
-+            }
+             }
 +        }
-+
+ 
+-            return Continuation.CONTINUE;
+-        });
 +        return ret.toArray(new org.bukkit.entity.Entity[0]);
-+    }
+     }
 +    // Paper end - rewrite chunk system
  
      public <T extends Entity> boolean hasEntities(EntityTypeTest<Entity, T> type, AABB bb, Predicate<? super T> selector) {

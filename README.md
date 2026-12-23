@@ -31,7 +31,7 @@
 
 ✅ **Core Integration**
 - [x] NeoForge ([827c61cfc](https://github.com/neoforged/NeoForge/commit/827c61cfc))
-- [x] Paper ([c938907c37](https://github.com/PaperMC/Paper/commit/c938907c37))
+- [x] Paper ([caa416a432](https://github.com/PaperMC/Paper/commit/caa416a432))
 - [x] Purpur ([aa527e902](https://github.com/PurpurMC/Purpur/commit/aa527e902))
 
 ## 📚 Documentation
