@@ -215,7 +215,7 @@ public class ActivationRange
             // Paper end
 
             // Paper start
-            java.util.List<Entity> entities = world.getEntities((Entity)null, ActivationRange.maxBB, null);
+            java.util.List<Entity> entities = world.getEntities((Entity)null, ActivationRange.maxBB, e -> true);
             boolean tickMarkers = world.paperConfig().entities.markers.tick; // Paper - Configurable marker ticking
             for (Entity entity : entities) {
                 // Paper start - Configurable marker ticking
