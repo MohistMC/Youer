@@ -218,13 +218,13 @@
          this.playerIo.save(player);
          ServerStatsCounter stats = this.stats.get(player.getUUID());
          if (stats != null) {
-@@ -304,76 +_,123 @@
+@@ -304,76 +_,128 @@
          }
      }
  
 -    public void remove(ServerPlayer player) {
-+    public net.kyori.adventure.text.@Nullable Component remove(ServerPlayer player) { // Paper - return Component
-+        return this.remove(player, net.kyori.adventure.text.Component.translatable("multiplayer.player.left", net.kyori.adventure.text.format.NamedTextColor.YELLOW, io.papermc.paper.configuration.GlobalConfiguration.get().messages.useDisplayNameInQuitMessage ? player.getBukkitEntity().displayName() : io.papermc.paper.adventure.PaperAdventure.asAdventure(player.getDisplayName()))); // Paper - Fix kick event leave message not being sent
++    public void remove(ServerPlayer player) { // Youer - restore vanilla void signature for mod mixins
++        this.remove(player, net.kyori.adventure.text.Component.translatable("multiplayer.player.left", net.kyori.adventure.text.format.NamedTextColor.YELLOW, io.papermc.paper.configuration.GlobalConfiguration.get().messages.useDisplayNameInQuitMessage ? player.getBukkitEntity().displayName() : io.papermc.paper.adventure.PaperAdventure.asAdventure(player.getDisplayName())));
 +    }
 +
 +    public net.kyori.adventure.text.@Nullable Component remove(ServerPlayer player, net.kyori.adventure.text.@Nullable Component leaveMessage) { // Paper - Fix kick event leave message not being sent
@@ -314,7 +314,12 @@
 +        }
 +    }
 +
-+    public LoginResult canPlayerLogin(SocketAddress address, NameAndId nameAndId) {
++    public @Nullable Component canPlayerLogin(SocketAddress address, NameAndId nameAndId) { // Youer - restore vanilla signature for mod mixins
++        LoginResult result = this.canPlayerLoginResult(address, nameAndId);
++        return result.isAllowed() ? null : result.message();
++    }
++
++    public LoginResult canPlayerLoginResult(SocketAddress address, NameAndId nameAndId) {
 +        LoginResult whitelistEventResult;
 +        UserBanListEntry ban1;
 +        if (this.bans.isBanned(nameAndId) && (ban1 = this.bans.get(nameAndId)) != null) {
@@ -362,18 +367,25 @@
                  dupes.add(player);
              }
          }
-@@ -390,17 +_,31 @@
+@@ -390,17 +_,38 @@
          return !dupes.isEmpty();
      }
  
 -    public ServerPlayer respawn(ServerPlayer serverPlayer, boolean keepAllPlayerData, Entity.RemovalReason removalReason) {
 -        TeleportTransition respawnInfo = serverPlayer.findRespawnPositionAndUseSpawnBlock(!keepAllPlayerData, TeleportTransition.DO_NOTHING);
-+    public ServerPlayer respawn(ServerPlayer serverPlayer, boolean keepAllPlayerData, Entity.RemovalReason removalReason, org.bukkit.event.player.PlayerRespawnEvent.RespawnReason respawnReason) {
-+        ServerPlayer.RespawnResult result = serverPlayer.findRespawnPositionAndUseSpawnBlock0(!keepAllPlayerData, TeleportTransition.DO_NOTHING, respawnReason);
-+        if (result == null) {
++    public ServerPlayer respawn(ServerPlayer serverPlayer, boolean keepAllPlayerData, Entity.RemovalReason removalReason) { // Youer - restore vanilla 3-arg respawn for mod mixins
++        org.bukkit.event.player.PlayerRespawnEvent.RespawnReason respawnReason = ServerPlayer.RESPAWN_REASON_CONTEXT.get();
++        if (respawnReason == null) {
++            respawnReason = org.bukkit.event.player.PlayerRespawnEvent.RespawnReason.DEATH;
++        }
++        serverPlayer.lastRespawnResult = null;
++        TeleportTransition vanillaTransition = serverPlayer.findRespawnPositionAndUseSpawnBlock(!keepAllPlayerData, TeleportTransition.DO_NOTHING);
++        ServerPlayer.RespawnResult result = serverPlayer.lastRespawnResult;
++        serverPlayer.lastRespawnResult = null;
++        if (result == null) { // disconnected player during the respawn event
 +            return serverPlayer;
 +        }
-+        TeleportTransition respawnInfo = result.transition();
++        TeleportTransition respawnInfo = vanillaTransition != null ? vanillaTransition : result.transition();
 +        Level fromLevel = serverPlayer.level();
          this.players.remove(serverPlayer);
 +        this.playersByName.remove(serverPlayer.getScoreboardName().toLowerCase(java.util.Locale.ROOT)); // Spigot
@@ -418,7 +430,7 @@
          ServerPlayer.RespawnConfig respawnConfig = player.getRespawnConfig();
          if (!keepAllPlayerData && respawnConfig != null) {
              LevelData.RespawnData respawnData = respawnConfig.respawnData();
-@@ -460,6 +_,29 @@
+@@ -460,32 +_,104 @@
              }
          }
  
@@ -446,9 +458,23 @@
 +        // Paper end
 +
          return player;
++    }
++
++    public ServerPlayer respawn(ServerPlayer serverPlayer, boolean keepAllPlayerData, Entity.RemovalReason removalReason, org.bukkit.event.player.PlayerRespawnEvent.RespawnReason respawnReason) {
++        org.bukkit.event.player.PlayerRespawnEvent.RespawnReason previous = ServerPlayer.RESPAWN_REASON_CONTEXT.get();
++        ServerPlayer.RESPAWN_REASON_CONTEXT.set(respawnReason);
++        try {
++            return this.respawn(serverPlayer, keepAllPlayerData, removalReason);
++        } finally {
++            if (previous == null) {
++                ServerPlayer.RESPAWN_REASON_CONTEXT.remove();
++            } else {
++                ServerPlayer.RESPAWN_REASON_CONTEXT.set(previous);
++            }
++        }
      }
  
-@@ -467,25 +_,60 @@
+     public void sendActivePlayerEffects(ServerPlayer player) {
          this.sendActiveEffects(player, player.connection);
      }
  

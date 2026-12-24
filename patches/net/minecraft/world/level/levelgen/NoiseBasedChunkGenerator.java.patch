@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
 +++ b/net/minecraft/world/level/levelgen/NoiseBasedChunkGenerator.java
-@@ -229,14 +_,38 @@
+@@ -229,23 +_,67 @@
          @Nullable WorldGenRegion carverBiomeRegion,
          Set<Holder<Biome>> possibleBiomes
      ) {
@@ -31,19 +31,49 @@
          return noiseSettings.height() > 0 && !SharedConstants.debugVoidTerrain(chunk.getPos())
              ? CompletableFuture.supplyAsync(
 -                () -> this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, noiseSettings),
-+                () -> this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, noiseSettings, customGenerator), // Paper - custom chunk generator support
++                () -> customGenerator == null
++                    // Youer - route plain (non-plugin) generation through the vanilla-shaped overload below so mod
++                    // mixins targeting buildTerrain(...NoiseSettings) still find their injection target
++                    ? this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, noiseSettings)
++                    : this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, noiseSettings, customGenerator), // Paper - custom chunk generator support
                  Util.backgroundExecutor().forName("buildTerrain")
              )
              : CompletableFuture.completedFuture(chunk);
      }
+-
+-    private ChunkAccess buildTerrain(
+-        ChunkAccess chunk,
+-        Blender blender,
+-        RandomState randomState,
+-        StructureManager structureManager,
+-        @Nullable WorldGenRegion carverBiomeRegion,
+-        Set<Holder<Biome>> possibleBiomes,
+-        NoiseSettings noiseSettings
 +    // Paper end - custom chunk generator support
- 
-     private ChunkAccess buildTerrain(
-         ChunkAccess chunk,
-@@ -246,6 +_,7 @@
-         @Nullable WorldGenRegion carverBiomeRegion,
-         Set<Holder<Biome>> possibleBiomes,
-         NoiseSettings noiseSettings
++
++    // Youer start - keep the vanilla buildTerrain descriptor so mod mixins (e.g. lithostitched's
++    // NoiseBasedChunkGeneratorMixin#fillBands, which injects at HEAD) still find their injection target
++    private ChunkAccess buildTerrain(
++        ChunkAccess chunk,
++        Blender blender,
++        RandomState randomState,
++        StructureManager structureManager,
++        @Nullable WorldGenRegion carverBiomeRegion,
++        Set<Holder<Biome>> possibleBiomes,
++        NoiseSettings noiseSettings
++    ) {
++        return this.buildTerrain(chunk, blender, randomState, structureManager, carverBiomeRegion, possibleBiomes, noiseSettings, null);
++    }
++    // Youer end
++
++    private ChunkAccess buildTerrain(
++        ChunkAccess chunk,
++        Blender blender,
++        RandomState randomState,
++        StructureManager structureManager,
++        @Nullable WorldGenRegion carverBiomeRegion,
++        Set<Holder<Biome>> possibleBiomes,
++        NoiseSettings noiseSettings
 +        , org.bukkit.craftbukkit.generator.@Nullable CustomChunkGenerator customGenerator // Paper - custom chunk generator support
      ) {
          ProfilerFiller profiler = Profiler.get();

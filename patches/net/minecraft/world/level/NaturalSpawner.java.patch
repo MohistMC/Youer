@@ -100,39 +100,10 @@
  
          for (MobCategory mobCategory : spawningCategories) {
 -            if (state.canSpawnForCategoryLocal(mobCategory, chunk.getPos())) {
--                spawnCategoryForChunk(mobCategory, level, chunk, state::canSpawn, state::afterSpawn);
--            }
 +            // Paper start - Optional per player mob spawns
-+            final boolean canSpawn;
-+            int maxSpawns = Integer.MAX_VALUE;
-+            if (level.paperConfig().entities.spawning.perPlayerMobSpawns) {
-+                // Copied from getFilteredSpawningCategories
-+                int limit = mobCategory.getMaxInstancesPerChunk();
-+                org.bukkit.entity.SpawnCategory spawnCategory = org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(mobCategory);
-+                if (org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(spawnCategory)) {
-+                    limit = level.getWorld().getSpawnLimit(spawnCategory);
-+                }
-+
-+                // Apply per-player limit
-+                int minDiff = Integer.MAX_VALUE;
-+                final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.server.level.ServerPlayer> inRange =
-+                    level.moonrise$getNearbyPlayers().getPlayers(chunk.getPos(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
-+                if (inRange != null) {
-+                    final net.minecraft.server.level.ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
-+                    for (int k = 0, len = inRange.size(); k < len; k++) {
-+                        minDiff = Math.min(limit - level.getChunkSource().chunkMap.getMobCountNear(backingSet[k], mobCategory), minDiff);
-+                    }
-+                }
-+
-+                maxSpawns = (minDiff == Integer.MAX_VALUE) ? 0 : minDiff;
-+                canSpawn = maxSpawns > 0;
-+            } else {
-+                canSpawn = state.canSpawnForCategoryLocal(mobCategory, chunk.getPos());
-+            }
-+            if (canSpawn) {
-+                spawnCategoryForChunk(mobCategory, level, chunk, state::canSpawn, state::afterSpawn,
-+                    maxSpawns, level.paperConfig().entities.spawning.perPlayerMobSpawns ? level.getChunkSource().chunkMap::updatePlayerMobTypeMap : null);
-+            }
++            if (level.paperConfig().entities.spawning.perPlayerMobSpawns || state.canSpawnForCategoryLocal(mobCategory, chunk.getPos())) {
+                 spawnCategoryForChunk(mobCategory, level, chunk, state::canSpawn, state::afterSpawn);
+             }
 +            // Paper end - Optional per player mob spawns
          }
  
@@ -153,7 +124,34 @@
          MobCategory mobCategory, ServerLevel level, LevelChunk chunk, NaturalSpawner.SpawnPredicate extraTest, NaturalSpawner.AfterSpawnCallback spawnCallback
      ) {
 +        // Paper start - Optional per player mob spawns
-+        spawnCategoryForChunk(mobCategory, level, chunk, extraTest, spawnCallback, Integer.MAX_VALUE, null);
++        int maxSpawns = Integer.MAX_VALUE;
++        Consumer<Entity> trackEntity = null;
++        if (level.paperConfig().entities.spawning.perPlayerMobSpawns) {
++            // Copied from getFilteredSpawningCategories
++            int limit = mobCategory.getMaxInstancesPerChunk();
++            org.bukkit.entity.SpawnCategory spawnCategory = org.bukkit.craftbukkit.util.CraftSpawnCategory.toBukkit(mobCategory);
++            if (org.bukkit.craftbukkit.util.CraftSpawnCategory.isValidForLimits(spawnCategory)) {
++                limit = level.getWorld().getSpawnLimit(spawnCategory);
++            }
++
++            // Apply per-player limit
++            int minDiff = Integer.MAX_VALUE;
++            final ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.server.level.ServerPlayer> inRange =
++                level.moonrise$getNearbyPlayers().getPlayers(chunk.getPos(), ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.TICK_VIEW_DISTANCE);
++            if (inRange != null) {
++                final net.minecraft.server.level.ServerPlayer[] backingSet = inRange.getRawDataUnchecked();
++                for (int k = 0, len = inRange.size(); k < len; k++) {
++                    minDiff = Math.min(limit - level.getChunkSource().chunkMap.getMobCountNear(backingSet[k], mobCategory), minDiff);
++                }
++            }
++
++            maxSpawns = (minDiff == Integer.MAX_VALUE) ? 0 : minDiff;
++            if (maxSpawns <= 0) {
++                return;
++            }
++            trackEntity = level.getChunkSource().chunkMap::updatePlayerMobTypeMap;
++        }
++        spawnCategoryForChunk(mobCategory, level, chunk, extraTest, spawnCallback, maxSpawns, trackEntity);
 +    }
 +
 +    public static void spawnCategoryForChunk(
@@ -366,17 +364,17 @@
          }
  
          public int getSpawnableChunkCount() {
-@@ -521,6 +_,13 @@
-         private boolean canSpawnForCategoryGlobal(MobCategory mobCategory) {
-             int maxMobCount = mobCategory.getMaxInstancesPerChunk() * this.spawnableChunkCount / NaturalSpawner.MAGIC_NUMBER;
+@@ -523,6 +_,13 @@
              return this.mobCategoryCounts.getInt(mobCategory) < maxMobCount;
-+        }
-+
+         }
+ 
 +        // CraftBukkit start
 +        private boolean canSpawnForCategoryGlobal(MobCategory mobCategory, int limit) {
 +            int i = limit * this.spawnableChunkCount / NaturalSpawner.MAGIC_NUMBER;
 +            // CraftBukkit end
 +            return this.mobCategoryCounts.getInt(mobCategory) < i;
-         }
- 
++        }
++
          private boolean canSpawnForCategoryLocal(MobCategory mobCategory, ChunkPos chunkPos) {
+             return this.localMobCapCalculator.canSpawn(mobCategory, chunkPos) || SharedConstants.DEBUG_IGNORE_LOCAL_MOB_CAP;
+         }

@@ -938,7 +938,7 @@
          Entity existing = this.getEntity(player.getUUID());
          if (existing != null) {
              LOGGER.warn("Force-added player with duplicate UUID {}", player.getUUID());
-@@ -991,24 +_,60 @@
+@@ -991,26 +_,85 @@
              this.removePlayerImmediately((ServerPlayer)existing, Entity.RemovalReason.DISCARDED);
          }
  
@@ -986,25 +986,51 @@
 +                return false;
 +            }
          }
++    }
++
++    // Youer start - carry the Bukkit spawn reason while keeping the parameterless signature
++    private static final ThreadLocal<org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason> TRY_ADD_SPAWN_REASON = new ThreadLocal<>();
++
++    public static void pushTryAddSpawnReason(org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason) {
++        TRY_ADD_SPAWN_REASON.set(reason);
++    }
++
++    public static void popTryAddSpawnReason() {
++        TRY_ADD_SPAWN_REASON.remove();
      }
  
      public boolean tryAddFreshEntityWithPassengers(Entity entity) {
 -        if (entity.getSelfAndPassengers().map(Entity::getUUID).anyMatch(this.entityManager::isLoaded)) {
 +        // CraftBukkit start
-+        return this.tryAddFreshEntityWithPassengers(entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT);
-+    }
-+
-+    public boolean tryAddFreshEntityWithPassengers(Entity entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason) {
-+        // CraftBukkit end
++        final org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason pendingReason = TRY_ADD_SPAWN_REASON.get();
++        final org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason = pendingReason == null
++            ? org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason.DEFAULT
++            : pendingReason;
 +        if (entity.getSelfAndPassengers().map(Entity::getUUID).anyMatch(this.moonrise$getEntityLookup()::hasEntity)) { // Paper - rewrite chunk system
              return false;
          }
  
 -        this.addFreshEntityWithPassengers(entity);
-+        this.addFreshEntityWithPassengers(entity, reason); // CraftBukkit
++        this.addFreshEntityWithPassengers(entity, reason);
          return true;
-     }
+-    }
++        // CraftBukkit end
++    }
++
++    public boolean tryAddFreshEntityWithPassengers(Entity entity, org.bukkit.event.entity.CreatureSpawnEvent.SpawnReason reason) {
++        // CraftBukkit start
++        pushTryAddSpawnReason(reason);
++        try {
++            return this.tryAddFreshEntityWithPassengers(entity);
++        } finally {
++            popTryAddSpawnReason();
++        }
++        // CraftBukkit end
++    }
++    // Youer end
  
+     public void unload(LevelChunk levelChunk) {
+         levelChunk.clearAllBlockEntities();
 @@ -1018,18 +_,53 @@
          this.debugSynchronizers.dropChunk(levelChunk.getPos());
      }
@@ -1125,16 +1151,28 @@
 -        VoxelShape newShape = current.getCollisionShape(this, pos);
 -        if (Shapes.joinIsNotEmpty(oldShape, newShape, BooleanOp.NOT_SAME)) {
 -            List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
+-
+-            for (Mob navigatingMob : this.navigatingMobs) {
+-                PathNavigation pathNavigation = navigatingMob.getNavigation();
+-                if (pathNavigation.shouldRecomputePath(pos)) {
+-                    navigationsToUpdate.add(pathNavigation);
+-                }
+-            }
+-
+-            try {
+-                this.isUpdatingNavigations = true;
+-
+-                for (PathNavigation navigation : navigationsToUpdate) {
+-                    navigation.recomputePath();
+-                }
+-            } finally {
+-                this.isUpdatingNavigations = false;
 +        if (this.paperConfig().misc.updatePathfindingOnBlockUpdate) { // Paper - option to disable pathfinding updates
 +            VoxelShape oldShape = old.getCollisionShape(this, pos);
 +            VoxelShape newShape = current.getCollisionShape(this, pos);
 +            if (Shapes.joinIsNotEmpty(oldShape, newShape, BooleanOp.NOT_SAME)) {
 +                List<PathNavigation> navigationsToUpdate = new ObjectArrayList<>();
- 
--            for (Mob navigatingMob : this.navigatingMobs) {
--                PathNavigation pathNavigation = navigatingMob.getNavigation();
--                if (pathNavigation.shouldRecomputePath(pos)) {
--                    navigationsToUpdate.add(pathNavigation);
++
 +                try { // Paper - catch CME see below why
 +                    for (Mob navigatingMob : this.navigatingMobs) {
 +                        PathNavigation pathNavigation = navigatingMob.getNavigation();
@@ -1149,25 +1187,18 @@
 +                    // As this is a relative edge case it is much faster than copying navigators (on either read or write)
 +                    this.sendBlockUpdated(pos, old, current, updateFlags);
 +                    return;
-                 }
--            }
++                }
 +                // Paper end - catch CME see below why
- 
--            try {
--                this.isUpdatingNavigations = true;
++
 +                try {
 +                    this.isUpdatingNavigations = true;
- 
--                for (PathNavigation navigation : navigationsToUpdate) {
--                    navigation.recomputePath();
++
 +                    for (PathNavigation navigation : navigationsToUpdate) {
 +                        navigation.recomputePath();
 +                    }
 +                } finally {
 +                    this.isUpdatingNavigations = false;
-                 }
--            } finally {
--                this.isUpdatingNavigations = false;
++                }
              }
          }
      }
@@ -1280,6 +1311,30 @@
  
      public <T extends ParticleOptions> int sendParticles(
 -        T particle, double x, double y, double z, int count, double xDist, double yDist, double zDist, double speed
+-    ) {
+-        return this.sendParticles(particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT);
+-    }
+-
+-    public <T extends ParticleOptions> int sendParticles(
+-        T particle,
+-        double x,
+-        double y,
+-        double z,
+-        int count,
+-        double xDist,
+-        double yDist,
+-        double zDist,
+-        double speed,
+-        ClientboundLevelParticlesPacket.RandomizationType randomizationType
+-    ) {
+-        return this.sendParticles(particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, randomizationType);
+-    }
+-
+-    public <T extends ParticleOptions> int sendParticles(
+-        T particle, double x, double y, double z, int count, double xDist, double yDist, double zDist, double xSpeed, double ySpeed, double zSpeed
+-    ) {
+-        return this.sendParticles(
+-            particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT
 +        final T particle,
 +        final double x,
 +        final double y,
@@ -1289,8 +1344,7 @@
 +        final double yDist,
 +        final double zDist,
 +        final double speed
-     ) {
--        return this.sendParticles(particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT);
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, x, y, z, count, xDist, yDist, zDist, speed);
 +    }
@@ -1309,19 +1363,9 @@
 +    ) {
 +        return this.sendParticlesSource(sender, particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT);
 +        // Paper end - visibility API
-     }
- 
-     public <T extends ParticleOptions> int sendParticles(
--        T particle,
--        double x,
--        double y,
--        double z,
--        int count,
--        double xDist,
--        double yDist,
--        double zDist,
--        double speed,
--        ClientboundLevelParticlesPacket.RandomizationType randomizationType
++    }
++
++    public <T extends ParticleOptions> int sendParticles(
 +        final T particle,
 +        final double x,
 +        final double y,
@@ -1332,8 +1376,7 @@
 +        final double zDist,
 +        final double speed,
 +        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
-     ) {
--        return this.sendParticles(particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, randomizationType);
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, x, y, z, count, xDist, yDist, zDist, speed, randomizationType);
 +    }
@@ -1353,10 +1396,9 @@
 +    ) {
 +        return this.sendParticlesSource(sender, particle, false, false, x, y, z, count, xDist, yDist, zDist, speed, randomizationType);
 +        // Paper end - visibility API
-     }
- 
-     public <T extends ParticleOptions> int sendParticles(
--        T particle, double x, double y, double z, int count, double xDist, double yDist, double zDist, double xSpeed, double ySpeed, double zSpeed
++    }
++
++    public <T extends ParticleOptions> int sendParticles(
 +        final T particle,
 +        final double x,
 +        final double y,
@@ -1368,9 +1410,7 @@
 +        final double xSpeed,
 +        final double ySpeed,
 +        final double zSpeed
-     ) {
--        return this.sendParticles(
--            particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed);
 +    }
@@ -1392,10 +1432,9 @@
 +        return this.sendParticlesSource(
 +            sender, particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, ClientboundLevelParticlesPacket.RandomizationType.DEFAULT
          );
-+        // Paper end - visibility API
-     }
- 
-     public <T extends ParticleOptions> int sendParticles(
+-    }
+-
+-    public <T extends ParticleOptions> int sendParticles(
 -        T particle,
 -        double x,
 -        double y,
@@ -1408,6 +1447,28 @@
 -        double ySpeed,
 -        double zSpeed,
 -        ClientboundLevelParticlesPacket.RandomizationType randomizationType
+-    ) {
+-        return this.sendParticles(particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
+-    }
+-
+-    public <T extends ParticleOptions> int sendParticles(
+-        T particle,
+-        boolean overrideLimiter,
+-        boolean alwaysShow,
+-        double x,
+-        double y,
+-        double z,
+-        int count,
+-        double xDist,
+-        double yDist,
+-        double zDist,
+-        double speed
+-    ) {
+-        return this.sendParticles(
++        // Paper end - visibility API
++    }
++
++    public <T extends ParticleOptions> int sendParticles(
 +        final T particle,
 +        final double x,
 +        final double y,
@@ -1420,8 +1481,7 @@
 +        final double ySpeed,
 +        final double zSpeed,
 +        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
-     ) {
--        return this.sendParticles(particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
 +    }
@@ -1443,20 +1503,9 @@
 +    ) {
 +        return this.sendParticlesSource(sender, particle, false, false, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
 +        // Paper end - visibility API
-     }
- 
-     public <T extends ParticleOptions> int sendParticles(
--        T particle,
--        boolean overrideLimiter,
--        boolean alwaysShow,
--        double x,
--        double y,
--        double z,
--        int count,
--        double xDist,
--        double yDist,
--        double zDist,
--        double speed
++    }
++
++    public <T extends ParticleOptions> int sendParticles(
 +        final T particle,
 +        final boolean overrideLimiter,
 +        final boolean alwaysShow,
@@ -1468,8 +1517,7 @@
 +        final double yDist,
 +        final double zDist,
 +        final double speed
-     ) {
--        return this.sendParticles(
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed);
 +    }
@@ -1510,6 +1558,8 @@
 -        double zDist,
 -        double speed,
 -        ClientboundLevelParticlesPacket.RandomizationType randomizationType
+-    ) {
+-        return this.sendParticles(particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed, speed, speed, randomizationType);
 +        final T particle,
 +        final boolean overrideLimiter,
 +        final boolean alwaysShow,
@@ -1522,8 +1572,7 @@
 +        final double zDist,
 +        final double speed,
 +        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
-     ) {
--        return this.sendParticles(particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed, speed, speed, randomizationType);
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, speed, randomizationType);
 +    }
@@ -1562,6 +1611,7 @@
 -        double ySpeed,
 -        double zSpeed,
 -        ClientboundLevelParticlesPacket.RandomizationType randomizationType
+-    ) {
 +        final T particle,
 +        final boolean overrideLimiter,
 +        final boolean alwaysShow,
@@ -1576,7 +1626,7 @@
 +        final double ySpeed,
 +        final double zSpeed,
 +        final ClientboundLevelParticlesPacket.RandomizationType randomizationType
-     ) {
++    ) {
 +        // Paper start - visibility API
 +        return this.sendParticlesSource(null, particle, overrideLimiter, alwaysShow, x, y, z, count, xDist, yDist, zDist, xSpeed, ySpeed, zSpeed, randomizationType);
 +    }
@@ -1785,34 +1835,42 @@
      @VisibleForTesting
      public PersistentEntitySectionManager<Entity> getEntityManager() {
 -        return this.entityManager;
-+        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
-     }
- 
+-    }
+-
 -    public boolean areEntitiesLoaded(long chunkKey) {
 -        return this.entityManager.areEntitiesLoaded(chunkKey);
+-    }
+-
+-    public boolean isPositionTickingWithEntitiesLoaded(long key) {
+-        return this.areEntitiesLoaded(key) && this.chunkSource.isPositionTicking(key);
+-    }
+-
+-    public boolean isPositionEntityTicking(BlockPos pos) {
+-        return this.entityManager.canPositionTick(pos) && this.chunkSource.chunkMap.getDistanceManager().inEntityTickingRange(ChunkPos.pack(pos));
+-    }
+-
+-    public boolean areEntitiesActuallyLoadedAndTicking(ChunkPos pos) {
+-        return this.entityManager.isTicking(pos) && this.entityManager.areEntitiesLoaded(pos.pack());
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
++    }
++
 +    public boolean areEntitiesLoaded(final long chunkKey) {
 +        return this.moonrise$getAnyChunkIfLoaded(
 +            ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkX(chunkKey),
 +            ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkZ(chunkKey)
 +        ) != null; // Paper - rewrite chunk system
-     }
- 
--    public boolean isPositionTickingWithEntitiesLoaded(long key) {
--        return this.areEntitiesLoaded(key) && this.chunkSource.isPositionTicking(key);
++    }
++
 +    public boolean isPositionTickingWithEntitiesLoaded(final long key) {
 +        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder holder = this.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(key);
 +        return holder != null && holder.isTickingReady(); // Paper - rewrite chunk system
-     }
- 
--    public boolean isPositionEntityTicking(BlockPos pos) {
--        return this.entityManager.canPositionTick(pos) && this.chunkSource.chunkMap.getDistanceManager().inEntityTickingRange(ChunkPos.pack(pos));
++    }
++
 +    public boolean isPositionEntityTicking(final BlockPos pos) {
 +        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder holder = this.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(pos));
 +        return holder != null && holder.isEntityTickingReady(); // Paper - rewrite chunk system
-     }
- 
--    public boolean areEntitiesActuallyLoadedAndTicking(ChunkPos pos) {
--        return this.entityManager.isTicking(pos) && this.entityManager.areEntitiesLoaded(pos.pack());
++    }
++
 +    public boolean areEntitiesActuallyLoadedAndTicking(final ChunkPos pos) {
 +        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder holder = this.moonrise$getChunkTaskScheduler().chunkHolderManager.getChunkHolder(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(pos));
 +        return holder != null && holder.isEntityTickingReady(); // Paper - rewrite chunk system

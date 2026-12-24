@@ -72,25 +72,27 @@
      protected boolean canBeReplaced(LevelReader level, int x, int y, int z, BoundingBox chunkBB) {
          return true;
      }
-@@ -406,10 +_,20 @@
+@@ -406,10 +_,21 @@
                  blockState = reorient(level, pos, Blocks.CHEST.defaultBlockState());
              }
  
-+            // CraftBukkit start
-+            /*
-             level.setBlock(pos, blockState, 2);
+-            level.setBlock(pos, blockState, 2);
 -            if (level.getBlockEntity(pos) instanceof ChestBlockEntity chestBlockEntity) {
 -                chestBlockEntity.setLootTable(lootTable, random.nextLong());
-+            BlockEntity blockentity = level.getBlockEntity(pos);
-+
-+            if (blockentity instanceof ChestBlockEntity) {
-+                ((ChestBlockEntity) blockentity).setLootTable(lootTable, random.nextLong());
++            // CraftBukkit start
++            if (level instanceof org.bukkit.craftbukkit.util.TransformerLevelAccessor transformerAccessor && transformerAccessor.canTransformBlocks()) {
++                org.bukkit.craftbukkit.block.CraftChest chestState = (org.bukkit.craftbukkit.block.CraftChest) org.bukkit.craftbukkit.block.CraftBlockStates.getBlockState(level, pos, blockState, null);
++                chestState.setLootTable(org.bukkit.craftbukkit.CraftLootTable.minecraftToBukkit(lootTable));
++                chestState.setSeed(random.nextLong());
++                placeCraftBlockEntity(level, pos, chestState, Block.UPDATE_CLIENTS);
++            } else {
++                // Youer - keep a plain ServerLevelAccessor#setBlock invoke in this method so mods wrapping it inside
++                // createChest (e.g. lithostitched's StructurePieceMixin) still find their injection target
++                level.setBlock(pos, blockState, 2);
++                if (level.getBlockEntity(pos) instanceof ChestBlockEntity chestBlockEntity) {
++                    chestBlockEntity.setLootTable(lootTable, random.nextLong());
++                }
              }
-+            */
-+            org.bukkit.craftbukkit.block.CraftChest chestState = (org.bukkit.craftbukkit.block.CraftChest) org.bukkit.craftbukkit.block.CraftBlockStates.getBlockState(level, pos, blockState, null);
-+            chestState.setLootTable(org.bukkit.craftbukkit.CraftLootTable.minecraftToBukkit(lootTable));
-+            chestState.setSeed(random.nextLong());
-+            placeCraftBlockEntity(level, pos, chestState, Block.UPDATE_CLIENTS);
 +            // CraftBukkit end
  
              return true;

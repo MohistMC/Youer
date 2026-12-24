@@ -223,7 +223,7 @@
          for (int i = 3; i > 0; i--) {
              this.lastChunkPos[i] = this.lastChunkPos[i - 1];
              this.lastChunkStatus[i] = this.lastChunkStatus[i - 1];
-@@ -142,67 +_,42 @@
+@@ -142,67 +_,58 @@
          this.lastChunk[0] = chunk;
      }
  
@@ -231,8 +231,25 @@
      public @Nullable ChunkAccess getChunk(int x, int z, ChunkStatus targetStatus, boolean loadOrGenerate) {
 -        if (Thread.currentThread() != this.mainThread) {
 -            return CompletableFuture.<ChunkAccess>supplyAsync(() -> this.getChunk(x, z, targetStatus, loadOrGenerate), this.mainThreadProcessor).join();
--        }
--
++        // Youer start - keep the vanilla 4-slot cache probe for mod mixins; Moonrise handles the actual lookup
++        long cacheKey = ChunkPos.pack(x, z);
++        for (int i = 0; i < 4 && i < this.lastChunkPos.length; i++) {
++            if (cacheKey == this.lastChunkPos[i] && targetStatus == this.lastChunkStatus[i] && this.lastChunk[i] != null) {
++                break;
++            }
++        }
++        // Youer end
++        // Paper start - rewrite chunk system
++        if (targetStatus == ChunkStatus.FULL) {
++            final LevelChunk ret = this.fullChunks.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x, z));
++
++            if (ret != null) {
++                return ret;
++            }
++
++            return loadOrGenerate ? this.getChunkFallback(x, z, targetStatus, loadOrGenerate) : null;
+         }
+ 
 -        ProfilerFiller profiler = Profiler.get();
 -        profiler.incrementCounter("getChunk");
 -        long pos = ChunkPos.pack(x, z);
@@ -243,13 +260,7 @@
 -                if (chunkAccess != null || !loadOrGenerate) {
 -                    return chunkAccess;
 -                }
-+        // Paper start - rewrite chunk system
-+        if (targetStatus == ChunkStatus.FULL) {
-+            final LevelChunk ret = this.fullChunks.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x, z));
-+
-+            if (ret != null) {
-+                return ret;
-             }
+-            }
 -        }
 -
 -        profiler.incrementCounter("getChunkCacheMiss");
@@ -263,10 +274,6 @@
 -
 -        this.storeInCache(pos, chunk, targetStatus);
 -        return chunk;
-+
-+            return loadOrGenerate ? this.getChunkFallback(x, z, targetStatus, loadOrGenerate) : null;
-+        }
-+
 +        return this.getChunkFallback(x, z, targetStatus, loadOrGenerate);
 +        // Paper end - rewrite chunk system
      }
@@ -275,8 +282,21 @@
 -    public @Nullable LevelChunk getChunkNow(int x, int z) {
 -        if (Thread.currentThread() != this.mainThread) {
 -            return null;
--        }
--
++    public @Nullable LevelChunk getChunkNow(final int x, final int z) {
++        // Youer start - keep the vanilla 4-slot cache probe for mod mixins; Moonrise handles the actual lookup
++        long cacheKey = ChunkPos.pack(x, z);
++        for (int i = 0; i < 4 && i < this.lastChunkPos.length; i++) {
++            if (cacheKey == this.lastChunkPos[i] && this.lastChunkStatus[i] == ChunkStatus.FULL && this.lastChunk[i] instanceof LevelChunk) {
++                break;
++            }
++        }
++        // Youer end
++        // Paper start - rewrite chunk system
++        final LevelChunk ret = this.fullChunks.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x, z));
++        if (!ca.spottedleaf.moonrise.common.PlatformHooks.get().hasCurrentlyLoadingChunk()) {
++            return ret;
+         }
+ 
 -        Profiler.get().incrementCounter("getChunkNow");
 -        long pos = ChunkPos.pack(x, z);
 -
@@ -284,13 +304,19 @@
 -            if (pos == this.lastChunkPos[i] && this.lastChunkStatus[i] == ChunkStatus.FULL) {
 -                return this.lastChunk[i] instanceof LevelChunk levelChunk ? levelChunk : null;
 -            }
--        }
--
++        if (ret != null || !ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
++            return ret;
+         }
+ 
 -        ChunkHolder chunkHolder = this.getVisibleChunkIfPresent(pos);
 -        if (chunkHolder == null) {
 -            return null;
--        }
--
++        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder holder = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler()
++            .chunkHolderManager.getChunkHolder(x, z);
++        if (holder == null) {
++            return ret;
+         }
+ 
 -        ChunkAccess chunk = chunkHolder.getChunkIfPresent(ChunkStatus.FULL);
 -        if (chunk != null) {
 -            this.storeInCache(pos, chunk, ChunkStatus.FULL);
@@ -300,23 +326,6 @@
 -        }
 -
 -        return null;
-+    public @Nullable LevelChunk getChunkNow(final int x, final int z) {
-+        // Paper start - rewrite chunk system
-+        final LevelChunk ret = this.fullChunks.get(ca.spottedleaf.moonrise.common.util.CoordinateUtils.getChunkKey(x, z));
-+        if (!ca.spottedleaf.moonrise.common.PlatformHooks.get().hasCurrentlyLoadingChunk()) {
-+            return ret;
-+        }
-+
-+        if (ret != null || !ca.spottedleaf.moonrise.common.util.TickThread.isTickThread()) {
-+            return ret;
-+        }
-+
-+        final ca.spottedleaf.moonrise.patches.chunk_system.scheduling.NewChunkHolder holder = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler()
-+            .chunkHolderManager.getChunkHolder(x, z);
-+        if (holder == null) {
-+            return ret;
-+        }
-+
 +        return ca.spottedleaf.moonrise.common.PlatformHooks.get().getCurrentlyLoadingChunk(holder.vanillaChunkHolder);
 +        // Paper end - rewrite chunk system
      }
@@ -345,26 +354,6 @@
 -                    () -> this.getChunkFutureMainThread(x, z, targetStatus, loadOrGenerate), this.mainThreadProcessor
 -                )
 -                .thenCompose(chunk -> (CompletionStage<ChunkResult<ChunkAccess>>)chunk);
--        }
--
--        return serverFuture;
--    }
--
--    private CompletableFuture<ChunkResult<ChunkAccess>> getChunkFutureMainThread(int x, int z, ChunkStatus targetStatus, boolean loadOrGenerate) {
--        ChunkPos pos = new ChunkPos(x, z);
--        long key = pos.pack();
--        int targetTicketLevel = ChunkLevel.byStatus(targetStatus);
--        ChunkHolder chunkHolder = this.getVisibleChunkIfPresent(key);
--        if (loadOrGenerate) {
--            this.addTicket(new Ticket(TicketType.UNKNOWN, targetTicketLevel), pos);
--            if (this.chunkAbsent(chunkHolder, targetTicketLevel)) {
--                ProfilerFiller profiler = Profiler.get();
--                profiler.push("chunkLoad");
--                this.runDistanceManagerUpdates();
--                chunkHolder = this.getVisibleChunkIfPresent(key);
--                profiler.pop();
--                if (this.chunkAbsent(chunkHolder, targetTicketLevel)) {
--                    throw (IllegalStateException)DevUtil.pauseInIde(new IllegalStateException("No chunk holder after ticket has been added"));
 +            final CompletableFuture<ChunkResult<ChunkAccess>> ret = new CompletableFuture<>();
 +            ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler().scheduleChunkTask(chunkX, chunkZ, () -> {
 +                ServerChunkCache.this.getChunkFutureInternal(chunkX, chunkZ, toStatus, create, false).whenComplete((c, t) -> {
@@ -397,8 +386,9 @@
 +
 +        if ((chunkHolder == null || chunkHolder.getTicketLevel() > minLevel || needsFullScheduling) && !loadOrGenerate) {
 +            return ChunkHolder.UNLOADED_CHUNK_FUTURE;
-+        }
-+
+         }
+ 
+-        return serverFuture;
 +        final ChunkAccess ifPresent = chunkHolder == null ? null : chunkHolder.getChunkIfPresent(targetStatus);
 +        if (needsFullScheduling || ifPresent == null) {
 +            // schedule
@@ -408,8 +398,7 @@
 +                    ret.complete(ChunkHolder.UNLOADED_CHUNK);
 +                } else {
 +                    ret.complete(ChunkResult.of(chunk));
-                 }
--            }
++                }
 +            };
 +
 +            ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel) this.level).moonrise$getChunkTaskScheduler().scheduleChunkLoad(
@@ -422,14 +411,34 @@
 +        } else {
 +            // can return now
 +            return CompletableFuture.completedFuture(ChunkResult.of(ifPresent));
-         }
++        }
+     }
++    // Paper end - rewrite chunk system
+ 
+-    private CompletableFuture<ChunkResult<ChunkAccess>> getChunkFutureMainThread(int x, int z, ChunkStatus targetStatus, boolean loadOrGenerate) {
+-        ChunkPos pos = new ChunkPos(x, z);
+-        long key = pos.pack();
+-        int targetTicketLevel = ChunkLevel.byStatus(targetStatus);
+-        ChunkHolder chunkHolder = this.getVisibleChunkIfPresent(key);
+-        if (loadOrGenerate) {
+-            this.addTicket(new Ticket(TicketType.UNKNOWN, targetTicketLevel), pos);
+-            if (this.chunkAbsent(chunkHolder, targetTicketLevel)) {
+-                ProfilerFiller profiler = Profiler.get();
+-                profiler.push("chunkLoad");
+-                this.runDistanceManagerUpdates();
+-                chunkHolder = this.getVisibleChunkIfPresent(key);
+-                profiler.pop();
+-                if (this.chunkAbsent(chunkHolder, targetTicketLevel)) {
+-                    throw (IllegalStateException)DevUtil.pauseInIde(new IllegalStateException("No chunk holder after ticket has been added"));
+-                }
+-            }
+-        }
 -
 -        return this.chunkAbsent(chunkHolder, targetTicketLevel)
 -            ? GenerationChunkHolder.UNLOADED_CHUNK_FUTURE
 -            : chunkHolder.scheduleChunkGenerationTask(targetStatus, this.chunkMap);
-     }
-+    // Paper end - rewrite chunk system
- 
+-    }
+-
 -    private boolean chunkAbsent(@Nullable ChunkHolder chunkHolder, int targetTicketLevel) {
 -        return chunkHolder == null || chunkHolder.getTicketLevel() > targetTicketLevel;
 +    private boolean chunkAbsent(final @Nullable ChunkHolder chunkHolder, final int targetTicketLevel) {
@@ -500,17 +509,17 @@
      @Override
      public void close() throws IOException {
 -        this.save(true);
+-        this.savedDataStorage.close();
+-        this.lightEngine.close();
+-        this.chunkMap.close();
 +        // CraftBukkit start
 +        this.close(true);
-+    }
-+
+     }
+ 
 +    public void close(boolean save) throws IOException {
 +        // Paper - rewrite chunk system
 +        // CraftBukkit end
-         this.savedDataStorage.close();
--        this.lightEngine.close();
--        this.chunkMap.close();
--    }
++        this.savedDataStorage.close();
 +        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getChunkTaskScheduler().chunkHolderManager.close(save, true); // Paper - rewrite chunk system
 +    }
 +
@@ -528,7 +537,7 @@
 +        this.clearCache();
 +    }
 +    // CraftBukkit end
- 
++
      @Override
 -    public void tick(BooleanSupplier haveTime, boolean tickChunks) {
 +    public void tick(final BooleanSupplier haveTime, final boolean tickChunks) {
@@ -546,7 +555,16 @@
              this.tickChunks();
              this.chunkMap.tick();
          }
-@@ -335,7 +_,7 @@
+@@ -332,10 +_,16 @@
+         this.clearCache();
+     }
+ 
++    // Youer start - default vanilla animal spawn check interval
++    private static long vanillaAnimalSpawnInterval() {
++        return 400L;
++    }
++    // Youer end
++
      private void tickChunks() {
          ProfilerFiller profiler = Profiler.get();
          profiler.push("pollingChunks");
@@ -564,7 +582,7 @@
              if (chunk != null) {
                  chunkHolder.broadcastChanges(chunk);
              }
-@@ -362,14 +_,43 @@
+@@ -362,14 +_,47 @@
      private void tickChunks(ProfilerFiller profiler) {
          profiler.push("naturalSpawnCount");
          int chunkCount = this.distanceManager.getNaturalSpawnChunkCount();
@@ -608,7 +626,11 @@
 +                player.playerNaturallySpawnedEvent.callEvent();
 +            }
 +            // Paper end - PlayerNaturallySpawnCreaturesEvent
-+            boolean spawnPersistent = this.level.ticksPerSpawnCategory.getLong(org.bukkit.entity.SpawnCategory.ANIMAL) != 0L && this.level.getGameTime() % this.level.ticksPerSpawnCategory.getLong(org.bukkit.entity.SpawnCategory.ANIMAL) == 0L; // CraftBukkit
++            // Youer start - keep the vanilla 400L constant visible for mod mixins while honoring CraftBukkit overrides
++            long animalSpawnTicks = this.level.ticksPerSpawnCategory.getLong(org.bukkit.entity.SpawnCategory.ANIMAL);
++            long spawnInterval = animalSpawnTicks == vanillaAnimalSpawnInterval() ? 400L : animalSpawnTicks;
++            boolean spawnPersistent = spawnInterval != 0L && this.level.getGameTime() % spawnInterval == 0L;
++            // Youer end
 +            spawningCategories = NaturalSpawner.getFilteredSpawningCategories(spawnCookie, this.spawnFriendlies, this.spawnEnemies, spawnPersistent, this.level); // CraftBukkit
          } else {
              spawningCategories = List.of();

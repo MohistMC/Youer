@@ -343,7 +343,7 @@
              this.level().addFreshEntity(entity);
          }
  
-@@ -806,7 +_,13 @@
+@@ -806,7 +_,18 @@
              this.effectsDirty = true;
          }
  
@@ -353,7 +353,12 @@
 +            this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(maxHealth);
 +        });
 +        // CraftBukkit end
-+        this.setHealth(input.getFloatOr("Health", this.getMaxHealth()), false); // Paper - Fix MC-17876
++        // Youer start - keep the vanilla-shaped 1-arg call as an injection target (sanctum/AttributeFix modify its argument),
++        // then re-apply the raw amount so Paper's non-clamping MC-17876 behaviour is preserved
++        float savedHealth = input.getFloatOr("Health", this.getMaxHealth());
++        this.setHealth(savedHealth);
++        this.setHealth(savedHealth, false); // Paper - Fix MC-17876
++        // Youer end
 +        this.shouldBurnInDay = input.getBooleanOr("Purpur.ShouldBurnInDay", this.shouldBurnInDay); // Purpur - API for any mob to burn daylight
          this.hurtTime = input.getShortOr("HurtTime", (short)0);
          this.deathTime = input.getShortOr("DeathTime", (short)0);
@@ -630,24 +635,25 @@
 +                this.damageContainers.pop();
                  return false;
              }
-+
+ 
 +            // Neo: If we are going to do damage despite invulnerability (due to the damage being higher than prior), we need to setup the container differently.
 +            this.damageContainers.peek().setShouldCauseSideEffects(false);
 +            this.damageContainers.peek().setPostAttackInvulnerabilityTicks(this.damageCooldownTime);
 +            this.damageContainers.peek().setReduction(net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.INVULNERABILITY, this.lastHurt);
- 
++
              this.actuallyHurt(level, source, damage - this.lastHurt);
--            this.lastHurt = damage;
--            tookFullDamage = false;
 +            // Neo: lastHurt, in both blocks, needs to always be set to the value of `damage` since it is pre-reduction. Using a post reduction value invalidates iframes.
 +            // Since we're in the "damage while invuln is active" block, we need to make sure we don't reduce the lastHurt amount.
 +            this.lastHurt = java.lang.Math.max(this.lastHurt, damage);
 +            this.damageCooldownTime = this.damageContainers.peek().getPostAttackInvulnerabilityTicks();
-         } else {
++        } else {
++            this.actuallyHurt(level, source, damage);
+             this.lastHurt = damage;
+-            tookFullDamage = false;
+-        } else {
 -            this.lastHurt = damage;
 -            this.damageCooldownTime = 20;
-             this.actuallyHurt(level, source, damage);
-+            this.lastHurt = damage;
+-            this.actuallyHurt(level, source, damage);
 +            this.damageCooldownTime = this.damageContainers.peek().getPostAttackInvulnerabilityTicks();
              this.hurtDuration = 10;
              this.hurtTime = this.hurtDuration;
@@ -800,10 +806,13 @@
 +            if (protection != null && net.neoforged.neoforge.common.CommonHooks.onLivingUseTotem(this, killingDamage, itemStack, hand)) {
 +                usedHand = hand;
                  protectionItem = itemStack.copy();
-+                break;
-+            }
-+        }
-+
+-                itemStack.shrink(1);
+                 break;
+             }
+         }
+ 
+-        if (protectionItem != null) {
+-            if (this instanceof ServerPlayer player) {
 +        final org.bukkit.inventory.EquipmentSlot handSlot = (usedHand != null) ? org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(usedHand) : null;
 +        final org.bukkit.event.entity.EntityResurrectEvent event = new org.bukkit.event.entity.EntityResurrectEvent(this.getBukkitEntity(), handSlot);
 +        event.setCancelled(protectionItem == null);
@@ -813,13 +822,7 @@
 +            protection = null;
 +        } else {
 +            if (!itemStack.isEmpty() && protectionItem != null) {
-                 itemStack.shrink(1);
--                break;
--            }
--        }
--
--        if (protectionItem != null) {
--            if (this instanceof ServerPlayer player) {
++                itemStack.shrink(1);
 +            }
 +            // Paper start - fix NPE when pre-cancelled EntityResurrectEvent is uncancelled
 +            if (protection == null) {
@@ -843,7 +846,7 @@
          }
  
          return protection != null;
-@@ -1490,30 +_,57 @@
+@@ -1490,30 +_,71 @@
  
      public void die(DamageSource source) {
          if (!this.isRemoved() && !this.dead) {
@@ -856,34 +859,7 @@
 -            if (killer != null) {
 -                killer.awardKillScore(this, source);
 -            }
--
--            if (this.isSleeping()) {
--                this.stopSleeping();
--            }
--
--            this.stopUsingItem();
--            if (!this.level().isClientSide() && this.hasCustomName()) {
--                LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
--            }
--
--            this.handleKillingBlow();
-+            Runnable afterEvent = () -> { // Paper
-+                if (killer != null) {
-+                    killer.awardKillScore(this, source);
-+                }
-+
-+                if (this.isSleeping()) {
-+                    this.stopSleeping();
-+                }
-+
-+                this.stopUsingItem();
-+                if (!this.level().isClientSide() && this.hasCustomName()) {
-+                    if (io.papermc.paper.configuration.GlobalConfiguration.get().logging.namedLivingEntityDeaths) LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
-+                }
-+
-+                this.handleKillingBlow();
-+            }; // Paper
-             if (this.level() instanceof ServerLevel serverLevel) {
++            if (this.level() instanceof ServerLevel serverLevel) {
 +                // Paper start
 +                this.deathDropItems = new java.util.ArrayList<>();
 +                if (sourceEntity != null) {
@@ -898,8 +874,32 @@
 +                    this.setHealth((float) deathEvent.getReviveHealth());
 +                    return;
 +                }
+ 
+-            if (this.isSleeping()) {
+-                this.stopSleeping();
+-            }
++                // Youer start - inline former lambda so mod mixin targets stay in die() bytecode
++                if (killer != null) {
++                    killer.awardKillScore(this, source);
++                }
+ 
+-            this.stopUsingItem();
+-            if (!this.level().isClientSide() && this.hasCustomName()) {
+-                LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
+-            }
++                if (this.isSleeping()) {
++                    this.stopSleeping();
++                }
+ 
+-            this.handleKillingBlow();
+-            if (this.level() instanceof ServerLevel serverLevel) {
++                this.stopUsingItem();
++                if (!this.level().isClientSide() && this.hasCustomName()) {
++                    if (io.papermc.paper.configuration.GlobalConfiguration.get().logging.namedLivingEntityDeaths) LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
++                }
 +
-+                afterEvent.run();
++                this.handleKillingBlow();
++                // Youer end
 +                // Paper end
 +
                  if (sourceEntity == null || sourceEntity.killedEntity(serverLevel, this, source)) {
@@ -912,7 +912,22 @@
 +                this.postDeathEventTasks.clear(); // Paper
                  this.level().broadcastEntityEvent(this, (byte)3);
 +            } else {
-+                afterEvent.run();
++                // Youer start - inline former lambda so mod mixin targets stay in die() bytecode
++                if (killer != null) {
++                    killer.awardKillScore(this, source);
++                }
++
++                if (this.isSleeping()) {
++                    this.stopSleeping();
++                }
++
++                this.stopUsingItem();
++                if (!this.level().isClientSide() && this.hasCustomName()) {
++                    if (io.papermc.paper.configuration.GlobalConfiguration.get().logging.namedLivingEntityDeaths) LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
++                }
++
++                this.handleKillingBlow();
++                // Youer end
              }
  
              this.setPose(Pose.DYING);
@@ -933,7 +948,7 @@
          boolean playerKilled = this.lastHurtByPlayerMemoryTime > 0;
          if (this.shouldDropLoot(level)) {
              this.dropFromLootTable(level, source, playerKilled);
-@@ -1554,18 +_,33 @@
+@@ -1554,9 +_,23 @@
  
          this.dropEquipment(level);
          this.dropExperience(level, source.getEntity());
@@ -945,8 +960,8 @@
      }
  
      protected void dropEquipment(ServerLevel level) {
-     }
- 
++    }
++
 +    public int getExpReward(ServerLevel level, @Nullable Entity killer) {
 +        if (!this.wasExperienceConsumed()
 +            && (this.isAlwaysExperienceDropper()
@@ -954,11 +969,10 @@
 +            return net.neoforged.neoforge.event.EventHooks.getExperienceDrop(this, this.getLastHurtByPlayer(), this.getExperienceReward(level, killer));
 +        }
 +        return 0;
-+    }
-+
+     }
+ 
      protected void dropExperience(ServerLevel level, @Nullable Entity killer) {
-         if (!this.wasExperienceConsumed()
-             && (
+@@ -1565,7 +_,8 @@
                  this.isAlwaysExperienceDropper()
                      || this.lastHurtByPlayerMemoryTime > 0 && this.shouldDropExperience() && level.getGameRules().get(GameRules.MOB_DROPS)
              )) {
@@ -1028,20 +1042,20 @@
      }
  
      public boolean isLookingAtMe(LivingEntity target, double coneSize, boolean adjustForDistance, boolean seeThroughTransparentBlocks, double... gazeHeights) {
-@@ -1821,6 +_,13 @@
+@@ -1820,6 +_,13 @@
+         } else {
              effectiveFallDistance = fallDistance;
          }
- 
++
 +        var event = net.neoforged.neoforge.common.CommonHooks.onLivingFall(this, effectiveFallDistance, damageModifier);
 +        if (event.isCanceled()) {
 +            return false;
 +        }
 +        effectiveFallDistance = event.getDistance();
 +        damageModifier = event.getDamageMultiplier();
-+
+ 
          boolean damaged = super.causeFallDamage(effectiveFallDistance, damageModifier, damageSource);
          int dmg = this.calculateFallDamage(effectiveFallDistance, damageModifier);
-         if (dmg > 0) {
 @@ -1884,11 +_,11 @@
              int xx = Mth.floor(this.getX());
              int yy = Mth.floor(this.getY() - 0.2F);
@@ -1211,10 +1225,9 @@
  
      public final void setArrowCount(int count) {
 -        this.entityData.set(DATA_ARROW_COUNT_ID, count);
--    }
 +        // CraftBukkit start
 +        setArrowCount(count, false);
-+    }
+     }
 +
 +    public final void setArrowCount(int i, boolean flag) {
 +        ArrowBodyCountChangeEvent event = CraftEventFactory.callArrowBodyCountChangeEvent(this, getArrowCount(), i, flag);

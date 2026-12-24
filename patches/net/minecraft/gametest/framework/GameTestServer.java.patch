@@ -31,7 +31,7 @@
              Proxy.NO_PROXY,
              DataFixers.getDataFixer(),
              NO_SERVICES,
-@@ -175,11 +_,19 @@
+@@ -175,14 +_,30 @@
  
      @Override
      protected boolean initServer() {
@@ -45,7 +45,7 @@
          Gizmos.withCollector(GizmoCollector.NOOP);
 -        this.loadLevel();
 +        net.neoforged.neoforge.server.ServerLifecycleHooks.handleServerAboutToStart(this);
-+        this.loadLevel("blah"); // CraftBukkit
++        this.loadLevel(); // CraftBukkit - Youer: no-arg overload keeps the loadLevel()V invoke mod mixins hang on
 +        this.initPostWorld(); // Paper - don't include plugins in world preparation time
          this.testBatches = this.evaluateTestsToRun(this);
          LOGGER.info("Started game test server");
@@ -53,6 +53,17 @@
          return true;
      }
  
++    // Youer start - GameTestServer always loads the "blah" level; keep that behind the no-arg overload so the
++    // loadLevel()V invoke mod mixins inject before still exists
++    @Override
++    protected void loadLevel() {
++        this.loadLevel("blah"); // CraftBukkit
++    }
++    // Youer end
++
+     private List<GameTestBatch> evaluateTestsToRun(MinecraftServer server) {
+         Registry<GameTestInstance> testRegistry = server.registryAccess().lookupOrThrow(Registries.TEST_INSTANCE);
+         Collection<Holder.Reference<GameTestInstance>> tests;
 @@ -258,8 +_,15 @@
              GlobalTestReporter.finish();
              LOGGER.info("========= {} GAME TESTS COMPLETE IN {} ======================", this.testTracker.getTotalCount(), this.stopwatch.stop());

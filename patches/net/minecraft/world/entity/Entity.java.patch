@@ -506,7 +506,7 @@
      }
  
      public boolean removeTag(String tag) {
-@@ -406,12 +_,18 @@
+@@ -406,13 +_,35 @@
      }
  
      public void kill(ServerLevel level) {
@@ -515,18 +515,36 @@
          this.gameEvent(GameEvent.ENTITY_DIE);
      }
  
++    // Youer start - carry the Bukkit removal cause while keeping the parameterless discard() signature
++    protected static final ThreadLocal<org.bukkit.event.entity.EntityRemoveEvent.@Nullable Cause> DISCARD_CAUSE = new ThreadLocal<>();
++
      public final void discard() {
 -        this.remove(Entity.RemovalReason.DISCARDED);
+-    }
 +        // CraftBukkit start - add Bukkit remove cause
-+        this.discard(null);
++        this.remove(Entity.RemovalReason.DISCARDED, DISCARD_CAUSE.get());
++        // CraftBukkit end
 +    }
 +
 +    public final void discard(org.bukkit.event.entity.EntityRemoveEvent.@Nullable Cause cause) {
-+        this.remove(Entity.RemovalReason.DISCARDED, cause);
++        // CraftBukkit start - add Bukkit remove cause
++        final org.bukkit.event.entity.EntityRemoveEvent.Cause previousCause = DISCARD_CAUSE.get();
++        DISCARD_CAUSE.set(cause);
++        try {
++            this.discard();
++        } finally {
++            if (previousCause == null) {
++                DISCARD_CAUSE.remove();
++            } else {
++                DISCARD_CAUSE.set(previousCause);
++            }
++        }
 +        // CraftBukkit end
-     }
++    }
++    // Youer end
  
      protected abstract void defineSynchedData(SynchedEntityData.Builder entityData);
+ 
 @@ -420,8 +_,51 @@
          return this.entityData;
      }
@@ -1982,7 +2000,7 @@
      }
  
      protected void addPassenger(Entity passenger) {
-@@ -2578,12 +_,60 @@
+@@ -2578,12 +_,61 @@
  
              this.passengers = ImmutableList.copyOf(newPassengers);
          }
@@ -1999,8 +2017,9 @@
 +    }
 +
 +    // Paper start - Force entity dismount during teleportation
-+    protected boolean removePassenger(final Entity passenger) {
-+        return this.removePassenger(passenger, false);
++    // Youer - keep the vanilla-shaped void signature, mods inject removePassenger(Entity)V
++    protected void removePassenger(final Entity passenger) {
++        this.removePassenger(passenger, false);
 +    }
 +
 +    protected boolean removePassenger(final Entity passenger, final boolean suppressCancellation) { // CraftBukkit

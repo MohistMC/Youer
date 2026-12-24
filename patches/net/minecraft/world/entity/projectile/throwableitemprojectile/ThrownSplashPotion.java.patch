@@ -15,7 +15,7 @@
  
      @Override
 -    public void onHitAsPotion(ServerLevel level, ItemStack potionItem, HitResult hitResult) {
-+    public boolean onHitAsPotion(ServerLevel level, ItemStack potionItem, @org.jspecify.annotations.Nullable HitResult hitResult) {
++    public void onHitAsPotion(ServerLevel level, ItemStack potionItem, @org.jspecify.annotations.Nullable HitResult hitResult) { // Youer - restore vanilla void signature for mod mixins
          PotionContents contents = potionItem.getOrDefault(DataComponents.POTION_CONTENTS, PotionContents.EMPTY);
          float durationScale = potionItem.getOrDefault(DataComponents.POTION_DURATION_SCALE, 1.0F);
          Iterable<MobEffectInstance> mobEffects = contents.getAllEffects();
@@ -48,15 +48,11 @@
 -                                }
 -                            }
 -                        }
--                    }
--                }
--            }
--        }
 +                        affected.put(entity.getBukkitLivingEntity(), scale);
-+                    }
-+                }
-+            }
-+        }
+                     }
+                 }
+             }
+         }
 +        org.bukkit.event.entity.PotionSplashEvent event = org.bukkit.craftbukkit.event.CraftEventFactory.callPotionSplashEvent(this, hitResult, affected);
 +        if (!event.isCancelled() && !entities.isEmpty()) {
 +            for (org.bukkit.entity.LivingEntity victim : event.getAffectedEntities()) {
@@ -79,6 +75,6 @@
 +                }
 +            }
 +        }
-+        return !event.isCancelled();
++        this.lastPotionSplashSuccess = !event.isCancelled(); // Youer - void method result via field
      }
  }

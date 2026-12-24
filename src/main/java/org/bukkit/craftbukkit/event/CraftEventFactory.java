@@ -979,6 +979,21 @@ public class CraftEventFactory {
         return false;
     }
 
+    // Youer start - fire only the BlockSpreadEvent and report whether the placement is allowed; the actual
+    // placement is left to the caller's vanilla-shaped setBlockAndUpdate so mods wrapping it (FireBlock.tick) keep a target
+    public static boolean callBlockSpreadEvent(LevelAccessor level, BlockPos source, BlockPos target, net.minecraft.world.level.block.state.BlockState state) {
+        if (!(level instanceof Level)) {
+            return true;
+        }
+
+        CraftBlockState snapshot = CraftBlockStates.getBlockState(level, target);
+        snapshot.setBlock(state);
+
+        BlockSpreadEvent event = new BlockSpreadEvent(snapshot.getBlock(), CraftBlock.at(level, sourceBlockOverride != null ? sourceBlockOverride : source), snapshot);
+        return event.callEvent();
+    }
+    // Youer end
+
     private static final java.util.function.Function<org.bukkit.inventory.ItemStack, Entity.DefaultDrop> FROM_FUNCTION = stack -> {
         if (stack == null) return null;
         return new Entity.DefaultDrop(CraftItemType.bukkitToMinecraft(stack.getType()), stack, null);

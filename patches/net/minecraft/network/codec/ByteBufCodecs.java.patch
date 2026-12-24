@@ -24,33 +24,44 @@
                  original.encode(output, payload);
              }
          };
-@@ -409,6 +_,26 @@
+@@ -407,6 +_,37 @@
+                 tagCodec.encode(output, tag);
+             }
          };
-     }
- 
-+    static <B extends FriendlyByteBuf, V> StreamCodec<B, V> increaseDepth(final StreamCodec<B, V> codec) {
-+        return new StreamCodec<>() {
-+            @Override
-+            public V decode(B buffer) {
-+                if (!buffer.trackCodecDepth) {
-+                    return codec.decode(buffer);
-+                }
-+                if (++buffer.codecDepth > 64) {
-+                    throw new DecoderException("Too deep");
-+                }
-+                return codec.decode(buffer);
-+            }
-+
-+            @Override
-+            public void encode(B buffer, V value) {
-+                codec.encode(buffer, value);
-+            }
-+        };
 +    }
 +
++    // Youer start - named nested class instead of an anonymous one, so the depth-tracking wrapper does not take an
++    // anonymous class number and shift the numbering of the codecs declared after it
++    static final class DepthTrackingStreamCodec<B extends FriendlyByteBuf, V> implements StreamCodec<B, V> {
++        private final StreamCodec<B, V> codec;
++
++        private DepthTrackingStreamCodec(final StreamCodec<B, V> codec) {
++            this.codec = codec;
++        }
++
++        @Override
++        public V decode(final B buffer) {
++            if (!buffer.trackCodecDepth) {
++                return this.codec.decode(buffer);
++            }
++            if (++buffer.codecDepth > 64) {
++                throw new DecoderException("Too deep");
++            }
++            return this.codec.decode(buffer);
++        }
++
++        @Override
++        public void encode(final B buffer, final V value) {
++            this.codec.encode(buffer, value);
++        }
++    }
++    // Youer end
++
++    static <B extends FriendlyByteBuf, V> StreamCodec<B, V> increaseDepth(final StreamCodec<B, V> codec) {
++        return new DepthTrackingStreamCodec<>(codec); // Youer - named class instead of anonymous
+     }
+ 
      static <B extends ByteBuf, V> StreamCodec<B, Optional<V>> optional(StreamCodec<? super B, V> original) {
-         return new StreamCodec<B, Optional<V>>() {
-             public Optional<V> decode(B input) {
 @@ -629,7 +_,8 @@
      }
  

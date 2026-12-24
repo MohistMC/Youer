@@ -177,6 +177,19 @@
              }
          }
      }
+@@ -333,6 +_,12 @@
+         }
+     }
+ 
++    // Youer start - route Bukkit drag cursor writes through a helper so doClick keeps the vanilla
++    // setCarried call order that mods target by ordinal
++    private void applyDraggedCursor(ItemStack stack) {
++        this.setCarried(stack);
++    }
++
+     private void doClick(int slotIndex, int buttonNum, ContainerInput containerInput, Player player) {
+         Inventory inventory = player.getInventory();
+         if (containerInput == ContainerInput.QUICK_CRAFT) {
 @@ -351,6 +_,7 @@
                      this.resetQuickCraft();
                  }
@@ -234,9 +247,9 @@
 +                        for (final it.unimi.dsi.fastutil.ints.Int2ObjectMap.Entry<net.minecraft.world.item.ItemStack> entry : draggedSlots.int2ObjectEntrySet()) {
 +                            view.setItem(entry.getIntKey(), org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(entry.getValue()));
 +                        }
-+                        this.setCarried(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getCursor()));
++                        this.applyDraggedCursor(org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(event.getCursor()));
 +                    } else {
-+                        this.setCarried(oldCarried);
++                        this.applyDraggedCursor(oldCarried);
 +                    }
 +                    // CraftBukkit end
                  }
@@ -304,12 +317,13 @@
          FeatureFlagSet enabledFeatures = player.level().enabledFeatures();
          return carried.isItemEnabled(enabledFeatures) && carried.overrideStackedOnOther(slot, clickAction, player)
              ? true
-@@ -602,7 +_,8 @@
+@@ -601,8 +_,9 @@
+         if (player instanceof ServerPlayer) {
              ItemStack carried = this.getCarried();
              if (!carried.isEmpty()) {
++                this.setCarried(ItemStack.EMPTY); // CraftBukkit - SPIGOT-4556 - from below
                  dropOrPlaceInInventory(player, carried);
 -                this.setCarried(ItemStack.EMPTY);
-+                this.setCarried(ItemStack.EMPTY); // CraftBukkit - SPIGOT-4556 - from below
 +                // this.setCarried(ItemStack.EMPTY); // CraftBukkit - moved up
              }
          }

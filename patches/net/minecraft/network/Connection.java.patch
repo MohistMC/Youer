@@ -158,7 +158,6 @@
              if (packetListener == null) {
                  throw new IllegalStateException("Received a packet before the packet listener was initialized");
              }
--
 +            // Paper start - packet limiter
 +            if (this.stopReadingPackets) {
 +                return;
@@ -174,7 +173,7 @@
 +                            return;
 +                        }
 +                    }
-+
+ 
 +                    for (Class<?> check = packet.getClass(); check != Object.class; check = check.getSuperclass()) {
 +                        io.papermc.paper.configuration.GlobalConfiguration.PacketLimiter.PacketLimit packetSpecificLimit =
 +                                io.papermc.paper.configuration.GlobalConfiguration.get().packetLimiter.overrides.get(check);
@@ -286,11 +285,9 @@
              action.accept(this);
          } else {
 -            this.pendingActions.add(action);
--        }
--    }
 +            this.pendingActions.add(new WrappedConsumer(action)); // Paper - Optimize network
-+        }
-+    }
+         }
+     }
 +
 +    // Paper start - Add netty task scheduling helper
 +    /**
@@ -346,13 +343,12 @@
 -            this.channel.writeAndFlush(packet, this.channel.voidPromise());
 -        } else {
 -            this.channel.write(packet, this.channel.voidPromise());
--        }
 +        // Paper start - Optimize network
 +        final net.minecraft.server.level.ServerPlayer player = this.getPlayer();
 +        if (!this.isConnected()) {
 +            packet.onPacketDispatchFinish(player, null);
 +            return;
-+        }
+         }
 +        try {
 +            final ChannelFuture future;
 +            // Paper end - Optimize network
@@ -574,7 +570,27 @@
          }
      }
  
-@@ -616,6 +_,26 @@
+@@ -594,15 +_,11 @@
+         }
+     }
+ 
++    private static final ThreadLocal<Boolean> FORCE_DISCONNECT = new ThreadLocal<>(); // Youer - bridge for shutdown disconnect path
++
+     public void handleDisconnection() {
+-        this.handleDisconnection(true);
+-    }
+-
+-    public void handleDisconnectionOnShutdown() {
+-        this.handleDisconnection(false);
+-    }
+-
+-    private void handleDisconnection(boolean returnIfChannelIsOpen) {
++        // Youer start - vanilla body lives in the 1-arg method so mod mixins can target it
++        boolean returnIfChannelIsOpen = !Boolean.TRUE.equals(FORCE_DISCONNECT.get());
+         if (this.channel != null && (!returnIfChannelIsOpen || !this.channel.isOpen())) {
+             if (this.disconnectionHandled) {
+                 LOGGER.warn("handleDisconnection() called twice");
+@@ -616,7 +_,37 @@
                      );
                      disconnectListener.onDisconnect(details);
                  }
@@ -599,8 +615,19 @@
 +                }
 +                // Paper end - Add PlayerConnectionCloseEvent
              }
++        }
++        // Youer end
++    }
++
++    public void handleDisconnectionOnShutdown() {
++        FORCE_DISCONNECT.set(Boolean.TRUE);
++        try {
++            this.handleDisconnection();
++        } finally {
++            FORCE_DISCONNECT.remove();
          }
      }
+ 
 @@ -632,9 +_,118 @@
          this.bandwidthDebugMonitor = new BandwidthDebugMonitor(bandwidthLogger);
      }

@@ -12,8 +12,6 @@
  import org.slf4j.Logger;
  
 -import net.neoforged.neoforge.common.extensions.ServerPlayerExtension;
--
--public class ServerPlayer extends Player implements ServerPlayerExtension {
 +import net.neoforged.neoforge.event.entity.player.PlayerSetSpawnEvent;
 +import org.bukkit.Bukkit;
 +import org.bukkit.Location;
@@ -73,7 +71,8 @@
 +    public com.destroystokyo.paper.event.entity.@Nullable PlayerNaturallySpawnCreaturesEvent playerNaturallySpawnedEvent; // Paper - PlayerNaturallySpawnCreaturesEvent
 +    public long timeOffset = 0;
 +    public boolean relativeTime = true;
-+
+ 
+-public class ServerPlayer extends Player implements ServerPlayerExtension {
 +    public long getPlayerTime() {
 +        if (this.relativeTime) {
 +            return this.level().getDefaultClockTime() + this.timeOffset;
@@ -151,10 +150,11 @@
              ServerPlayer.this.connection.send(new ClientboundContainerSetDataPacket(container.containerId, id, value));
          }
  
-@@ -347,6 +_,31 @@
+@@ -346,6 +_,31 @@
+                 }
              }
          }
- 
++
 +        // Paper start - Add PlayerInventorySlotChangeEvent
 +        @Override
 +        public void slotChanged(AbstractContainerMenu containerToSend, int dataSlotIndex, ItemStack oldStack, ItemStack stack) {
@@ -179,10 +179,9 @@
 +            }
 +        }
 +        // Paper end - Add PlayerInventorySlotChangeEvent
-+
+ 
          @Override
          public void dataChanged(AbstractContainerMenu container, int id, int value) {
-         }
 @@ -373,10 +_,33 @@
          public void sendSystemMessage(Component message) {
              ServerPlayer.this.sendSystemMessage(message);
@@ -275,7 +274,7 @@
          this.setShoulderEntityLeft(input.read("ShoulderEntityLeft", CompoundTag.CODEC).orElseGet(CompoundTag::new));
          this.setShoulderEntityRight(input.read("ShoulderEntityRight", CompoundTag.CODEC).orElseGet(CompoundTag::new));
      }
-@@ -483,18 +_,58 @@
+@@ -483,16 +_,56 @@
          if (!this.getShoulderEntityRight().isEmpty()) {
              output.store("ShoulderEntityRight", CompoundTag.CODEC, this.getShoulderEntityRight());
          }
@@ -305,8 +304,8 @@
              vehicleWrapper.store("Attach", UUIDUtil.CODEC, vehicle.getUUID());
              rootVehicle.save(vehicleWrapper.child("Entity"));
          }
-     }
- 
++    }
++
 +    @Override
 +    public final boolean moonrise$isRealPlayer() {
 +        return this.isRealPlayer;
@@ -330,11 +329,9 @@
 +    @Override
 +    public final ca.spottedleaf.moonrise.patches.chunk_system.player.RegionizedPlayerChunkLoader.ViewDistanceHolder moonrise$getViewDistanceHolder() {
 +        return this.moonrise$viewDistanceHolder;
-+    }
-+
+     }
+ 
      public void loadAndSpawnParentVehicle(ValueInput playerInput) {
-         Optional<ValueInput> rootTag = playerInput.child("RootVehicle");
-         if (!rootTag.isEmpty()) {
 @@ -641,9 +_,18 @@
              this.damageCooldownTime--;
          }
@@ -371,8 +368,6 @@
  
                  if (!this.isSleeping()) {
 -                    this.awardStat(Stats.TIME_SINCE_REST);
--                }
--            }
 +                    // Neo: Advance TIME_SINCE_REST if (a) vanilla daytime handling in effect, or (b) days are shorter, or (c) dayTime has ticked, or (d) dayTime advances are off and we need to ignore day length
 +                    var defaultClock = level().dimensionType().defaultClock();
 +                    if (defaultClock.isEmpty() || !level().getGameRules().get(GameRules.ADVANCE_TIME)) {
@@ -386,11 +381,7 @@
 +                            partialTimeSinceRestTick = 0;
 +                            fullTicks++;
 +                        }
- 
--            for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
--                ItemStack itemStack = this.getInventory().getItem(i);
--                if (!itemStack.isEmpty()) {
--                    this.synchronizeSpecialItemUpdates(itemStack);
++
 +                        for (int i = 0; i < fullTicks; i++) {
 +                            this.awardStat(Stats.TIME_SINCE_REST);
 +                        }
@@ -398,6 +389,13 @@
 +                } else {
 +                    partialTimeSinceRestTick = 0;
                  }
+-            }
+-
+-            for (int i = 0; i < this.getInventory().getContainerSize(); i++) {
+-                ItemStack itemStack = this.getInventory().getItem(i);
+-                if (!itemStack.isEmpty()) {
+-                    this.synchronizeSpecialItemUpdates(itemStack);
+-                }
 +            } else if (this.valid) {
 +                this.sendMapUpdates(); // Paper - Rework map holder tracking - send each held map's updates once, instead of once per copy in the inventory
              }
@@ -708,26 +706,23 @@
 -        } else {
 -            Entity entity = source.getEntity();
 -            if (entity instanceof Player player && !this.canHarmPlayer(player)) {
--                return false;
--            } else {
--                return entity instanceof AbstractArrow arrow && arrow.getOwner() instanceof Player player && !this.canHarmPlayer(player)
--                    ? false
--                    : super.hurtServer(level, source, damage);
--            }
--        }
 +        }
 +
 +        // Purpur start - Add boat fall damage config
 +        if (source.is(net.minecraft.tags.DamageTypeTags.IS_FALL)) {
 +            // Purpur start - Minecart settings and WASD controls
 +            if (getRootVehicle() instanceof AbstractMinecart && level().purpurConfig.minecartControllable && !level().purpurConfig.minecartControllableFallDamage) {
-+                return false;
+                 return false;
+-            } else {
+-                return entity instanceof AbstractArrow arrow && arrow.getOwner() instanceof Player player && !this.canHarmPlayer(player)
+-                    ? false
+-                    : super.hurtServer(level, source, damage);
 +            }
 +            // Purpur end - Minecart settings and WASD controls
 +            if (getRootVehicle() instanceof net.minecraft.world.entity.vehicle.boat.Boat && !level().purpurConfig.boatsDoFallDamage) {
 +                return false;
-+            }
-+        }
+             }
+         }
 +        // Purpur end - Add boat fall damage config
 +        Entity entity = source.getEntity();
 +        if (!( // Paper - split the if statement. If below statement is false, hurtServer would not have been evaluated. Return false.
@@ -747,7 +742,7 @@
      }
  
      @Override
-@@ -1065,22 +_,52 @@
+@@ -1065,22 +_,62 @@
          return this.level().isPvpAllowed();
      }
  
@@ -755,8 +750,18 @@
 +    public record RespawnResult(TeleportTransition transition, boolean isBedSpawn, boolean isAnchorSpawn) {
 +    }
 +
++    // Youer start - restore vanilla findRespawnPositionAndUseSpawnBlock bridge for mod mixins
++    public static final ThreadLocal<org.bukkit.event.player.PlayerRespawnEvent.RespawnReason> RESPAWN_REASON_CONTEXT = new ThreadLocal<>();
++    public ServerPlayer.@Nullable RespawnResult lastRespawnResult;
++    // Youer end
++
 +    public @Nullable TeleportTransition findRespawnPositionAndUseSpawnBlock(boolean consumeSpawnBlock, TeleportTransition.PostTeleportTransition postTeleportTransition) {
-+        ServerPlayer.RespawnResult result = this.findRespawnPositionAndUseSpawnBlock0(consumeSpawnBlock, postTeleportTransition, org.bukkit.event.player.PlayerRespawnEvent.RespawnReason.PLUGIN);
++        org.bukkit.event.player.PlayerRespawnEvent.RespawnReason respawnReason = RESPAWN_REASON_CONTEXT.get(); // Youer
++        if (respawnReason == null) {
++            respawnReason = org.bukkit.event.player.PlayerRespawnEvent.RespawnReason.PLUGIN;
++        }
++        ServerPlayer.RespawnResult result = this.findRespawnPositionAndUseSpawnBlock0(consumeSpawnBlock, postTeleportTransition, respawnReason);
++        this.lastRespawnResult = result; // Youer
 +        return result == null ? null : result.transition();
 +    }
 +
@@ -789,9 +794,8 @@
              }
          } else {
 -            return TeleportTransition.createDefault(this, postTeleportTransition);
--        }
 +            teleportTransition = TeleportTransition.createDefault(this, postTeleportTransition);
-+        }
+         }
 +        org.bukkit.Location location = org.bukkit.craftbukkit.util.CraftLocation.toBukkit(teleportTransition.position(), teleportTransition.newLevel(), teleportTransition.yRot(), teleportTransition.xRot());
 +        org.bukkit.event.player.PlayerRespawnEvent respawnEvent = new org.bukkit.event.player.PlayerRespawnEvent(this.getBukkitEntity(), location, isBedSpawn, isAnchorSpawn, teleportTransition.missingRespawnBlock(), respawnReason);
 +        this.level().getCraftServer().getPluginManager().callEvent(respawnEvent);
@@ -805,10 +809,11 @@
      }
  
      public boolean isReceivingWaypoints() {
-@@ -1106,6 +_,19 @@
+@@ -1105,6 +_,19 @@
+         this.postEffectsDirty = false;
          this.connection.send(new ClientboundPostEffectsPacket(List.copyOf(this.postEffects)));
      }
- 
++
 +    // Paper start - Post effects API
 +    public boolean setPostEffects(final Collection<Identifier> postEffects) {
 +        if (com.google.common.collect.Iterables.elementsEqual(this.postEffects, postEffects)) {
@@ -821,10 +826,9 @@
 +        return true;
 +    }
 +    // Paper end - Post effects API
-+
+ 
      public boolean addPostEffect(Identifier postEffect) {
          if (this.postEffects.contains(postEffect)) {
-             return false;
 @@ -1157,21 +_,22 @@
                  level.setBlockAndUpdate(pos, blockState.setValue(RespawnAnchorBlock.CHARGE, blockState.getValue(RespawnAnchorBlock.CHARGE) - 1));
              }
@@ -1148,7 +1152,7 @@
          this.connection.send(new ClientboundContainerClosePacket(this.containerMenu.containerId));
          this.doCloseContainer();
      }
- 
++
 +    // Paper start - special close for unloaded inventory
 +    @Override
 +    public void closeUnloadedInventory(org.bukkit.event.inventory.InventoryCloseEvent.Reason reason) {
@@ -1161,7 +1165,7 @@
 +        // do not run close logic
 +    }
 +    // Paper end - special close for unloaded inventory
-+
+ 
      @Override
      public void doCloseContainer() {
          this.containerMenu.removed(this);
@@ -1277,7 +1281,7 @@
      }
  
      private void transferInventoryXpAndScore(Player oldPlayer) {
-@@ -1774,9 +_,23 @@
+@@ -1774,15 +_,33 @@
          CriteriaTriggers.EFFECTS_CHANGED.trigger(this, null);
      }
  
@@ -1302,41 +1306,66 @@
      }
  
      @Override
-@@ -1785,7 +_,7 @@
+     public void teleportRelative(double dx, double dy, double dz) {
+         this.connection.teleport(new PositionMoveRotation(new Vec3(dx, dy, dz), Vec3.ZERO, 0.0F, 0.0F), Relative.ALL);
      }
++
++    // Youer start - restore the vanilla-shaped 8-arg teleportTo as the real entry point so mods guarding it (simplelogin)
++    // see every player teleport; the CraftBukkit overload carries its TeleportCause through a thread local
++    private static final ThreadLocal<PlayerTeleportEvent.TeleportCause> TELEPORT_CAUSE = new ThreadLocal<>();
  
      @Override
--    public boolean teleportTo(ServerLevel level, double x, double y, double z, Set<Relative> relatives, float newYRot, float newXRot, boolean resetCamera) {
-+    public boolean teleportTo(ServerLevel level, double x, double y, double z, Set<Relative> relatives, float newYRot, float newXRot, boolean resetCamera, PlayerTeleportEvent.TeleportCause cause) { // CraftBukkit
-         if (this.isSleeping()) {
-             this.stopSleepInBed(true, true);
-         }
-@@ -1794,7 +_,7 @@
+     public boolean teleportTo(ServerLevel level, double x, double y, double z, Set<Relative> relatives, float newYRot, float newXRot, boolean resetCamera) {
+@@ -1794,7 +_,9 @@
              this.setCamera(this);
          }
  
 -        boolean success = super.teleportTo(level, x, y, z, relatives, newYRot, newXRot, resetCamera);
-+        boolean success = super.teleportTo(level, x, y, z, relatives, newYRot, newXRot, resetCamera, cause); // CraftBukkit
++        PlayerTeleportEvent.TeleportCause cause = TELEPORT_CAUSE.get();
++        boolean success = super.teleportTo(level, x, y, z, relatives, newYRot, newXRot, resetCamera,
++                cause == null ? PlayerTeleportEvent.TeleportCause.UNKNOWN : cause); // CraftBukkit
          if (success) {
              this.setYHeadRot(relatives.contains(Relative.Y_ROT) ? this.getYHeadRot() + newYRot : newYRot);
              this.connection.resetFlyingTicks();
+@@ -1802,6 +_,22 @@
+ 
+         return success;
+     }
++
++    @Override
++    public boolean teleportTo(ServerLevel level, double x, double y, double z, Set<Relative> relatives, float newYRot, float newXRot, boolean resetCamera, PlayerTeleportEvent.TeleportCause cause) { // CraftBukkit
++        PlayerTeleportEvent.TeleportCause previous = TELEPORT_CAUSE.get();
++        TELEPORT_CAUSE.set(cause);
++        try {
++            return this.teleportTo(level, x, y, z, relatives, newYRot, newXRot, resetCamera);
++        } finally {
++            if (previous == null) {
++                TELEPORT_CAUSE.remove();
++            } else {
++                TELEPORT_CAUSE.set(previous);
++            }
++        }
++    }
++    // Youer end
+ 
+     @Override
+     public void snapTo(double x, double y, double z) {
 @@ -1832,10 +_,22 @@
      }
  
      public boolean setGameMode(GameType mode) {
+-        boolean wasSpectator = this.isSpectator();
+-        if (!this.gameMode.changeGameModeForPlayer(mode)) {
 +        mode = net.neoforged.neoforge.common.CommonHooks.onChangeGameType(this, this.gameMode.getGameModeForPlayer(), mode);
 +        if (mode == null) {
-+            return false;
-+        }
+             return false;
+         }
 +        // Paper start - Expand PlayerGameModeChangeEvent
 +        org.bukkit.event.player.PlayerGameModeChangeEvent event = this.setGameMode(mode, org.bukkit.event.player.PlayerGameModeChangeEvent.Cause.UNKNOWN, null);
 +        return event != null && !event.isCancelled();
 +    }
 +    public org.bukkit.event.player.@Nullable PlayerGameModeChangeEvent setGameMode(GameType mode, org.bukkit.event.player.PlayerGameModeChangeEvent.Cause cause, net.kyori.adventure.text.@Nullable Component message) {
-         boolean wasSpectator = this.isSpectator();
--        if (!this.gameMode.changeGameModeForPlayer(mode)) {
--            return false;
--        }
++        boolean wasSpectator = this.isSpectator();
 +        mode = net.neoforged.neoforge.common.CommonHooks.onChangeGameType(this, this.gameMode.getGameModeForPlayer(), mode);
 +        if (mode == null) return null;
 +        org.bukkit.event.player.PlayerGameModeChangeEvent event = this.gameMode.changeGameModeForPlayer(mode, cause, message);
@@ -1369,13 +1398,11 @@
      public void sendChatMessage(OutgoingChatMessage message, boolean filtered, ChatType.Bound chatType) {
          if (this.acceptsChatMessages()) {
 -            message.sendToPlayer(this, filtered, chatType);
--        }
--    }
 +            // Paper start
 +            this.sendChatMessage(message, filtered, chatType, null);
 +            // Paper end
-+        }
-+    }
+         }
+     }
 +
 +    public void sendChatMessage(OutgoingChatMessage message, boolean filtered, final ChatType.Bound chatType, @Nullable Component unsigned) { // Paper
 +        message.sendToPlayer(this, filtered, chatType, unsigned); // Paper
@@ -1534,7 +1561,6 @@
      public void setRespawnPosition(ServerPlayer.@Nullable RespawnConfig respawnConfig, boolean showMessage) {
 -        if (showMessage && respawnConfig != null && !respawnConfig.isSamePosition(this.respawnConfig)) {
 -            this.sendSystemMessage(SPAWN_SET_MESSAGE);
--        }
 +        if (net.neoforged.neoforge.event.EventHooks.onPlayerSpawnSet(this, respawnConfig)) {
 +            return;
 +        }
@@ -1573,8 +1599,8 @@
 +        event.setCancelled(dumbEvent.isCancelled());
 +        if (!event.callEvent()) {
 +            return false;
-+        }
-+
+         }
+ 
 +        if (event.getLocation() != null) {
 +            respawnConfig = new ServerPlayer.RespawnConfig(
 +                    LevelData.RespawnData.of(
@@ -1590,32 +1616,44 @@
 +            }
 +        }
 +        // Paper end - Add PlayerSetSpawnEvent
- 
++
          this.respawnConfig = respawnConfig;
 +        return true;
      }
  
      public SectionPos getLastSectionPos() {
-@@ -2095,8 +_,8 @@
+@@ -2094,6 +_,8 @@
+         this.chunkTrackingView = chunkTrackingView;
      }
  
++    // Youer - declare the vanilla-shaped 3-arg drop on ServerPlayer (Paper widened it to 5 args) so mods injecting it find a target,
++    // and keep the drop statistics here: Player#drop routes through the toss event and never reaches the 5-arg overload
      @Override
--    public @Nullable ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction) {
--        ItemEntity entity = super.drop(itemStack, thrownFromHand, prediction);
-+    public @Nullable ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction, boolean callEvent, java.util.function.@Nullable Consumer<org.bukkit.entity.Item> entityOperation) {
-+        ItemEntity entity = super.drop(itemStack, thrownFromHand, prediction, callEvent, entityOperation);
-         if (thrownFromHand) {
-             ItemStack droppedItemStack = entity != null ? entity.getItem() : ItemStack.EMPTY;
-             if (!droppedItemStack.isEmpty()) {
-@@ -2108,6 +_,8 @@
+     public @Nullable ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction) {
+         ItemEntity entity = super.drop(itemStack, thrownFromHand, prediction);
+@@ -2107,6 +_,22 @@
+ 
          return entity;
      }
- 
-+    public boolean dropSuccess; // CraftBukkit
 +
++    @Override
++    public @Nullable ItemEntity drop(ItemStack itemStack, boolean thrownFromHand, Prediction prediction, boolean callEvent, java.util.function.@Nullable Consumer<org.bukkit.entity.Item> entityOperation) {
++        ItemEntity entity = super.drop(itemStack, thrownFromHand, prediction, callEvent, entityOperation);
++        if (thrownFromHand) {
++            ItemStack droppedItemStack = entity != null ? entity.getItem() : ItemStack.EMPTY;
++            if (!droppedItemStack.isEmpty()) {
++                this.awardStat(Stats.ITEM_DROPPED.get(droppedItemStack.getItem()), itemStack.getCount());
++                this.awardStat(Stats.DROP);
++            }
++        }
++
++        return entity;
++    }
++
++    public boolean dropSuccess; // CraftBukkit
+ 
      public TextFilter getTextFilter() {
          return this.textFilter;
-     }
 @@ -2122,6 +_,9 @@
      }
  

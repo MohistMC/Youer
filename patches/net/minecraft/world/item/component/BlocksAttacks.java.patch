@@ -1,26 +1,50 @@
 --- a/net/minecraft/world/item/component/BlocksAttacks.java
 +++ b/net/minecraft/world/item/component/BlocksAttacks.java
-@@ -85,11 +_,15 @@
+@@ -85,11 +_,23 @@
              );
      }
  
 -    public void disable(ServerLevel level, LivingEntity user, float baseSeconds, ItemStack blockingWith) {
-+    public void disable(ServerLevel level, LivingEntity user, float baseSeconds, ItemStack blockingWith, LivingEntity attacker) { // Paper
++    // Youer start - keep the vanilla 4-arg disable() shape so mods targeting it still resolve, the Paper attacker is funneled through a thread local
++    private static final ThreadLocal<LivingEntity> DISABLE_ATTACKER = new ThreadLocal<>();
++
++    public void disable(final ServerLevel level, final LivingEntity user, final float baseSeconds, final ItemStack blockingWith) {
          int cooldownTicks = this.disableBlockingForTicks(baseSeconds);
          if (cooldownTicks > 0) {
              if (user instanceof Player player) {
 -                player.getCooldowns().addCooldown(blockingWith, cooldownTicks);
 +                // Paper start
-+                final io.papermc.paper.event.player.PlayerShieldDisableEvent shieldDisableEvent = new io.papermc.paper.event.player.PlayerShieldDisableEvent((org.bukkit.entity.Player) player.getBukkitEntity(), attacker.getBukkitEntity(), cooldownTicks);
-+                if (!shieldDisableEvent.callEvent()) return;
-+                player.getCooldowns().addCooldown(blockingWith, shieldDisableEvent.getCooldown());
++                final LivingEntity attacker = DISABLE_ATTACKER.get();
++                if (attacker != null) {
++                    final io.papermc.paper.event.player.PlayerShieldDisableEvent shieldDisableEvent = new io.papermc.paper.event.player.PlayerShieldDisableEvent((org.bukkit.entity.Player) player.getBukkitEntity(), attacker.getBukkitEntity(), cooldownTicks);
++                    if (!shieldDisableEvent.callEvent()) return;
++                    player.getCooldowns().addCooldown(blockingWith, shieldDisableEvent.getCooldown());
++                } else {
++                    player.getCooldowns().addCooldown(blockingWith, cooldownTicks);
++                }
 +                // Paper end
              }
  
              user.stopUsingItem();
-@@ -110,14 +_,26 @@
+@@ -109,15 +_,42 @@
+         }
      }
  
++    public void disable(final ServerLevel level, final LivingEntity user, final float baseSeconds, final ItemStack blockingWith, final LivingEntity attacker) { // Paper // Youer - bridge to the vanilla-shaped method
++        final LivingEntity previous = DISABLE_ATTACKER.get();
++        DISABLE_ATTACKER.set(attacker);
++        try {
++            this.disable(level, user, baseSeconds, blockingWith);
++        } finally {
++            if (previous == null) {
++                DISABLE_ATTACKER.remove();
++            } else {
++                DISABLE_ATTACKER.set(previous);
++            }
++        }
++    }
++    // Youer end
++
      public void hurtBlockingItem(Level level, ItemStack item, LivingEntity user, InteractionHand hand, float damage) {
 +        this.hurtBlockingItem(level, item, user, hand, damage, -1);
 +    }

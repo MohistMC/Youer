@@ -5,7 +5,6 @@
      public Enderman(EntityType<? extends Enderman> type, Level level) {
          super(type, level);
 -        this.setPathfindingMalus(PathType.WATER, -1.0F);
--    }
 +        if (isSensitiveToWater()) this.setPathfindingMalus(PathType.WATER, -1.0F); // Purpur - Toggle for water sensitive mob damage
 +    }
 +
@@ -13,9 +12,9 @@
 +    @Override
 +    public boolean isRidable() {
 +        return level().purpurConfig.endermanRidable;
-+    }
-+
-+    @Override
+     }
+ 
+     @Override
 +    public boolean dismountsUnderwater() {
 +        return level().purpurConfig.useDismountsUnderwaterTag ? super.dismountsUnderwater() : !level().purpurConfig.endermanRidableInWater;
 +    }
@@ -25,8 +24,8 @@
 +        return level().purpurConfig.endermanControllable;
 +    }
 +    // Purpur end - Ridables
- 
-     @Override
++
++    @Override
      protected void registerGoals() {
 +        this.targetSelector.addGoal(0, new org.purpurmc.purpur.entity.ai.HasRider(this)); // Purpur - Ridables
          this.goalSelector.addGoal(0, new FloatGoal(this));
@@ -42,15 +41,13 @@
          this.targetSelector.addGoal(4, new ResetUniversalAngerTargetGoal<>(this, false));
      }
  
-@@ -122,13 +_,32 @@
+@@ -122,13 +_,34 @@
              .add(Attributes.STEP_HEIGHT, 1.0);
      }
  
--    @Override
--    public void setTarget(@Nullable LivingEntity target) {
--        super.setTarget(target);
 +    // Purpur start - Configurable entity base attributes
-+    @Override
+     @Override
+-    public void setTarget(@Nullable LivingEntity target) {
 +    public void initAttributes() {
 +        this.getAttribute(Attributes.MAX_HEALTH).setBaseValue(this.level().purpurConfig.endermanMaxHealth);
 +        this.getAttribute(Attributes.SCALE).setBaseValue(this.level().purpurConfig.endermanScale);
@@ -70,8 +67,10 @@
 +    }
 +    // Paper end - EndermanEscapeEvent
 +
++    // Youer start - keep the vanilla 1-arg overload so mods can inject into Enderman#setTarget(LivingEntity)
 +    @Override
-+    public boolean setTarget(@Nullable LivingEntity target, org.bukkit.event.entity.EntityTargetEvent.@Nullable TargetReason reason) {
++    public void setTarget(final @Nullable LivingEntity target) {
+         super.setTarget(target);
          AttributeInstance movementSpeed = this.getAttribute(Attributes.MOVEMENT_SPEED);
          if (target == null) {
              this.targetChangeTime = 0;
@@ -79,10 +78,27 @@
              this.entityData.set(DATA_STARED_AT, false);
              movementSpeed.removeModifier(SPEED_MODIFIER_ATTACKING_ID);
          } else {
-@@ -138,6 +_,7 @@
+@@ -138,6 +_,24 @@
                  movementSpeed.addTransientModifier(SPEED_MODIFIER_ATTACKING);
              }
          }
++    }
++    // Youer end
++
++    @Override
++    public boolean setTarget(@Nullable LivingEntity target, org.bukkit.event.entity.EntityTargetEvent.@Nullable TargetReason reason) {
++        AttributeInstance movementSpeed = this.getAttribute(Attributes.MOVEMENT_SPEED);
++        if (target == null) {
++            this.targetChangeTime = 0;
++            this.entityData.set(DATA_STARED_AT, false);
++            movementSpeed.removeModifier(SPEED_MODIFIER_ATTACKING_ID);
++        } else {
++            this.targetChangeTime = this.tickCount;
++            this.entityData.set(DATA_CREEPY, true);
++            if (!movementSpeed.hasModifier(SPEED_MODIFIER_ATTACKING_ID)) {
++                movementSpeed.addTransientModifier(SPEED_MODIFIER_ATTACKING);
++            }
++        }
 +        return super.setTarget(target, reason); //Forge: Moved down to allow event handlers to write data manager values.
      }
  

@@ -246,28 +246,30 @@
      public float getExplosionResistance() {
          return this.explosionResistance;
      }
-@@ -434,15 +_,36 @@
+@@ -434,15 +_,41 @@
          return this.defaultBlockState();
      }
  
--    public void playerDestroy(
--        ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity, ItemStack destroyedWith
 +    // Paper start - fix drops not preventing stats/food exhaustion
-+    public void playerDestroy(
-+        ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity, ItemStack destroyedWith
-+    ) {
-+        this.playerDestroy(level, player, pos, state, blockEntity, destroyedWith, true, true);
+     public void playerDestroy(
+         ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity, ItemStack destroyedWith
+     ) {
++        // Youer start - keep the vanilla-shaped 6-arg method carrying the body (Paper moved it into the
++        // 8-arg overload); otherwise name-only injections (fixmcstats: playerDestroy -> ServerPlayer#awardStat) find no target
+         player.awardStat(Stats.BLOCK_MINED.get(this));
+-        player.causeFoodExhaustion(0.005F);
++        player.causeFoodExhaustion(0.005F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.BLOCK_MINED);
+         dropResources(state, level, pos, blockEntity, player, destroyedWith);
+-    }
++        // Youer end
 +    }
 +    // Paper end - fix drops not preventing stats/food exhaustion
 +
 +    public void playerDestroy(
 +        ServerLevel level, ServerPlayer player, BlockPos pos, BlockState state, @Nullable BlockEntity blockEntity, ItemStack destroyedWith
 +        , boolean includeDrops, boolean dropExp // Paper - fix drops not preventing stats/food exhaustion
-     ) {
-         player.awardStat(Stats.BLOCK_MINED.get(this));
--        player.causeFoodExhaustion(0.005F);
--        dropResources(state, level, pos, blockEntity, player, destroyedWith);
--    }
++    ) {
++        player.awardStat(Stats.BLOCK_MINED.get(this));
 +        player.causeFoodExhaustion(0.005F, org.bukkit.event.entity.EntityExhaustionEvent.ExhaustionReason.BLOCK_MINED);
 +        if (includeDrops) { // Paper - fix drops not preventing stats/food exhaustion
 +            dropResources(state, level, pos, blockEntity, player, destroyedWith);

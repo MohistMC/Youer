@@ -170,17 +170,21 @@
          ItemStack newFuel = fuel;
          fuel.shrink(1);
          if (remainder != null) {
-@@ -254,27 +_,50 @@
+@@ -254,6 +_,7 @@
          return resultCount <= maxResultCount;
      }
  
--    private static void burn(NonNullList<ItemStack> items, ItemStack inputItemStack, ItemStack result) {
-+    private static boolean burn(NonNullList<ItemStack> items, ItemStack inputItemStack, ItemStack result, RecipeHolder<? extends AbstractCookingRecipe> recipe, net.minecraft.world.level.Level level, BlockPos blockPos) { // CraftBukkit
++    // Youer start - keep the vanilla 3-arg burn() shape so mods can proxy it (@Invoker)
+     private static void burn(NonNullList<ItemStack> items, ItemStack inputItemStack, ItemStack result) {
          ItemStack resultItemStack = items.get(2);
--        if (resultItemStack.isEmpty()) {
--            items.set(2, result.copy());
--        } else {
--            resultItemStack.grow(result.getCount());
+         if (resultItemStack.isEmpty()) {
+@@ -269,12 +_,41 @@
+         inputItemStack.shrink(1);
+     }
+ 
+-    public int getBurnDuration(ServerLevel level, ItemStack fuelItem) {
+-        return ResolvableInt.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::burnTime, this.getLootContext(level), 0);
++    private static boolean burn(NonNullList<ItemStack> items, ItemStack inputItemStack, ItemStack result, RecipeHolder<? extends AbstractCookingRecipe> recipe, net.minecraft.world.level.Level level, BlockPos blockPos) { // CraftBukkit
 +        // CraftBukkit start - fire FurnaceSmeltEvent
 +        org.bukkit.inventory.ItemStack apiIngredient = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(inputItemStack);
 +        org.bukkit.inventory.ItemStack apiResult = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitCopy(result);
@@ -196,33 +200,19 @@
 +        apiResult = furnaceSmeltEvent.getResult();
 +        result = org.bukkit.craftbukkit.inventory.CraftItemStack.asNMSCopy(apiResult);
 +
-+        if (!result.isEmpty()) {
-+            if (resultItemStack.isEmpty()) {
-+                items.set(2, result.copy());
-+            } else if (org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(resultItemStack).isSimilar(apiResult)) {
-+                resultItemStack.grow(result.getCount());
-+            } else {
-+                return false;
-+            }
-         }
++        final ItemStack currentResult = items.get(2);
++        if (!result.isEmpty() && !currentResult.isEmpty()
++            && !org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(currentResult).isSimilar(apiResult)) {
++            return false;
++        }
 +        // CraftBukkit end
++
++        burn(items, inputItemStack, result);
++        return true; // Paper - make burn return a boolean again
+     }
  
-         if (inputItemStack.is(Items.WET_SPONGE) && !items.get(1).isEmpty() && items.get(1).is(Items.BUCKET)) {
-             items.set(1, new ItemStack(Items.WATER_BUCKET));
-         }
- 
-         inputItemStack.shrink(1);
--    }
--
--    public int getBurnDuration(ServerLevel level, ItemStack fuelItem) {
--        return ResolvableInt.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::burnTime, this.getLootContext(level), 0);
--    }
--
 -    public float getSpeedMultiplier(ServerLevel level, ItemStack fuelItem) {
 -        return ResolvableFloat.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::speedMultiplier, this.getLootContext(level), 1.0F);
-+        return true; // Paper - make burn return a boolean again
-+    }
-+
 +    protected int getBurnDuration(ServerLevel level, ItemStack fuelItem) {
 +        // Neo: add fuel stack to loot context
 +        return ResolvableInt.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::burnTime, this.getLootContext(level, fuelItem), 0);
@@ -234,7 +224,7 @@
      }
  
      private static int getTotalCookTime(RecipeHolder<? extends AbstractCookingRecipe> recipe, AbstractFurnaceBlockEntity entity) {
-@@ -326,11 +_,17 @@
+@@ -326,14 +_,31 @@
  
      @Override
      public void setItem(int slot, ItemStack itemStack) {
@@ -253,10 +243,10 @@
              this.cookingTotalTime = getTotalCookTime(serverLevel, this);
              this.cookingTimer = 0;
              this.setChanged();
-@@ -338,6 +_,17 @@
-     }
- 
-     @Override
++        }
++    }
++
++    @Override
 +    public void onTransfer(int slot, int amountChange, net.neoforged.neoforge.transfer.transaction.TransactionContext transaction) {
 +        if (slot == 0) {
 +            int currentAmount = this.getItem(slot).getCount();
@@ -264,13 +254,9 @@
 +                this.cookingResetJournal.updateSnapshots(transaction);
 +                this.needsCookingReset = true;
 +            }
-+        }
-+    }
-+
-+    @Override
-     public boolean canPlaceItem(int slot, ItemStack itemStack) {
-         if (slot == 2) {
-             return false;
+         }
+     }
+ 
 @@ -368,8 +_,8 @@
      public void awardUsedRecipes(Player player, List<ItemStack> itemStacks) {
      }

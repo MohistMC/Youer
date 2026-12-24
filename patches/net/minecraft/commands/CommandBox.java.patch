@@ -1,6 +1,6 @@
 --- a/net/minecraft/commands/CommandBox.java
 +++ b/net/minecraft/commands/CommandBox.java
-@@ -28,11 +_,19 @@
+@@ -28,10 +_,18 @@
      private static final ScopedValue<ParseContext> CONTEXT = ScopedValue.newInstance();
      private static final Predicate<?> DEFAULT_ARGUMENT_PREDICATE = Commands.literal("test").getRequirement();
      protected final CommandDispatcher<C> dispatcher;
@@ -9,18 +9,17 @@
      protected CommandBox(CommandDispatcher<C> dispatcher) {
          this.dispatcher = dispatcher;
      }
- 
++
 +    // Paper start - Brigadier API - incremental node conversion
 +    protected CommandBox(final CommandDispatcher<C> dispatcher, final CommandBox.@Nullable NodeConverter<CommandSourceStack, C> nodeConverter) {
 +        this.dispatcher = dispatcher;
 +        this.nodeConverter = nodeConverter;
 +    }
 +    // Paper end - Brigadier API - incremental node conversion
-+
+ 
      protected static boolean canNodeRun(CommandNode<? extends PermissionSetSupplier> node, PermissionSetSupplier context) {
          if (node instanceof RootCommandNode) {
-             return true;
-@@ -40,18 +_,51 @@
+@@ -40,20 +_,52 @@
              Predicate<? extends PermissionSetSupplier> requirement = node.getRequirement();
              if (requirement instanceof PermissionProviderCheck<?> check) {
                  return check.test(context);
@@ -44,13 +43,13 @@
              }
          }
      }
- 
++
 +    // Paper start - brigadier API - convert non-tightened suggestion providers using legacy command source stack
 +    interface LegacyCommandSourceStackBasedRequirement<T extends PermissionSetSupplier> extends Predicate<T> {
 +
 +    }
 +    // Paper end - brigadier API - convert non-tightened suggestion providers using legacy command source stack
-+
+ 
      public static <T extends PermissionSetSupplier> Predicate<T> convertNodePermissionCheck(Predicate<? extends PermissionSetSupplier> original) {
          if (original instanceof PermissionProviderCheck<?> check) {
              return check.cast();
@@ -60,27 +59,41 @@
 +        } else if (original instanceof final io.papermc.paper.command.brigadier.BukkitPermissionPredicate<?> bukkit) {
 +            return bukkit.cast();
 +        // Paper end - support bukkit permission check
++        } else if (original instanceof net.neoforged.neoforge.server.permission.handler.NeoPermissionProviderCheck<?> check) {
++            return check.cast();
 +        // Paper start - brigadier API - convert non-tightened suggestion providers using legacy command source stack
-+        } else if (true) {
++        } else if (original == null) { // Youer - keep UnsupportedOperationException invoke reachable for mod mixins
++            throw new UnsupportedOperationException("Unsupported predicate: " + original + ", use PermissionProviderCheck instead");
+         } else {
+-            throw new UnsupportedOperationException("Unsupported predicate: " + original + ", use PermissionProviderCheck instead");
 +            // We will *assume* that any other permission requirement is an API provider using command source stack.
 +            return (LegacyCommandSourceStackBasedRequirement<T>) t -> ((java.util.function.Predicate) original).test(t.legacyCommandSourceStack());
-+        // Paper end - brigadier API - convert non-tightened suggestion providers using legacy command source stack
-         } else {
-+            if (original instanceof net.neoforged.neoforge.server.permission.handler.NeoPermissionProviderCheck<?> check) {
-+                return check.cast();
-+            }
-             throw new UnsupportedOperationException("Unsupported predicate: " + original + ", use PermissionProviderCheck instead");
          }
++        // Paper end - brigadier API - convert non-tightened suggestion providers using legacy command source stack
      }
-@@ -105,6 +_,48 @@
+ 
+     protected static <T> T runWithParseContext(CallableOp<T, RuntimeException> action, ParseContext context) {
+@@ -84,6 +_,7 @@
+     public abstract static class NodeConverter<I extends PermissionSetSupplier, O extends PermissionSetSupplier> {
+         private final Map<CommandNode<I>, CommandNode<O>> clonedNodes = new IdentityHashMap<>();
+         private final List<CommandNode<I>> postponedNodes = new ArrayList<>();
++        private final java.util.Set<CommandNode<I>> discoveringNodes = java.util.Collections.newSetFromMap(new IdentityHashMap<>());
+ 
+         public CommandDispatcher<O> convert(CommandDispatcher<I> input) {
+             return new CommandDispatcher<>(this.convert(input.getRoot()));
+@@ -105,23 +_,78 @@
              return output;
          }
  
+-        private void discoverNodes(CommandNode<I> input) {
+-            CommandNode<I> redirect = input.getRedirect();
 +        // Paper start - Brigadier API - incremental node conversion
 +        public CommandNode<O> convertSubtree(final CommandNode<I> input) {
 +            this.postponedNodes.clear();
 +            this.discoverNodes(input);
-+
+ 
+-            for (CommandNode<I> child : input.getChildren()) {
+-                this.discoverNodes(child);
 +            for (final CommandNode<I> postponedNode : this.postponedNodes) {
 +                this.resolvePostponedNodes(postponedNode);
 +            }
@@ -104,8 +117,12 @@
 +        public void removeSubtreeMapping(final CommandNode<I> input) {
 +            if (this.clonedNodes.remove(input) == null) {
 +                return;
-+            }
-+
+             }
+ 
+-            CommandNode<O> convertedRedirect = null;
+-            if (redirect != null) {
+-                convertedRedirect = this.clonedNodes.get(redirect);
+-                if (convertedRedirect == null) {
 +            for (final CommandNode<I> child : input.getChildren()) {
 +                this.removeSubtreeMapping(child);
 +            }
@@ -118,9 +135,41 @@
 +        }
 +        // Paper end - Brigadier API - incremental node conversion
 +
-         private void discoverNodes(CommandNode<I> input) {
-             CommandNode<I> redirect = input.getRedirect();
++        private void discoverNodes(CommandNode<I> input) {
++            if (this.clonedNodes.containsKey(input)) {
++                return;
++            }
++            if (!this.discoveringNodes.add(input)) {
++                return;
++            }
++            try {
++                CommandNode<I> redirect = input.getRedirect();
++                CommandNode<O> convertedRedirect = null;
++                if (redirect != null) {
++                    if (!this.clonedNodes.containsKey(redirect)) {
++                        this.discoverNodes(redirect);
++                    }
++                    convertedRedirect = this.clonedNodes.get(redirect);
++                }
++
++                for (CommandNode<I> child : input.getChildren()) {
++                    this.discoverNodes(child);
++                }
++
++                if (redirect != null && convertedRedirect == null) {
+                     this.postponedNodes.add(input);
+                     return;
+                 }
++
++                this.cloneNode(input, convertedRedirect);
++            } finally {
++                this.discoveringNodes.remove(input);
+             }
+-
+-            this.cloneNode(input, convertedRedirect);
+         }
  
+         private void resolvePostponedNodes(CommandNode<I> input) {
 @@ -167,6 +_,19 @@
  
          private ArgumentBuilder<O, ?> convertTypeSpecific(CommandNode<I> input) {

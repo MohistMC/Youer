@@ -78,13 +78,11 @@
  
          if (this.tick++ == 600) {
 -            this.disconnect(Component.translatable("multiplayer.disconnect.slow_login"));
--        }
--    }
 +            // Paper start - login cookie API
 +            this.tickTimeout();
 +            // Paper end - login cookie API
-+        }
-+    }
+         }
+     }
 +
 +    // Paper start - login cookie API
 +    public void tickTimeout() {
@@ -140,7 +138,7 @@
      private void verifyLoginAndFinishConnectionSetup(GameProfile profile) {
          PlayerList playerList = this.server.getPlayerList();
 -        Component error = playerList.canPlayerLogin(this.connection.getRemoteAddress(), new NameAndId(profile));
-+        Component error = org.bukkit.craftbukkit.event.CraftEventFactory.handleLoginResult(playerList.canPlayerLogin(this.connection.getRemoteAddress(), new NameAndId(profile)), this.paperLoginConnection, this.connection, profile, this.server, true);
++        Component error = org.bukkit.craftbukkit.event.CraftEventFactory.handleLoginResult(playerList.canPlayerLoginResult(this.connection.getRemoteAddress(), new NameAndId(profile)), this.paperLoginConnection, this.connection, profile, this.server, true);
          if (error != null) {
              this.disconnect(error);
          } else {
@@ -201,10 +199,11 @@
                  }
              }
  
-@@ -249,6 +_,47 @@
+@@ -248,6 +_,47 @@
+         thread.setUncaughtExceptionHandler(new DefaultUncaughtExceptionHandler(LOGGER));
          thread.start();
      }
- 
++
 +    // CraftBukkit start
 +    private GameProfile callPlayerPreLoginEvents(GameProfile gameprofile) throws Exception {
 +        String playerName = gameprofile.name();
@@ -245,10 +244,9 @@
 +        return gameprofile;
 +    }
 +    // CraftBukkit end
-+
+ 
      private void applyConnectionEncryption(GameProfile authenticatedGameProfile, SessionKeys secretKey) {
          this.resolvedUserProfile = authenticatedGameProfile;
-         this.pendingSessionKeys = secretKey;
 @@ -272,9 +_,7 @@
              StreamCryptoUtils.IVPair ivs = Objects.requireNonNull(this.pendingIvSeeds);
  

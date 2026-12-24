@@ -78,24 +78,17 @@
      }
  
      protected abstract void rewardTradeXp(final MerchantOffer offer);
-@@ -230,6 +_,11 @@
+@@ -230,6 +_,7 @@
      protected abstract void updateTrades(ServerLevel level);
  
      protected void addOffersFromTradeSet(ServerLevel level, MerchantOffers offers, ResourceKey<TradeSet> resourceKey) {
-+        // Paper start - More vanilla friendly methods to update trades
-+        addOffersFromTradeSet(level, offers, resourceKey, -1);
-+    }
-+    protected void addOffersFromTradeSet(final ServerLevel level, final MerchantOffers offers, final ResourceKey<TradeSet> resourceKey, int offerCount) {
-+        // Paper end - More vanilla friendly methods to update trades
++        // Youer start - keep the trade context creation in the vanilla 3-arg method so mods can target the LootContext.Builder#create call
          Optional<TradeSet> tradeSetOpt = this.registryAccess().lookupOrThrow(Registries.TRADE_SET).getOptional(resourceKey);
          if (tradeSetOpt.isEmpty()) {
              LOGGER.debug("Missing expected trade set {}", resourceKey);
-@@ -243,20 +_,20 @@
-                         .create(LootContextParamSets.VILLAGER_TRADE)
-                 )
+@@ -245,18 +_,51 @@
                  .create(tradeSet.randomSequence());
--            int numberOfOffers = tradeSet.calculateNumberOfTrades(lootContext);
-+            int numberOfOffers = offerCount != -1 ? offerCount : tradeSet.calculateNumberOfTrades(lootContext); // Paper - More vanilla friendly methods to update trades
+             int numberOfOffers = tradeSet.calculateNumberOfTrades(lootContext);
              if (tradeSet.allowDuplicates()) {
 -                addOffersFromItemListings(lootContext, offers, tradeSet.trades(), numberOfOffers);
 +                addOffersFromItemListings(lootContext, offers, tradeSet.trades(), numberOfOffers, this);
@@ -106,6 +99,39 @@
          }
      }
  
++    protected void addOffersFromTradeSet(final ServerLevel level, final MerchantOffers offers, final ResourceKey<TradeSet> resourceKey, int offerCount) {
++        // Paper start - More vanilla friendly methods to update trades
++        if (offerCount == -1) {
++            this.addOffersFromTradeSet(level, offers, resourceKey);
++        } else {
++            this.addOffersFromTradeSetWithCount(level, offers, resourceKey, offerCount);
++        }
++        // Paper end - More vanilla friendly methods to update trades
++    }
++
++    private void addOffersFromTradeSetWithCount(final ServerLevel level, final MerchantOffers offers, final ResourceKey<TradeSet> resourceKey, final int offerCount) {
++        Optional<TradeSet> tradeSetOpt = this.registryAccess().lookupOrThrow(Registries.TRADE_SET).getOptional(resourceKey);
++        if (tradeSetOpt.isEmpty()) {
++            LOGGER.debug("Missing expected trade set {}", resourceKey);
++        } else {
++            TradeSet tradeSet = tradeSetOpt.get();
++            LootContext lootContext = new LootContext.Builder(
++                    new LootParams.Builder(level)
++                        .withParameter(LootContextParams.ORIGIN, this.position())
++                        .withParameter(LootContextParams.THIS_ENTITY, this)
++                        .withParameter(LootContextParams.ADDITIONAL_COST_COMPONENT_ALLOWED, Unit.INSTANCE)
++                        .create(LootContextParamSets.VILLAGER_TRADE)
++                )
++                .create(tradeSet.randomSequence());
++            if (tradeSet.allowDuplicates()) {
++                addOffersFromItemListings(lootContext, offers, tradeSet.trades(), offerCount, this);
++            } else {
++                addOffersFromItemListingsWithoutDuplicates(lootContext, offers, tradeSet.trades(), offerCount, this);
++            }
++        }
++    }
++    // Youer end
++
      @VisibleForTesting
 -    static void addOffersFromItemListings(LootContext lootContext, MerchantOffers merchantOffers, HolderSet<VillagerTrade> potentialOffers, int numberOfOffers) {
 -        List<Holder<VillagerTrade>> potentialOffersList = new ArrayList<>(potentialOffers.size());

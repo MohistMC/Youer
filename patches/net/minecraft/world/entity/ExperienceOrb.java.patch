@@ -21,21 +21,17 @@
  import org.jspecify.annotations.Nullable;
  
  public class ExperienceOrb extends Entity {
-@@ -46,16 +_,62 @@
+@@ -46,15 +_,61 @@
      public int count = 1;
      private @Nullable Player followingPlayer;
      private final RandomSource synchronizedRandom = RandomSource.create(0L);
--
--    public ExperienceOrb(Level level, double x, double y, double z, int value) {
--        this(level, new Vec3(x, y, z), Vec3.ZERO, value);
--    }
--
--    public ExperienceOrb(Level level, Vec3 pos, Vec3 roughly, int value) {
 +    // Paper start
 +    public java.util.@Nullable UUID sourceEntityId;
 +    public java.util.@Nullable UUID triggerEntityId;
 +    public org.bukkit.entity.ExperienceOrb.SpawnReason spawnReason = org.bukkit.entity.ExperienceOrb.SpawnReason.UNKNOWN;
-+
+ 
+-    public ExperienceOrb(Level level, double x, double y, double z, int value) {
+-        this(level, new Vec3(x, y, z), Vec3.ZERO, value);
 +    private void loadPaperNBT(ValueInput input) {
 +        input.read("Paper.ExpData", net.minecraft.nbt.CompoundTag.CODEC).ifPresent(expData -> {
 +            this.sourceEntityId = expData.read("source", net.minecraft.core.UUIDUtil.CODEC).orElse(null);
@@ -68,8 +64,9 @@
 +    public ExperienceOrb(final Level level, final double x, final double y, final double z, final int value, org.bukkit.entity.ExperienceOrb.@Nullable SpawnReason reason, final @Nullable Entity triggerId, final @Nullable Entity sourceId) {
 +        this(level, new Vec3(x, y, z), Vec3.ZERO, value, reason, triggerId, sourceId);
 +        // Paper end - add reasons for orbs
-+    }
-+
+     }
+ 
+-    public ExperienceOrb(Level level, Vec3 pos, Vec3 roughly, int value) {
 +    @Deprecated @io.papermc.paper.annotation.DoNotUse // Paper - overload ctor
 +    public ExperienceOrb(final Level level, final Vec3 pos, final Vec3 roughly, final int value) {
 +        // Paper start - add reasons for orbs
@@ -85,11 +82,10 @@
 +        // Paper end - add reasons for orbs
          this.setPos(pos);
          if (!level.isClientSide()) {
-             this.setYRot(this.random.nextFloat() * 360.0F);
 +            this.setYRot(this.random.nextFloat() * 360.0F);
+             this.setYRot(this.random.nextFloat() * 360.0F);
              Vec3 randomMovement = new Vec3(
                  (this.random.nextDouble() * 0.2 - 0.1) * 2.0, this.random.nextDouble() * 0.2 * 2.0, (this.random.nextDouble() * 0.2 - 0.1) * 2.0
-             );
 @@ -97,7 +_,7 @@
      }
  
@@ -198,7 +194,7 @@
          List<ExperienceOrb> orbs = level.getEntities(EntityTypeTest.forClass(ExperienceOrb.class), box, orbx -> canMerge(orbx, id, value));
          if (!orbs.isEmpty()) {
              ExperienceOrb orb = orbs.get(0);
-@@ -233,13 +_,18 @@
+@@ -233,13 +_,30 @@
      }
  
      private static boolean canMerge(ExperienceOrb orb, int id, int value) {
@@ -215,7 +211,19 @@
          this.count = this.count + orb.count;
          this.age = Math.min(this.age, orb.age);
 -        orb.discard();
-+        orb.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.MERGE); // CraftBukkit - add Bukkit remove cause
++        // Youer start - keep the vanilla no-arg discard() call so mods can target it, funnel the Bukkit remove cause through the thread local
++        final org.bukkit.event.entity.EntityRemoveEvent.Cause previousCause = DISCARD_CAUSE.get();
++        DISCARD_CAUSE.set(org.bukkit.event.entity.EntityRemoveEvent.Cause.MERGE);
++        try {
++            orb.discard();
++        } finally {
++            if (previousCause == null) {
++                DISCARD_CAUSE.remove();
++            } else {
++                DISCARD_CAUSE.set(previousCause);
++            }
++        }
++        // Youer end
      }
  
      private void setUnderwaterMovement() {

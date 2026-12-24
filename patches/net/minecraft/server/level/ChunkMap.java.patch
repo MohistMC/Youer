@@ -248,20 +248,19 @@
      }
  
      @Override
-@@ -511,9 +_,13 @@
+@@ -511,8 +_,12 @@
  
                      this.save(chunk);
                      if (chunk instanceof LevelChunk levelChunk) {
 +                        net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.level.ChunkEvent.Unload(levelChunk));
                          this.level.unload(levelChunk);
                      }
- 
++
 +                    net.neoforged.neoforge.common.CommonHooks.onChunkUnload(this.poiManager, chunk); // Neo: Must be called for all chunk unloading. Not just LevelChunks.
 +                    this.chunkTypeCache.remove(chunk.getPos().pack()); // Neo: Prevent chunk type cache from permanently retaining data for unloaded chunks
-+
+ 
                      this.lightEngine.updateChunkStatus(chunk.getPos());
                      this.lightEngine.tryScheduleUpdate();
-                     this.nextChunkSaveTime.remove(chunk.getPos().pack());
 @@ -557,6 +_,7 @@
                  Profiler.get().incrementCounter("chunkLoad");
                  if (chunkData.isPresent()) {
@@ -320,47 +319,38 @@
 -            for (ServerPlayer player : this.playerMap.getAllPlayers()) {
 -                this.updateChunkTracking(player);
 -            }
--        }
--    }
--
++    public void setServerViewDistance(final int newViewDistance) {
++        final int clamped = Math.clamp(newViewDistance, 2, ca.spottedleaf.moonrise.common.util.MoonriseConstants.MAX_VIEW_DISTANCE);
++        if (clamped == this.serverViewDistance) {
++            return;
+         }
++        this.serverViewDistance = clamped;
++        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().setLoadDistance(this.serverViewDistance + 1); // Paper - rewrite chunk system
+     }
+ 
 -    private int getPlayerViewDistance(ServerPlayer player) {
 -        return Math.clamp(player.requestedViewDistance(), 2, this.serverViewDistance);
--    }
--
++    private int getPlayerViewDistance(final ServerPlayer player) {
++        return ca.spottedleaf.moonrise.common.PlatformHooks.get().getSendViewDistance(player); // Paper - rewrite chunk system
+     }
+ 
 -    private void markChunkPendingToSend(ServerPlayer player, ChunkPos pos) {
 -        LevelChunk chunk = this.getChunkToSend(pos.pack());
 -        if (chunk != null) {
 -            markChunkPendingToSend(player, chunk);
 -        }
--    }
--
--    private static void markChunkPendingToSend(ServerPlayer player, LevelChunk chunk) {
--        player.connection.chunkSender.markChunkPendingToSend(chunk);
--    }
--
--    private static void dropChunk(ServerPlayer player, ChunkPos pos) {
--        player.connection.chunkSender.dropChunk(player, pos);
-+    public void setServerViewDistance(final int newViewDistance) {
-+        final int clamped = Math.clamp(newViewDistance, 2, ca.spottedleaf.moonrise.common.util.MoonriseConstants.MAX_VIEW_DISTANCE);
-+        if (clamped == this.serverViewDistance) {
-+            return;
-+        }
-+        this.serverViewDistance = clamped;
-+        ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getPlayerChunkLoader().setLoadDistance(this.serverViewDistance + 1); // Paper - rewrite chunk system
-+    }
-+
-+    private int getPlayerViewDistance(final ServerPlayer player) {
-+        return ca.spottedleaf.moonrise.common.PlatformHooks.get().getSendViewDistance(player); // Paper - rewrite chunk system
-+    }
-+
 +    private void markChunkPendingToSend(final ServerPlayer player, final ChunkPos pos) {
 +        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
-+    }
-+
+     }
+ 
+-    private static void markChunkPendingToSend(ServerPlayer player, LevelChunk chunk) {
+-        player.connection.chunkSender.markChunkPendingToSend(chunk);
 +    private static void markChunkPendingToSend(final ServerPlayer player, final LevelChunk chunk) {
 +        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
-+    }
-+
+     }
+ 
+-    private static void dropChunk(ServerPlayer player, ChunkPos pos) {
+-        player.connection.chunkSender.dropChunk(player, pos);
 +    private static void dropChunk(final ServerPlayer player, final ChunkPos pos) {
 +        // Paper - rewrite chunk system
      }
@@ -424,7 +414,7 @@
                      output.add(chunk);
                  }
              }
-@@ -949,8 +_,14 @@
+@@ -949,8 +_,19 @@
      }
  
      public boolean anyPlayerCloseEnoughForSpawning(ChunkPos pos) {
@@ -436,16 +426,24 @@
 +
 +    boolean anyPlayerCloseEnoughForSpawning(final ChunkPos pos, boolean reducedRange) {
 +        // Paper - chunk tick iteration optimisation - cannot use narrow check due to custom range
-+        return this.anyPlayerCloseEnoughForSpawningInternal(pos, reducedRange); // Paper - chunk tick iteration optimisation
++        // Youer start - keep vanilla 1-arg internal method name unambiguous for mod mixins
++        if (!reducedRange) {
++            return this.anyPlayerCloseEnoughForSpawningInternal(pos);
++        }
++        return this.anyPlayerCloseEnoughForSpawningInternalWithRange(pos, true);
++        // Youer end
 +        // Spigot end
      }
  
      public boolean anyPlayerCloseEnoughTo(BlockPos pos, int maxDistance) {
-@@ -965,6 +_,32 @@
+@@ -965,14 +_,38 @@
          return false;
      }
  
-+    private boolean anyPlayerCloseEnoughForSpawningInternal(ChunkPos pos, boolean reducedRange) { // Paper - chunk tick iteration optimisation
+-    private boolean anyPlayerCloseEnoughForSpawningInternal(ChunkPos pos) {
+-        for (ServerPlayer player : this.playerMap.getAllPlayers()) {
+-            if (this.playerIsCloseEnoughForSpawning(player, pos)) {
++    private boolean anyPlayerCloseEnoughForSpawningInternalWithRange(ChunkPos pos, boolean reducedRange) { // Paper - chunk tick iteration optimisation
 +        ca.spottedleaf.moonrise.common.list.ReferenceList<ServerPlayer> players = ((ca.spottedleaf.moonrise.patches.chunk_system.level.ChunkSystemServerLevel)this.level).moonrise$getNearbyPlayers().getPlayers(
 +            pos, ca.spottedleaf.moonrise.common.misc.NearbyPlayers.NearbyMapType.SPAWN_RANGE
 +        );
@@ -458,22 +456,29 @@
 +        java.util.Objects.checkFromIndexSize(0, len, raw.length);
 +        for (int i = 0; i < len; ++i) {
 +            ServerPlayer player = raw[i];
-+            double blockRange = 16384.0;
-+            if (reducedRange) {
-+                com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent event = player.playerNaturallySpawnedEvent;
-+                if (event == null || event.isCancelled()) continue;
-+                blockRange = (double) ((event.getSpawnRadius() << 4) * (event.getSpawnRadius() << 4));
++            // Youer start - keep vanilla 2-arg entry point visible for mod mixins
++            if (!reducedRange) {
++                if (this.playerIsCloseEnoughForSpawning(player, pos)) {
++                    return true;
++                }
++                continue;
 +            }
++            com.destroystokyo.paper.event.entity.PlayerNaturallySpawnCreaturesEvent event = player.playerNaturallySpawnedEvent;
++            if (event == null || event.isCancelled()) continue;
++            double blockRange = (double) ((event.getSpawnRadius() << 4) * (event.getSpawnRadius() << 4));
 +            if (this.playerIsCloseEnoughForSpawning(player, pos, blockRange)) {
-+                return true;
-+            }
-+        }
+                 return true;
+             }
+         }
 +        return false;
 +    }
-+
-     private boolean anyPlayerCloseEnoughForSpawningInternal(ChunkPos pos) {
-         for (ServerPlayer player : this.playerMap.getAllPlayers()) {
-             if (this.playerIsCloseEnoughForSpawning(player, pos)) {
+ 
+-        return false;
++    private boolean anyPlayerCloseEnoughForSpawningInternal(ChunkPos pos) {
++        return this.anyPlayerCloseEnoughForSpawningInternalWithRange(pos, false);
+     }
+ 
+     public List<ServerPlayer> getPlayersCloseForSpawning(ChunkPos pos) {
 @@ -993,12 +_,16 @@
      }
  
@@ -553,9 +558,11 @@
              }
 -
 -            this.updateChunkTracking(player);
--        }
--    }
--
++            // Paper - rewrite chunk system
+         }
++        ca.spottedleaf.moonrise.common.PlatformHooks.get().updateMaps(this.level, player); // Paper - rewrite chunk system
+     }
+ 
 -    private void updateChunkTracking(ServerPlayer player) {
 -        ChunkPos chunkPos = player.chunkPosition();
 -        int playerViewDistance = this.getPlayerViewDistance(player);
@@ -566,8 +573,10 @@
 -        )) {
 -            this.applyChunkTrackingView(player, ChunkTrackingView.of(chunkPos, playerViewDistance));
 -        }
--    }
--
++    private void updateChunkTracking(final ServerPlayer player) {
++        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
+     }
+ 
 -    private void applyChunkTrackingView(ServerPlayer player, ChunkTrackingView next) {
 -        if (player.level() == this.level) {
 -            ChunkTrackingView previous = player.getChunkTrackingView();
@@ -579,15 +588,6 @@
 -            ChunkTrackingView.difference(previous, next, pos -> this.markChunkPendingToSend(player, pos), pos -> dropChunk(player, pos));
 -            player.setChunkTrackingView(next);
 -        }
-+            // Paper - rewrite chunk system
-+        }
-+        ca.spottedleaf.moonrise.common.PlatformHooks.get().updateMaps(this.level, player); // Paper - rewrite chunk system
-+    }
-+
-+    private void updateChunkTracking(final ServerPlayer player) {
-+        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
-+    }
-+
 +    private void applyChunkTrackingView(final ServerPlayer player, final ChunkTrackingView next) {
 +        throw new UnsupportedOperationException(); // Paper - rewrite chunk system
      }
@@ -661,14 +661,13 @@
          if (trackedEntity != null) {
              trackedEntity.broadcastRemoved();
          }
--    }
 +        // Paper start - optimise entity tracker
 +        ((ca.spottedleaf.moonrise.patches.entity_tracker.EntityTrackerEntity)entity).moonrise$setTrackedEntity(null);
 +        this.checkIteratingTrackerEntities();
 +        this.trackerEntities.remove(entity);
 +        // Paper end - optimise entity tracker
-+    }
-+
+     }
+ 
 +    // Paper start - optimise entity tracker
 +    private static final Entity[] EMPTY_ENTITY_ARRAY = new Entity[0];
 +    private ca.spottedleaf.moonrise.common.list.ReferenceList<net.minecraft.world.entity.Entity> trackerEntities = new ca.spottedleaf.moonrise.common.list.ReferenceList<>(EMPTY_ENTITY_ARRAY);
@@ -734,7 +733,7 @@
 +        }
 +    }
 +    // Paper end - optimise entity tracker
- 
++
      protected void tick() {
 +        // Paper start - optimise entity tracker
 +        if (true) {
@@ -966,17 +965,17 @@
 -                        this.serverEntity.addPairing(player);
 -                        if (this.seenBy.size() == 1) {
 -                            ChunkMap.this.level.debugSynchronizers().registerEntity(this.entity);
--                        }
 +                        // Paper start - entity tracking events
 +                        if (io.papermc.paper.event.player.PlayerTrackEntityEvent.getHandlerList().getRegisteredListeners().length == 0 || new io.papermc.paper.event.player.PlayerTrackEntityEvent(player.getBukkitEntity(), this.entity.getBukkitEntity()).callEvent()) {
 +                            this.serverEntity.addPairing(player);
 +                            if (this.seenBy.size() == 1) {
 +                                ChunkMap.this.level.debugSynchronizers().registerEntity(this.entity);
 +                            }
- 
--                        ChunkMap.this.level.debugSynchronizers().startTrackingEntity(player, this.entity);
++
 +                            ChunkMap.this.level.debugSynchronizers().startTrackingEntity(player, this.entity);
-+                        }
+                         }
+-
+-                        ChunkMap.this.level.debugSynchronizers().startTrackingEntity(player, this.entity);
 +                        // Paper end - entity tracking events
                      }
                  } else {

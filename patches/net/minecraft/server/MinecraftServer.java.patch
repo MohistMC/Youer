@@ -428,7 +428,18 @@
          if (profiledDuration != null) {
              profiledDuration.finish(true);
          }
-@@ -417,6 +_,93 @@
+@@ -414,9 +_,104 @@
+         }
+     }
+ 
++    // Youer start - keep a no-arg loadLevel() overload alongside Paper's loadLevel(String): mods inject into
++    // initServer right before the level load (e.g. lithostitched's DedicatedServerMixin, integrated/GameTest
++    // variants) by targeting an INVOKE of loadLevel()V, which would otherwise no longer exist
++    protected void loadLevel() {
++        this.loadLevel(this.storageSource.getLevelId()); // CraftBukkit
++    }
++    // Youer end
++
      protected void forceDifficulty() {
      }
  
@@ -685,18 +696,27 @@
      }
  
      protected GlobalPos selectLevelLoadFocusPos() {
-@@ -588,6 +_,11 @@
+@@ -588,6 +_,7 @@
      public abstract boolean shouldRconBroadcast();
  
      public boolean saveAllChunks(boolean silent, boolean flush, boolean force) {
-+        // Paper start - add close param
-+        return this.saveAllChunks(silent, flush, force, false);
-+    }
-+    public boolean saveAllChunks(final boolean silent, final boolean flush, final boolean force, final boolean close) {
-+        // Paper end - add close param
++        // Youer start - keep the vanilla-shaped 3-arg method carrying the real body so mods that inject into saveAllChunks(ZZZ)Z (e.g. universal_optimization fastLevelSave) stay applicable
          this.scoreboard.storeToSaveDataIfDirty(this.getDataStorage().computeIfAbsent(ScoreboardSaveData.TYPE));
          boolean result = false;
  
+@@ -609,6 +_,12 @@
+         }
+ 
+         return result;
++        // Youer end
++    }
++    public boolean saveAllChunks(final boolean silent, final boolean flush, final boolean force, final boolean close) {
++        // Paper start - add close param
++        return this.saveAllChunks(silent, flush, force); // Youer - delegate to the vanilla-shaped method (close is not used by this port)
++        // Paper end - add close param
+     }
+ 
+     public boolean saveEverything(boolean silent, boolean flush, boolean force) {
 @@ -628,19 +_,48 @@
          this.stopServer();
      }
@@ -1130,12 +1150,21 @@
          LOGGER.debug("Autosave started");
          ProfilerFiller profiler = Profiler.get();
          profiler.push("save");
-@@ -1049,12 +_,13 @@
+@@ -1048,13 +_,22 @@
+ 
      private ServerStatus buildServerStatus() {
          ServerStatus.Players players = this.buildPlayerStatus();
++        // Youer start - keep a vanilla-shaped getMotd() call so mods that @Redirect it (e.g. serverutilitycommands maintenance MOTD) stay applicable
++        String vanillaMotd = this.getMotd();
++        net.kyori.adventure.text.Component statusMotd = this.motd;
++        String currentMotd = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection().serialize(statusMotd);
++        if (!currentMotd.equals(vanillaMotd)) {
++            statusMotd = net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer.legacySection().deserialize(vanillaMotd);
++        }
++        // Youer end
          return new ServerStatus(
 -            Component.nullToEmpty(this.getMotd()),
-+            io.papermc.paper.adventure.PaperAdventure.asVanilla(this.motd), // Paper - Adventure
++            io.papermc.paper.adventure.PaperAdventure.asVanilla(statusMotd), // Paper - Adventure
              Optional.of(players),
              Optional.of(ServerStatus.Version.current()),
              Optional.ofNullable(this.statusIcon),
@@ -1434,12 +1463,12 @@
      }
  
      public CompletableFuture<Void> reloadResources(Collection<String> packsToEnable) {
-+        return this.reloadResources(packsToEnable, io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause.PLUGIN);
-+    }
-+
-+    public CompletableFuture<Void> reloadResources(
-+        Collection<String> packsToEnable, io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause cause
-+    ) {
++        // Youer start - the vanilla-shaped method now carries the real body: mods resolve "reloadResources"
++        // either by name only (modernfix / simple-datapacks) or by full descriptor (balm), and both must land here
++        final io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause cause =
++            RELOAD_CAUSE.get() != null ? RELOAD_CAUSE.get() : io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause.PLUGIN;
++        RELOAD_CAUSE.remove();
++        // Youer end
          CompletableFuture<Void> result = CompletableFuture.<ImmutableList>supplyAsync(
 -                () -> packsToEnable.stream()
 -                    .map(this.packRepository::getPack)
@@ -1490,6 +1519,28 @@
              }, this);
          if (this.isSameThread()) {
              this.managedBlock(result::isDone);
+@@ -1564,6 +_,21 @@
+         return result;
+     }
+ 
++    // Youer start - cause channel for the vanilla-shaped reloadResources(Collection); see reloadResources above
++    private static final ThreadLocal<io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause> RELOAD_CAUSE = new ThreadLocal<>();
++
++    public CompletableFuture<Void> reloadResourcesWithCause(
++        Collection<String> packsToEnable, io.papermc.paper.event.server.ServerResourcesReloadedEvent.Cause cause
++    ) {
++        RELOAD_CAUSE.set(cause);
++        try {
++            return this.reloadResources(packsToEnable);
++        } finally {
++            RELOAD_CAUSE.remove();
++        }
++    }
++    // Youer end
++
+     public static WorldDataConfiguration configurePackRepository(
+         PackRepository packRepository, WorldDataConfiguration initialDataConfig, boolean initMode, boolean safeMode
+     ) {
 @@ -1571,8 +_,10 @@
          FeatureFlagSet forcedFeatures = initMode ? FeatureFlagSet.of() : initialDataConfig.enabledFeatures();
          FeatureFlagSet allowedFeatures = initMode ? FeatureFlags.REGISTRY.allFlags() : initialDataConfig.enabledFeatures();
@@ -1597,11 +1648,10 @@
              gameRules.visitGameRuleTypes(new GameRuleTypeVisitor() {
                  @Override
                  public <T> void visit(GameRule<T> gameRule) {
-@@ -1923,6 +_,17 @@
-             }
+@@ -1924,6 +_,17 @@
          }
      }
-+
+ 
 +
 +    // CraftBukkit start
 +    public boolean isDebugging() {
@@ -1612,9 +1662,10 @@
 +        return SERVER;
 +    }
 +    // CraftBukkit end
- 
++
      private ProfilerFiller createProfiler() {
          if (this.willStartRecordingMetrics) {
+             this.metricsRecorder = ActiveMetricsRecorder.createStarted(
 @@ -2050,32 +_,44 @@
          return 1000000;
      }
@@ -1633,11 +1684,11 @@
 +            // Paper end
          }
      }
- 
++
 +    public final java.util.concurrent.ExecutorService chatExecutor = java.util.concurrent.Executors.newCachedThreadPool(
 +        new com.google.common.util.concurrent.ThreadFactoryBuilder().setDaemon(true).setNameFormat("Async Chat Thread - #%d").setUncaughtExceptionHandler(new net.minecraft.DefaultUncaughtExceptionHandlerWithName(net.minecraft.server.MinecraftServer.LOGGER)).build()); // Paper
 +    public final ChatDecorator improvedChatDecorator = new io.papermc.paper.adventure.ImprovedChatDecorator(this); // Paper - adventure
-+
+ 
      public ChatDecorator getChatDecorator() {
 -        return ChatDecorator.PLAIN;
 +        return this.improvedChatDecorator; // Paper - support async chat decoration events
@@ -1674,7 +1725,7 @@
 -    public <T> void onGameRuleChanged(GameRule<T> rule, T value) {
 -        this.notificationManager().onGameRuleChanged(rule, value);
 +    // Paper start - per-world game rules
-+    public <T> void onGameRuleChanged(final ServerLevel level, final GameRule<T> rule, final T value) {
++    public <T> void onGameRuleChangedAt(final ServerLevel level, final GameRule<T> rule, final T value) {
 +        this.notificationManager().onGameRuleChanged(level, rule, value);
 +        // Paper end - per-world game rules
          if (rule == GameRules.REDUCED_DEBUG_INFO) {
@@ -1699,16 +1750,24 @@
                  } else {
                      waypointManager.breakAllConnections();
                  }
-@@ -2126,6 +_,9 @@
+@@ -2126,7 +_,16 @@
          } else if (rule == GameRules.ADVANCE_TIME) {
              this.getPlayerList().broadcastAll(this.clockManager().createFullSyncPacket());
          }
+-    }
 +
 +        // Neo: Allow mods to react to game rule state changes
++        this.onGameRuleChanged(rule, value); // Paper - keep vanilla-shaped overload so mod injections stay applicable
++    }
++
++    // Paper start - keep vanilla-shaped overload: mods (e.g. mediumcore) inject into MinecraftServer#onGameRuleChanged(GameRule, Object) @TAIL
++    public <T> void onGameRuleChanged(final GameRule<T> rule, final T value) {
 +        net.neoforged.neoforge.event.EventHooks.onGameRuleChanged(this, rule, value);
-     }
++    }
++    // Paper end
  
      @Deprecated
+     public GameRules getGlobalGameRules() {
 @@ -2137,12 +_,14 @@
          return this.savedDataStorage;
      }

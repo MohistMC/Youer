@@ -8,18 +8,18 @@
  import net.minecraft.world.level.block.Blocks;
  import net.minecraft.world.level.block.NetherPortalBlock;
  import net.minecraft.world.level.block.state.BlockState;
-@@ -22,6 +_,11 @@
+@@ -21,6 +_,11 @@
+ import net.minecraft.world.phys.shapes.VoxelShape;
  import org.apache.commons.lang3.mutable.MutableInt;
  import org.jspecify.annotations.Nullable;
- 
++
 +// CraftBukkit start
 +import org.bukkit.craftbukkit.util.BlockStateListPopulator;
 +import org.bukkit.event.world.PortalCreateEvent;
 +// CraftBukkit end
-+
+ 
  public class PortalShape {
      private static final int MIN_WIDTH = 2;
-     public static final int MAX_WIDTH = 21;
 @@ -36,8 +_,12 @@
      private final BlockPos bottomLeft;
      private final int height;
@@ -145,13 +145,17 @@
          }
  
          return 21;
-@@ -171,10 +_,23 @@
+@@ -171,11 +_,43 @@
          return this.width >= 2 && this.width <= 21 && this.height >= 3 && this.height <= 21;
      }
  
 -    public void createPortalBlocks(LevelAccessor level) {
-+    // CraftBukkit start - return boolean, add entity
-+    public boolean createPortalBlocks(final LevelAccessor level, final Entity entity) {
++    // Youer start - vanilla void createPortalBlocks owns the body so mod mixins can target it
++    private static final ThreadLocal<@org.jspecify.annotations.Nullable Entity> PORTAL_CREATE_ENTITY = new ThreadLocal<>();
++    private static final ThreadLocal<Boolean> PORTAL_CREATE_CANCELLED = new ThreadLocal<>();
++
++    public void createPortalBlocks(final LevelAccessor level) {
++        final Entity entity = PORTAL_CREATE_ENTITY.get();
 +        org.bukkit.World bworld = level.getMinecraftWorld().getWorld();
 +        // Copy below for loop
          BlockState portalState = Blocks.NETHER_PORTAL.defaultBlockState().setValue(NetherPortalBlock.AXIS, this.axis);
@@ -162,12 +166,28 @@
 +        level.getMinecraftWorld().getServer().server.getPluginManager().callEvent(event); // todo the list is not really mutable here unlike other call and the portal frame is included
 +
 +        if (event.isCancelled()) {
-+            return false;
++            PORTAL_CREATE_CANCELLED.set(Boolean.TRUE);
++            return;
 +        }
 +        // CraftBukkit end
 +        BlockPos.betweenClosed(this.bottomLeft, this.bottomLeft.relative(Direction.UP, this.height - 1).relative(this.rightDir, this.width - 1))
 +                .forEach(pos -> level.setBlock(pos, portalState, Block.UPDATE_CLIENTS | Block.UPDATE_KNOWN_SHAPE));
-+        return true; // CraftBukkit
      }
++
++    // CraftBukkit start - return boolean, add entity
++    public boolean createPortalBlocks(final LevelAccessor level, final Entity entity) {
++        PORTAL_CREATE_ENTITY.set(entity);
++        PORTAL_CREATE_CANCELLED.remove();
++        try {
++            this.createPortalBlocks(level);
++            return !Boolean.TRUE.equals(PORTAL_CREATE_CANCELLED.get());
++        } finally {
++            PORTAL_CREATE_ENTITY.remove();
++            PORTAL_CREATE_CANCELLED.remove();
++        }
++    }
++    // Youer end
++    // CraftBukkit end
  
      public boolean isComplete() {
+         return this.isValid() && this.numPortalBlocks == this.width * this.height;

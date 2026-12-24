@@ -181,16 +181,19 @@
  
      public boolean calculateOpenWater(BlockPos blockPos) {
          FishingHook.OpenWaterType previousLayer = FishingHook.OpenWaterType.INVALID;
-@@ -444,36 +_,62 @@
+@@ -444,36 +_,65 @@
      protected void readAdditionalSaveData(ValueInput input) {
      }
  
++    private static final ThreadLocal<InteractionHand> RETRIEVE_HAND_CONTEXT = new ThreadLocal<>(); // Youer - bridge for CB 2-arg overload
++
 +    @Deprecated
      public int retrieve(ItemStack rod) {
-+        return this.retrieve(rod, InteractionHand.MAIN_HAND);
-+    }
-+
-+    public int retrieve(ItemStack rod, InteractionHand hand) {
++        // Youer start - vanilla 1-arg method owns the real body so mod mixins can target it
++        InteractionHand hand = RETRIEVE_HAND_CONTEXT.get();
++        if (hand == null) {
++            hand = InteractionHand.MAIN_HAND;
++        }
          Player owner = this.getPlayerOwner();
          if (!this.level().isClientSide() && owner != null && !this.shouldStopFishing(owner)) {
              int dmg = 0;
@@ -250,7 +253,7 @@
                      if (itemStack.is(ItemTags.FISHES)) {
                          owner.awardStat(Stats.FISH_CAUGHT, 1);
                      }
-@@ -483,10 +_,23 @@
+@@ -483,13 +_,36 @@
              }
  
              if (this.onGround()) {
@@ -275,6 +278,19 @@
              return dmg;
          } else {
              return 0;
++        }
++        // Youer end
++    }
++
++    public int retrieve(ItemStack rod, InteractionHand hand) {
++        RETRIEVE_HAND_CONTEXT.set(hand);
++        try {
++            return this.retrieve(rod);
++        } finally {
++            RETRIEVE_HAND_CONTEXT.remove();
+         }
+     }
+ 
 @@ -503,7 +_,7 @@
      }
  

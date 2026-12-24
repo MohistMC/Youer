@@ -16,7 +16,7 @@
 -    private boolean loaded;
 -    private final Level level;
 +    public boolean loaded;
-+    public final ServerLevel level; // CraftBukkit - type
++    private final Level level; // Youer - keep the vanilla field type, mods shadow it as Level
      private @Nullable Supplier<FullChunkStatus> fullStatus;
      private LevelChunk.@Nullable PostLoadProcessor postLoad;
      private final Int2ObjectMap<GameEventListenerRegistry> gameEventListenerRegistrySections;
@@ -81,7 +81,7 @@
 -        super(pos, upgradeData, level, level.palettedContainerFactory(), inhabitedTime, sections, blendingData);
 -        this.level = level;
 +        super(pos, upgradeData, level, PalettedContainerFactory.create(net.minecraft.server.MinecraftServer.getServer().registryAccess()), inhabitedTime, sections, blendingData); // Paper - Anti-Xray - The world isn't ready yet, use server singleton for registry
-+        this.level = (ServerLevel) level; // CraftBukkit - type
++        this.level = level; // Youer - keep the vanilla field type
          this.gameEventListenerRegistrySections = new Int2ObjectOpenHashMap<>();
  
          for (Heightmap.Types type : ChunkStatus.FULL.heightmapsAfter()) {
@@ -126,28 +126,27 @@
      }
  
      public void setUnsavedListener(LevelChunk.UnsavedListener unsavedListener) {
-@@ -168,6 +_,13 @@
+@@ -167,6 +_,13 @@
+             unsavedListener.setUnsaved(this.chunkPos);
          }
      }
- 
++
 +    // Paper start
 +    @Override
 +    public long getInhabitedTime() {
 +        return this.level.paperConfig().chunks.fixedChunkInhabitedTime < 0 ? super.getInhabitedTime() : this.level.paperConfig().chunks.fixedChunkInhabitedTime;
 +    }
 +    // Paper end
-+
+ 
      @Override
      public void markUnsaved() {
-         boolean wasUnsaved = this.isUnsaved();
 @@ -200,8 +_,28 @@
              : super.getListenerRegistry(section);
      }
  
--    @Override
--    public BlockState getBlockState(BlockPos pos) {
 +    // Paper start - Perf: Reduce instructions and provide final method
-+    @Override
+     @Override
+-    public BlockState getBlockState(BlockPos pos) {
 +    public BlockState getBlockState(final int x, final int y, final int z) {
 +        return this.getBlockStateFinal(x, y, z);
 +    }
@@ -334,10 +333,11 @@
                  }
              });
          }
-@@ -532,6 +_,93 @@
+@@ -531,6 +_,93 @@
+     public void setLoaded(boolean loaded) {
          this.loaded = loaded;
      }
- 
++
 +    // CraftBukkit start
 +    public void loadCallback() {
 +        if (this.loadedTicketLevel) { LOGGER.error("Double calling chunk load!", new Throwable()); } // Paper
@@ -359,10 +359,10 @@
 +            if (this.needsDecoration) {
 +                this.needsDecoration = false;
 +                java.util.Random random = new java.util.Random();
-+                random.setSeed(this.level.getSeed());
++                random.setSeed(((ServerLevel) this.level).getSeed()); // Youer - field is Level again
 +                long xRand = random.nextLong() / 2L * 2L + 1L;
 +                long zRand = random.nextLong() / 2L * 2L + 1L;
-+                random.setSeed((long)this.chunkPos.x() * xRand + (long)this.chunkPos.z() * zRand ^ this.level.getSeed());
++                random.setSeed((long)this.chunkPos.x() * xRand + (long)this.chunkPos.z() * zRand ^ ((ServerLevel) this.level).getSeed()); // Youer - field is Level again
 +
 +                org.bukkit.World world = this.level.getWorld();
 +                if (world != null) {
@@ -424,10 +424,9 @@
 +    // Paper end - rewrite chunk system
 +    // CraftBukkit end
 +
-+
+ 
      public Level getLevel() {
          return this.level;
-     }
 @@ -574,6 +_,7 @@
  
          this.pendingBlockEntities.clear();

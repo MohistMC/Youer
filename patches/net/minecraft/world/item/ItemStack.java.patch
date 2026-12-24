@@ -204,24 +204,31 @@
              );
          }
      }
-@@ -586,11 +_,14 @@
+@@ -586,13 +_,23 @@
      }
  
      public ItemStack copy() {
--        if (this.isEmpty()) {
-+        return this.copy(false); // Paper - Perf: Optimize Hoppers
-+    }
-+
-+    public ItemStack copy(boolean originalItem) { // Paper - Perf: Optimize Hoppers
-+        if (!originalItem && this.isEmpty()) {
++        // Youer start - keep the plain copy body here so mods injecting into copy() find setPopTime
+         if (this.isEmpty()) {
              return EMPTY;
          }
 -
--        ItemStack copy = new ItemStack(this.typeHolder(), this.count, this.components.copy());
-+        ItemStack copy = new ItemStack(originalItem ? this.item : this.typeHolder(), this.count, this.components.copy());
+         ItemStack copy = new ItemStack(this.typeHolder(), this.count, this.components.copy());
          copy.setPopTime(this.getPopTime());
          return copy;
++        // Youer end
++    }
++
++    public ItemStack copy(boolean originalItem) { // Paper - Perf: Optimize Hoppers
++        if (!originalItem) {
++            return this.copy();
++        }
++        ItemStack copy = new ItemStack(this.item, this.count, this.components.copy());
++        copy.setPopTime(this.getPopTime());
++        return copy;
      }
+ 
+     public ItemStack copyWithCount(int count) {
 @@ -653,10 +_,17 @@
      }
  

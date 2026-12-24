@@ -1,14 +1,21 @@
 --- a/net/minecraft/nbt/SnbtGrammar.java
 +++ b/net/minecraft/nbt/SnbtGrammar.java
-@@ -658,9 +_,11 @@
+@@ -658,9 +_,16 @@
              listLiteral,
              Term.sequence(
                  StringReaderTerms.character('['),
-+                Scope.increaseDepth(), // Paper - track depth
-                 Term.alternative(
-                     Term.sequence(rules.named(arrayPrefix), StringReaderTerms.character(';'), rules.named(intArrayEntries)), rules.named(listEntries)
+-                Term.alternative(
+-                    Term.sequence(rules.named(arrayPrefix), StringReaderTerms.character(';'), rules.named(intArrayEntries)), rules.named(listEntries)
++                // Youer start - keep the vanilla 3-element sequence shape so expression-based mixins targeting this
++                // Term.sequence call still match; the depth tracking lives in the nested sequence and runs in the same order
++                Term.sequence(
++                    Scope.increaseDepth(), // Paper - track depth
++                    Term.alternative(
++                        Term.sequence(rules.named(arrayPrefix), StringReaderTerms.character(';'), rules.named(intArrayEntries)), rules.named(listEntries)
++                    ),
++                    Scope.decreaseDepth() // Paper - track depth
                  ),
-+                Scope.decreaseDepth(), // Paper - track depth
++                // Youer end
                  StringReaderTerms.character(']')
              ),
              state -> {

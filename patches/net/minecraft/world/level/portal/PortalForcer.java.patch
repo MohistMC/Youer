@@ -10,16 +10,11 @@
  import net.minecraft.world.level.block.Blocks;
  import net.minecraft.world.level.block.NetherPortalBlock;
  import net.minecraft.world.level.block.state.BlockState;
-@@ -38,17 +_,55 @@
+@@ -38,17 +_,71 @@
      }
  
      public Optional<BlockPos> findClosestPortalPosition(BlockPos approximateExitPos, boolean toNether, WorldBorder worldBorder) {
-+        // CraftBukkit start
-+        return findClosestPortalPosition(approximateExitPos, worldBorder, toNether ? 16 : 128); // Search Radius
-+    }
-+
-+    public Optional<BlockPos> findClosestPortalPosition(BlockPos approximateExitPos, WorldBorder worldBorder, int radius) {
-         PoiManager poiManager = this.level.getPoiManager();
+-        PoiManager poiManager = this.level.getPoiManager();
 -        int radius = toNether ? 16 : 128;
 -        poiManager.ensureLoadedAndValid(this.level, approximateExitPos, radius);
 -        return poiManager.getInSquare(type -> type.is(PoiTypeIds.NETHER_PORTAL), approximateExitPos, radius, PoiManager.Occupancy.ANY)
@@ -27,6 +22,18 @@
 -            .filter(worldBorder::isWithinBounds)
 -            .filter(pos -> this.level.getBlockState(pos).hasProperty(BlockStateProperties.HORIZONTAL_AXIS))
 -            .min(Comparator.<BlockPos>comparingDouble(p -> p.distSqr(approximateExitPos)).thenComparingInt(Vec3i::getY));
++        // CraftBukkit start
++        // Youer start - honour the search radius carried by the portal event result
++        org.bukkit.craftbukkit.event.PortalEventResult portalResult = net.minecraft.world.level.block.NetherPortalBlock.currentPortalEventResult();
++        if (portalResult != null) {
++            return findClosestPortalPosition(approximateExitPos, worldBorder, portalResult.searchRadius());
++        }
++        // Youer end
++        return findClosestPortalPosition(approximateExitPos, worldBorder, toNether ? 16 : 128); // Search Radius
+     }
+ 
++    public Optional<BlockPos> findClosestPortalPosition(BlockPos approximateExitPos, WorldBorder worldBorder, int radius) {
++        PoiManager poiManager = this.level.getPoiManager();
 +        // int radius = toNether ? 16 : 128;
 +        // CraftBukkit end
 +        // Paper start - optimise poi lookup
@@ -61,15 +68,25 @@
 +        // now we're done
 +        return Optional.ofNullable(lowestYRecord == null ? null : lowestYRecord.getPos());
 +        // Paper end - optimise poi lookup
-     }
- 
-     public Optional<BlockUtil.FoundRectangle> createPortal(BlockPos origin, Direction.Axis portalAxis) {
-+        // CraftBukkit start
-+        return this.createPortal(origin, portalAxis, null, 16);
 +    }
 +
-+    public Optional<BlockUtil.FoundRectangle> createPortal(BlockPos origin, Direction.Axis portalAxis, net.minecraft.world.entity.Entity entity, int createRadius) {
-+        // CraftBukkit end
++    private static final ThreadLocal<Object[]> DIRECT_CREATE_PORTAL_ARGS = new ThreadLocal<>(); // Youer - bridge for CraftBukkit 4-arg overload
++
+     public Optional<BlockUtil.FoundRectangle> createPortal(BlockPos origin, Direction.Axis portalAxis) {
++        // CraftBukkit start
++        // Youer start - vanilla 2-arg method owns the real body so mod mixins can target it
++        net.minecraft.world.entity.Entity entity;
++        int createRadius;
++        Object[] direct = DIRECT_CREATE_PORTAL_ARGS.get();
++        if (direct != null) {
++            entity = (net.minecraft.world.entity.Entity) direct[0];
++            createRadius = (Integer) direct[1];
++        } else {
++            entity = net.minecraft.world.level.block.NetherPortalBlock.currentPortalCreateEntity();
++            org.bukkit.craftbukkit.event.PortalEventResult portalResult = net.minecraft.world.level.block.NetherPortalBlock.currentPortalEventResult();
++            createRadius = portalResult != null ? portalResult.createRadius() : 16;
++        }
++        // Youer end
          Direction direction = Direction.get(Direction.AxisDirection.POSITIVE, portalAxis);
          double closestFullDistanceSqr = -1.0;
          BlockPos closestFullPosition = null;
@@ -107,7 +124,7 @@
                      }
                  }
              }
-@@ -137,23 +_,33 @@
+@@ -137,22 +_,44 @@
              for (int height = -1; height < 4; height++) {
                  if (width == -1 || width == 2 || height == -1 || height == 3) {
                      mutable.setWithOffset(closestFullPosition, width * direction.getStepX(), height, width * direction.getStepZ());
@@ -141,11 +158,22 @@
 +        // CraftBukkit end
          return Optional.of(new BlockUtil.FoundRectangle(closestFullPosition.immutable(), 2, 3));
      }
- 
 +
++    public Optional<BlockUtil.FoundRectangle> createPortal(BlockPos origin, Direction.Axis portalAxis, net.minecraft.world.entity.Entity entity, int createRadius) {
++        // CraftBukkit end
++        // Youer start - bridge into vanilla 2-arg method
++        DIRECT_CREATE_PORTAL_ARGS.set(new Object[]{entity, createRadius});
++        try {
++            return this.createPortal(origin, portalAxis);
++        } finally {
++            DIRECT_CREATE_PORTAL_ARGS.remove();
++        }
++        // Youer end
++    }
++
+ 
      private boolean canPortalReplaceBlock(BlockPos.MutableBlockPos pos) {
          BlockState blockState = this.level.getBlockState(pos);
-         return blockState.canBeReplaced() && blockState.getFluidState().isEmpty();
 @@ -167,6 +_,13 @@
                  mutable.setWithOffset(
                      origin, direction.getStepX() * width + clockWise.getStepX() * offset, height, direction.getStepZ() * width + clockWise.getStepZ() * offset

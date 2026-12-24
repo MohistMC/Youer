@@ -42,7 +42,7 @@ public class PaperDatapack extends PaperDiscoveredDatapack implements Datapack {
         } else {
             enabledPacks.remove(packToChange);
         }
-        server.reloadResources(enabledPacks.stream().map(Pack::getId).toList(), ServerResourcesReloadedEvent.Cause.PLUGIN);
+        server.reloadResourcesWithCause(enabledPacks.stream().map(Pack::getId).toList(), ServerResourcesReloadedEvent.Cause.PLUGIN); // Youer - Paper's Cause overload is renamed to reloadResourcesWithCause
     }
 
     @Override

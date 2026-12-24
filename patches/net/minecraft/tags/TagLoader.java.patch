@@ -1,5 +1,15 @@
 --- a/net/minecraft/tags/TagLoader.java
 +++ b/net/minecraft/tags/TagLoader.java
+@@ -37,6 +_,9 @@
+ 
+ public class TagLoader<T> {
+     private static final Logger LOGGER = LogUtils.getLogger();
++    // Youer - thread-local cause for the vanilla 2-arg loadPendingTags overload
++    private static final ThreadLocal<io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause> LOAD_PENDING_TAGS_CAUSE =
++        ThreadLocal.withInitial(() -> io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause.INITIAL);
+     private final TagLoader.ElementLookup<T> elementLookup;
+     private final String directory;
+ 
 @@ -64,6 +_,8 @@
  
                      String sourceId = resource.sourcePackId();
@@ -45,7 +55,7 @@
                      )
                  )
                  .ifRight(tag -> newTags.put(id, (List<T>)tag))
-@@ -120,30 +_,34 @@
+@@ -120,31 +_,48 @@
      }
  
      public static List<Registry.PendingTags<?>> loadTagsForExistingRegistries(ResourceManager manager, RegistryAccess layer) {
@@ -77,16 +87,30 @@
      }
  
 -    private static <T> Optional<Registry.PendingTags<T>> loadPendingTags(ResourceManager manager, Registry<T> registry) {
-+    private static <T> Optional<Registry.PendingTags<T>> loadPendingTags(final ResourceManager manager, final Registry<T> registry, final io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause cause) { // Paper - add registrar event cause
++    // Youer - keep vanilla 2-arg overload for mods (REI MixinTagLoader targets it by name)
++    private static <T> Optional<Registry.PendingTags<T>> loadPendingTags(final ResourceManager manager, final Registry<T> registry) {
          ResourceKey<? extends Registry<T>> key = registry.key();
          TagLoader<Holder<T>> loader = new TagLoader<>(
              (TagLoader.ElementLookup<Holder<T>>)TagLoader.ElementLookup.fromFrozenRegistry(registry), Registries.tagsDirPath(key)
          );
 -        TagLoader.LoadResult<T> tags = new TagLoader.LoadResult<>(key, wrapTags(registry.key(), loader.build(loader.load(manager))));
++        final io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause cause = LOAD_PENDING_TAGS_CAUSE.get();
 +        TagLoader.LoadResult<T> tags = new TagLoader.LoadResult<>(key, wrapTags(registry.key(), loader.build(loader.load(manager), io.papermc.paper.tag.PaperTagListenerManager.INSTANCE.createEventConfig(registry, cause)))); // Paper - add registrar event cause
          return tags.tags().isEmpty() ? Optional.empty() : Optional.of(registry.prepareTagReload(tags));
++    }
++
++    // Youer - bridge carrying Paper's event cause into the vanilla 2-arg overload
++    private static <T> Optional<Registry.PendingTags<T>> loadPendingTags(final ResourceManager manager, final Registry<T> registry, final io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause cause) { // Paper - add registrar event cause
++        final io.papermc.paper.plugin.lifecycle.event.registrar.ReloadableRegistrarEvent.Cause previous = LOAD_PENDING_TAGS_CAUSE.get();
++        LOAD_PENDING_TAGS_CAUSE.set(cause);
++        try {
++            return loadPendingTags(manager, registry);
++        } finally {
++            LOAD_PENDING_TAGS_CAUSE.set(previous);
++        }
      }
  
+     public static List<HolderLookup.RegistryLookup<?>> buildUpdatedLookups(RegistryAccess.Frozen registries, List<Registry.PendingTags<?>> tags) {
 @@ -184,7 +_,12 @@
          }
      }

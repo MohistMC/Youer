@@ -50,7 +50,7 @@
                  0,
                  level.getGameRules()
                      .get(player.getAbilities().invulnerable ? GameRules.PLAYERS_NETHER_PORTAL_CREATIVE_DELAY : GameRules.PLAYERS_NETHER_PORTAL_DEFAULT_DELAY)
-@@ -121,23 +_,46 @@
+@@ -121,23 +_,68 @@
  
      @Override
      public @Nullable TeleportTransition getPortalDestination(ServerLevel currentLevel, Entity entity, BlockPos portalEntryPos) {
@@ -89,32 +89,61 @@
 +        newLevel = ((org.bukkit.craftbukkit.CraftWorld) result.to().getWorld()).getHandle();
 +        newWorldBorder = newLevel.getWorldBorder();
 +        approximateExitPos = newWorldBorder.clampToBounds(result.to().getX(), result.to().getY(), result.to().getZ());
-+        return this.getExitPortal(newLevel, entity, portalEntryPos, approximateExitPos, toNether, newWorldBorder, result);
++        // Youer start - carry the event result out-of-band so getExitPortal keeps the vanilla 6-arg shape for mods
++        PORTAL_EVENT_RESULT.set(result);
++        try {
++            return this.getExitPortal(newLevel, entity, portalEntryPos, approximateExitPos, toNether, newWorldBorder);
++        } finally {
++            PORTAL_EVENT_RESULT.remove();
++        }
 +        // CraftBukkit end
++    }
++
++    // Youer start - thread-local carrier for the CraftBukkit portal event result, so the vanilla
++    // 6-arg getExitPortal signature stays available to mods
++    private static final ThreadLocal<org.bukkit.craftbukkit.event.PortalEventResult> PORTAL_EVENT_RESULT = new ThreadLocal<>();
++
++    public static org.bukkit.craftbukkit.event.PortalEventResult currentPortalEventResult() {
++        return PORTAL_EVENT_RESULT.get();
++    }
++
++    private static final ThreadLocal<Entity> PORTAL_CREATE_ENTITY = new ThreadLocal<>();
++
++    public static Entity currentPortalCreateEntity() {
++        return PORTAL_CREATE_ENTITY.get();
      }
  
      private @Nullable TeleportTransition getExitPortal(
--        ServerLevel newLevel, Entity entity, BlockPos portalEntryPos, BlockPos approximateExitPos, boolean toNether, WorldBorder worldBorder
-+        ServerLevel newLevel, Entity entity, BlockPos portalEntryPos, BlockPos approximateExitPos, boolean toNether, WorldBorder worldBorder, org.bukkit.craftbukkit.event.PortalEventResult result // CraftBukkit
+         ServerLevel newLevel, Entity entity, BlockPos portalEntryPos, BlockPos approximateExitPos, boolean toNether, WorldBorder worldBorder
      ) {
 -        Optional<BlockPos> exitPortalPos = newLevel.getPortalForcer().findClosestPortalPosition(approximateExitPos, toNether, worldBorder);
-+        Optional<BlockPos> exitPortalPos = newLevel.getPortalForcer().findClosestPortalPosition(approximateExitPos, worldBorder, result.searchRadius()); // CraftBukkit
++        org.bukkit.craftbukkit.event.PortalEventResult result = PORTAL_EVENT_RESULT.get(); // CraftBukkit
++        // Youer end
++        Optional<BlockPos> exitPortalPos = newLevel.getPortalForcer().findClosestPortalPosition(approximateExitPos, toNether, worldBorder); // CraftBukkit - vanilla shape, radius travels via the event result
          BlockUtil.FoundRectangle exitPortal;
          TeleportTransition.PostTeleportTransition post;
          if (exitPortalPos.isPresent()) {
-@@ -152,21 +_,22 @@
+@@ -152,21 +_,30 @@
                  blockPos -> newLevel.getBlockState(blockPos) == portalState
              );
              post = TeleportTransition.PLAY_PORTAL_SOUND.then(e -> e.placePortalTicket(pos));
 -        } else {
 -            if (entity.isSpectator()) {
 -                return null;
--            }
++        } else if (result == null || result.canCreatePortal()) { // CraftBukkit
++            Direction.Axis sourcePortalAxis = entity.level().getBlockState(portalEntryPos).getOptionalValue(AXIS).orElse(Direction.Axis.X);
++            Optional<BlockUtil.FoundRectangle> createdExit;
++            // Youer start - vanilla 2-arg createPortal shape, the entity travels via a thread local
++            PORTAL_CREATE_ENTITY.set(entity);
++            try {
++                createdExit = newLevel.getPortalForcer().createPortal(approximateExitPos, sourcePortalAxis);
++            } finally {
++                PORTAL_CREATE_ENTITY.remove();
+             }
 -
-+        } else if (result.canCreatePortal()) { // CraftBukkit
-             Direction.Axis sourcePortalAxis = entity.level().getBlockState(portalEntryPos).getOptionalValue(AXIS).orElse(Direction.Axis.X);
+-            Direction.Axis sourcePortalAxis = entity.level().getBlockState(portalEntryPos).getOptionalValue(AXIS).orElse(Direction.Axis.X);
 -            Optional<BlockUtil.FoundRectangle> createdExit = newLevel.getPortalForcer().createPortal(approximateExitPos, sourcePortalAxis);
-+            Optional<BlockUtil.FoundRectangle> createdExit = newLevel.getPortalForcer().createPortal(approximateExitPos, sourcePortalAxis, entity, result.createRadius()); // CraftBukkit
++            // Youer end
              if (createdExit.isEmpty()) {
 -                LOGGER.error("Unable to create a portal, likely target out of worldborder");
 +                // LOGGER.error("Unable to create a portal, likely target out of worldborder"); // CraftBukkit

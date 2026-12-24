@@ -19,10 +19,11 @@
  
  public class Inventory implements Container, Nameable {
      public static final int POP_TIME_DURATION = 5;
-@@ -60,6 +_,81 @@
+@@ -59,6 +_,81 @@
+     public final Player player;
      public final EntityEquipment equipment;
      private int timesChanged;
- 
++
 +    // Paper start - add fields and methods
 +    public static final EquipmentSlot[] EQUIPMENT_SLOTS_SORTED_BY_INDEX = EQUIPMENT_SLOT_MAPPING.int2ObjectEntrySet()
 +            .stream()
@@ -97,10 +98,9 @@
 +        return this.player.getBukkitEntity().getLocation();
 +    }
 +    // Paper end - add fields and methods
-+
+ 
      public Inventory(Player player, EntityEquipment equipment) {
          this.player = player;
-         this.equipment = equipment;
 @@ -95,10 +_,39 @@
  
      private boolean hasRemainingSpaceForItem(ItemStack slotItemStack, ItemStack newItemStack) {
@@ -108,10 +108,9 @@
 -            && ItemStack.isSameItemSameComponents(slotItemStack, newItemStack)
              && slotItemStack.isStackable()
 -            && slotItemStack.getCount() < this.getMaxStackSize(slotItemStack);
--    }
 +            && slotItemStack.getCount() < this.getMaxStackSize(slotItemStack)
 +            && ItemStack.isSameItemSameComponents(slotItemStack, newItemStack); // Paper - check if itemstack is stackable first
-+    }
+     }
 +
 +    // CraftBukkit start - Watch method above! :D
 +    public int canHold(ItemStack itemStack) {
@@ -144,12 +143,21 @@
  
      public int getFreeSlot() {
          for (int i = 0; i < this.items.size(); i++) {
-@@ -110,8 +_,10 @@
+@@ -110,8 +_,20 @@
          return -1;
      }
  
--    public void addAndPickItem(ItemStack itemStack) {
++    // Youer start - restore vanilla 1-arg overloads for mod mixins
+     public void addAndPickItem(ItemStack itemStack) {
 -        this.setSelectedSlot(this.getSuitableHotbarSlot());
++        this.addAndPickItem(itemStack, this.getSuitableHotbarSlot());
++    }
++
++    public void pickSlot(int slot) {
++        this.pickSlot(slot, this.getSuitableHotbarSlot());
++    }
++    // Youer end
++
 +    // Paper start - Add PlayerPickItemEvent
 +    public void addAndPickItem(ItemStack itemStack, final int targetSlot) {
 +        this.setSelectedSlot(targetSlot);
