@@ -428,7 +428,7 @@
          if (profiledDuration != null) {
              profiledDuration.finish(true);
          }
-@@ -414,9 +_,104 @@
+@@ -414,8 +_,103 @@
          }
      }
  
@@ -442,7 +442,7 @@
 +
      protected void forceDifficulty() {
      }
- 
++
 +    // Paper start - rework world loading process
 +    protected void initPostWorld() {
 +        com.mohistmc.youer.feature.YouerPlugin.init(); // Youer init mohist plugins
@@ -529,10 +529,9 @@
 +        this.initWorld(serverLevel, null);
 +    }
 +    // Paper end - rework world loading process
-+
+ 
      protected void createLevels() {
          ServerLevelData levelData = this.worldData.overworldData();
-         boolean isDebug = this.worldData.isDebugWorld();
 @@ -427,18 +_,20 @@
          );
          LevelStem overworldData = dimensions.getValue(LevelStem.OVERWORLD);
@@ -1613,7 +1612,7 @@
          }
      }
  
-@@ -1774,17 +_,20 @@
+@@ -1774,17 +_,21 @@
          return this.randomSequences;
      }
  
@@ -1635,7 +1634,8 @@
 +    @Deprecated(forRemoval = true) @io.papermc.paper.annotation.DoNotUse // Paper
      public WeatherData getWeatherData() {
 -        return this.weatherData;
-+        throw new UnsupportedOperationException("Use ServerLevel.getWeatherData() instead"); // Paper
++        // Youer: keep vanilla-style mods working; fall back to the overworld weather data.
++        return this.overworld().getWeatherData();
      }
  
      public boolean isEnforceWhitelist() {
@@ -1648,10 +1648,11 @@
              gameRules.visitGameRuleTypes(new GameRuleTypeVisitor() {
                  @Override
                  public <T> void visit(GameRule<T> gameRule) {
-@@ -1924,6 +_,17 @@
+@@ -1923,6 +_,17 @@
+             }
          }
      }
- 
++
 +
 +    // CraftBukkit start
 +    public boolean isDebugging() {
@@ -1662,10 +1663,9 @@
 +        return SERVER;
 +    }
 +    // CraftBukkit end
-+
+ 
      private ProfilerFiller createProfiler() {
          if (this.willStartRecordingMetrics) {
-             this.metricsRecorder = ActiveMetricsRecorder.createStarted(
 @@ -2050,32 +_,44 @@
          return 1000000;
      }
@@ -1684,11 +1684,11 @@
 +            // Paper end
          }
      }
-+
+ 
 +    public final java.util.concurrent.ExecutorService chatExecutor = java.util.concurrent.Executors.newCachedThreadPool(
 +        new com.google.common.util.concurrent.ThreadFactoryBuilder().setDaemon(true).setNameFormat("Async Chat Thread - #%d").setUncaughtExceptionHandler(new net.minecraft.DefaultUncaughtExceptionHandlerWithName(net.minecraft.server.MinecraftServer.LOGGER)).build()); // Paper
 +    public final ChatDecorator improvedChatDecorator = new io.papermc.paper.adventure.ImprovedChatDecorator(this); // Paper - adventure
- 
++
      public ChatDecorator getChatDecorator() {
 -        return ChatDecorator.PLAIN;
 +        return this.improvedChatDecorator; // Paper - support async chat decoration events
@@ -1754,11 +1754,10 @@
          } else if (rule == GameRules.ADVANCE_TIME) {
              this.getPlayerList().broadcastAll(this.clockManager().createFullSyncPacket());
          }
--    }
 +
 +        // Neo: Allow mods to react to game rule state changes
 +        this.onGameRuleChanged(rule, value); // Paper - keep vanilla-shaped overload so mod injections stay applicable
-+    }
+     }
 +
 +    // Paper start - keep vanilla-shaped overload: mods (e.g. mediumcore) inject into MinecraftServer#onGameRuleChanged(GameRule, Object) @TAIL
 +    public <T> void onGameRuleChanged(final GameRule<T> rule, final T value) {
@@ -1768,7 +1767,7 @@
  
      @Deprecated
      public GameRules getGlobalGameRules() {
-@@ -2137,12 +_,14 @@
+@@ -2137,12 +_,15 @@
          return this.savedDataStorage;
      }
  
@@ -1781,7 +1780,8 @@
 +    @Deprecated(forRemoval = true) @io.papermc.paper.annotation.DoNotUse // Paper
      public GameRules getGameRules() {
 -        return this.gameRules;
-+        throw new UnsupportedOperationException("Use ServerLevel.getGameRules() instead"); // Paper
++        // Youer: keep vanilla-style mods working; fall back to the overworld rules instead of throwing.
++        return this.getGlobalGameRules();
      }
  
      public boolean acceptsTransfers() {
