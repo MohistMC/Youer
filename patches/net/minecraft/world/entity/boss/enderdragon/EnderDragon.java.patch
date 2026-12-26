@@ -206,13 +206,18 @@
          this.remove(Entity.RemovalReason.KILLED);
          this.gameEvent(GameEvent.ENTITY_DIE);
          if (this.dragonFight != null) {
-@@ -569,25 +_,46 @@
+@@ -569,25 +_,56 @@
  
          if (this.level() instanceof ServerLevel) {
              if (this.dragonDeathTime > 150 && this.dragonDeathTime % 5 == 0 && flag) {
 -                ExperienceOrb.award((ServerLevel)this.level(), this.position(), Mth.floor((float)i * 0.08F));
 +                int award = net.neoforged.neoforge.event.EventHooks.getExperienceDrop(this, this.unlimitedLastHurtByPlayer, Mth.floor((float)i * 0.08F));
-+                ExperienceOrb.award((ServerLevel) this.level(), this.position(), award, org.bukkit.entity.ExperienceOrb.SpawnReason.ENTITY_DEATH, this.lastHurtByPlayer, this); // Paper
++                ExperienceOrb.awardPaper(org.bukkit.entity.ExperienceOrb.SpawnReason.ENTITY_DEATH, this.lastHurtByPlayer, this); // Paper
++                try {
++                    ExperienceOrb.award((ServerLevel) this.level(), this.position(), award);
++                } finally {
++                    ExperienceOrb.awardPaper(null, null, null); // Paper - clear award context
++                }
              }
  
              if (this.dragonDeathTime == 1 && !this.isSilent()) {
@@ -245,7 +250,12 @@
              if (flag) {
 -                ExperienceOrb.award((ServerLevel)this.level(), this.position(), Mth.floor((float)i * 0.2F));
 +                int award = net.neoforged.neoforge.event.EventHooks.getExperienceDrop(this, this.unlimitedLastHurtByPlayer, Mth.floor((float)i * 0.2F));
-+                ExperienceOrb.award((ServerLevel) this.level(), this.position(), award, org.bukkit.entity.ExperienceOrb.SpawnReason.ENTITY_DEATH, this.lastHurtByPlayer, this); // Paper
++                ExperienceOrb.awardPaper(org.bukkit.entity.ExperienceOrb.SpawnReason.ENTITY_DEATH, this.lastHurtByPlayer, this); // Paper
++                try {
++                    ExperienceOrb.award((ServerLevel) this.level(), this.position(), award);
++                } finally {
++                    ExperienceOrb.awardPaper(null, null, null); // Paper - clear award context
++                }
              }
  
              if (this.dragonFight != null) {
