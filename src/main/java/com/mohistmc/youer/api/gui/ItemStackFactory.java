@@ -16,6 +16,9 @@ import org.bukkit.inventory.meta.ItemMeta;
 import org.bukkit.inventory.meta.SkullMeta;
 
 /**
+ * Fluent builder for {@code ItemStack} display items.
+ * Calling {@code player(Player)} resolves lore via {@code GlobalVariableSystem}.
+ *
  * @author LSeng
  */
 public class ItemStackFactory {
@@ -23,30 +26,65 @@ public class ItemStackFactory {
     ItemStack item;
     Player player;
 
+    /**
+     * Creates one item from a material name or key.
+     *
+     * @param typeOrKey material name or {@code namespace:key}
+     */
     public ItemStackFactory(String typeOrKey) {
         this(Material.matchMaterial(typeOrKey), 1);
     }
 
+    /**
+     * Creates one item of a material.
+     *
+     * @param type material
+     */
     public ItemStackFactory(Material type) {
         this(type, 1);
     }
 
+    /**
+     * Creates an item stack from a material name or key.
+     *
+     * @param typeOrKey material name or {@code namespace:key}
+     * @param amount stack size
+     */
     public ItemStackFactory(String typeOrKey, int amount) {
         this(Material.matchMaterial(typeOrKey), amount);
     }
 
+    /**
+     * Creates an item stack of a material.
+     *
+     * @param type material
+     * @param amount stack size
+     */
     public ItemStackFactory(Material type, int amount) {
         this.item = new ItemStack(type, amount);
     }
 
+    /**
+     * Creates a builder from a cloned {@code ItemStack}.
+     *
+     * @param item source item
+     */
     public ItemStackFactory(ItemStack item) {
         this.item = item.clone();
     }
 
+    /**
+     * Returns the built {@code ItemStack}.
+     *
+     * @return built item
+     */
     public ItemStack build() {
         return this.item;
     }
 
+    /**
+     * Sets the display name.
+     */
     public ItemStackFactory setDisplayName(String name) {
         ItemMeta im = this.item.getItemMeta();
         if (im == null) {
@@ -57,10 +95,16 @@ public class ItemStackFactory {
         return this;
     }
 
+    /**
+     * Adds an enchantment at level 1.
+     */
     public ItemStackFactory setEnchantment(Enchantment enchantment) {
         return setEnchantment(enchantment, 1);
     }
 
+    /**
+     * Adds an enchantment; enchanted books use stored enchantments.
+     */
     public ItemStackFactory setEnchantment(Enchantment enchantment, int level) {
         ItemMeta im = this.item.getItemMeta();
         if (im == null || enchantment == null) {
@@ -76,6 +120,9 @@ public class ItemStackFactory {
         return this;
     }
 
+    /**
+     * Replaces lore, resolving variables when a player is set.
+     */
     public ItemStackFactory setLore(List<String> lores) {
         ItemMeta im = this.item.getItemMeta();
         if (im == null) {
@@ -87,6 +134,9 @@ public class ItemStackFactory {
         return this;
     }
 
+    /**
+     * Appends one lore line, resolving variables when a player is set.
+     */
     public ItemStackFactory addLore(String lore) {
         ItemMeta im = this.item.getItemMeta();
         if (im == null) {
@@ -102,6 +152,9 @@ public class ItemStackFactory {
         return this;
     }
 
+    /**
+     * Sets custom model data.
+     */
     public ItemStackFactory customModelData(int customModelData) {
         ItemMeta im = this.item.getItemMeta();
         if (im == null) {
@@ -112,28 +165,46 @@ public class ItemStackFactory {
         return this;
     }
 
+    /**
+     * Hides the item tooltip.
+     */
     public ItemStackFactory hideTooltip() {
         ItemMeta im = this.item.getItemMeta();
+        if (im == null) {
+            return this;
+        }
         im.setHideTooltip(true);
         this.item.setItemMeta(im);
         return this;
     }
 
+    /**
+     * Binds a player for lore variable resolution and skull ownership.
+     */
     public ItemStackFactory player(Player player) {
         this.player = player;
         return this;
     }
 
+    /**
+     * Sets the stack size.
+     */
     public ItemStackFactory setAmount(int amount) {
         item.setAmount(amount);
         return this;
     }
 
+    /**
+     * Sets item durability.
+     */
     public ItemStackFactory setDurability(short durability) {
         item.setDurability(durability);
         return this;
     }
 
+    /**
+     * Hides vanilla item meta lines.
+     */
     public ItemStackFactory addItemFlags(ItemFlag... itemFlags) {
         ItemMeta im = this.item.getItemMeta();
         if (im == null) {
@@ -144,6 +215,9 @@ public class ItemStackFactory {
         return this;
     }
 
+    /**
+     * Sets item rarity.
+     */
     public ItemStackFactory addItemRarity(ItemRarity rarity) {
         ItemMeta im = this.item.getItemMeta();
         if (im == null) {
@@ -154,17 +228,22 @@ public class ItemStackFactory {
         return this;
     }
 
+    /**
+     * Applies a base64 skull texture; no-op unless {@code player(Player)} was called.
+     */
     public ItemStackFactory head(String base64) {
-        SkullMeta meta = (SkullMeta) this.item.getItemMeta();
-        if (player != null) {
-            meta.displayName(player.name());
-            ItemAPI.setSkullTexture(meta, base64);
-            this.item.setItemMeta(meta);
+        if (player == null || !(this.item.getItemMeta() instanceof SkullMeta meta)) {
+            return this;
         }
-
+        meta.displayName(player.name());
+        ItemAPI.setSkullTexture(meta, base64);
+        this.item.setItemMeta(meta);
         return this;
     }
 
+    /**
+     * Returns a player head owned by the bound player, or a plain head.
+     */
     public ItemStack buildHead() {
         if (isSkull() && player != null) {
             SkullMeta meta = (SkullMeta) this.item.getItemMeta();
@@ -180,6 +259,9 @@ public class ItemStackFactory {
         return item;
     }
 
+    /**
+     * Returns whether the item is a {@code PLAYER_HEAD}.
+     */
     public boolean isSkull() {
         return item.getType() == Material.PLAYER_HEAD;
     }

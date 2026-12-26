@@ -1,5 +1,7 @@
 package com.mohistmc.youer.feature;
 
+import com.mohistmc.youer.bukkit.remapping.PluginInheritanceProvider;
+import com.mohistmc.youer.bukkit.remapping.RemappingURLClassLoader;
 import com.mohistmc.youer.util.I18n;
 import io.papermc.paper.plugin.manager.PaperPluginManagerImpl;
 import java.io.File;
@@ -113,10 +115,10 @@ public final class PluginManager {
     // release remapper + cached inheritance so the unloaded plugin's ClassLoader can be GC'd
     private static void disposePluginClassLoader(Plugin plugin) {
         ClassLoader cl = plugin.getClass().getClassLoader();
-        if (cl instanceof com.mohistmc.youer.bukkit.remapping.RemappingURLClassLoader rcl) {
+        if (cl instanceof RemappingURLClassLoader rcl) {
             rcl.disposeRemapper();
         }
-        com.mohistmc.youer.bukkit.remapping.PluginInheritanceProvider.clear();
+        PluginInheritanceProvider.clear();
     }
 
     /**
@@ -167,22 +169,26 @@ public final class PluginManager {
      * Remove every command owned by the given plugin from the global command map,
      * so they do not collide with the freshly re-registered commands on reload.
      */
-    private static void unregisterCommands(Plugin plugin) {
+    public static void unregisterCommands(Plugin plugin) {
         CommandMap commandMap = Bukkit.getServer().getCommandMap();
         Map<String, Command> known = commandMap.getKnownCommands();
-        List<Command> owned = new ArrayList<>();
-        // The command map may be a forwarding map whose entrySet iterator does not
-        // support remove(); collect owned commands first, then remove them by name.
-        for (Command command : known.values()) {
-            if (command instanceof PluginCommand pluginCommand && pluginCommand.getPlugin() == plugin) {
-                owned.add(command);
+        ClassLoader loader = plugin.getClass().getClassLoader();
+        List<String> keys = new ArrayList<>();
+        for (Map.Entry<String, Command> entry : known.entrySet()) {
+            Command command = entry.getValue();
+            boolean owned = command.getClass().getClassLoader() == loader;
+            if (!owned && command instanceof PluginCommand pluginCommand) {
+                Plugin owner = pluginCommand.getPlugin();
+                owned = owner == plugin || (owner != null && owner.getClass().getClassLoader() == loader);
+            }
+            if (owned) {
+                keys.add(entry.getKey());
             }
         }
-        for (Command command : owned) {
-            command.unregister(commandMap);
-            known.remove(command.getName());
-            for (String alias : command.getAliases()) {
-                known.remove(alias);
+        for (String key : keys) {
+            Command command = known.remove(key);
+            if (command != null) {
+                command.unregister(commandMap);
             }
         }
     }

@@ -1,6 +1,7 @@
 package com.mohistmc.youer.commands;
 
 import com.mohistmc.youer.api.ItemAPI;
+import com.mohistmc.youer.api.PlayerAPI;
 import com.mohistmc.youer.api.WorldAPI;
 import com.mohistmc.youer.api.gui.DemoGUI;
 import com.mohistmc.youer.api.gui.GUIItem;
@@ -472,12 +473,22 @@ public class ShowsCommand extends Command {
         });
 
         for (Sound s : sounds) {
+            String soundId = s.getKey().toString();
             categoryGUI.addItem(new GUIItem(new ItemStackFactory(Material.NOTE_BLOCK)
                     .setDisplayName(s.name())
+                    .setLore(List.of(
+                            "§7" + soundId,
+                            I18n.as("shows.sound.click.left"),
+                            I18n.as("shows.sound.click.right")
+                    ))
                     .build()) {
                 @Override
                 public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
-                    player.playSound(player.getLocation(), s, 1f, 1.0f);
+                    if (type.isRightClick()) {
+                        PlayerAPI.sendMessageByCopy(u, I18n.as("shows.sound.copy"), soundId);
+                    } else if (type.isLeftClick()) {
+                        u.playSound(u.getLocation(), s, 1f, 1.0f);
+                    }
                 }
             });
         }

@@ -2,8 +2,8 @@ package com.mohistmc.youer.api;
 
 import com.mohistmc.youer.feature.ban.BanConfig;
 import com.mohistmc.youer.feature.ban.BanType;
-import java.util.IdentityHashMap;
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.world.entity.Entity;
@@ -11,7 +11,7 @@ import org.bukkit.entity.EntityType;
 
 public class EntityAPI {
 
-    private static final IdentityHashMap<net.minecraft.world.entity.EntityType<?>, String> KEY_CACHE = new IdentityHashMap<>();
+    private static final ConcurrentHashMap<net.minecraft.world.entity.EntityType<?>, String> KEY_CACHE = new ConcurrentHashMap<>();
 
     public static EntityType entityType(String entityName) {
         EntityType type = EntityType.fromName(entityName);

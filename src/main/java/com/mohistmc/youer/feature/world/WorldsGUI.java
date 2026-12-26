@@ -4,6 +4,7 @@ import com.mohistmc.youer.api.WorldAPI;
 import com.mohistmc.youer.api.gui.DemoGUI;
 import com.mohistmc.youer.api.gui.GUIItem;
 import com.mohistmc.youer.api.gui.ItemStackFactory;
+import com.mohistmc.youer.api.gui.VirtualGuiManager;
 import com.mohistmc.youer.util.I18n;
 import java.util.ArrayList;
 import java.util.List;
@@ -154,7 +155,7 @@ public class WorldsGUI {
     }
 
     public static void createWorld(String worldName, ItemStack itemStack, Player p) {
-        p.closeInventory();
+        VirtualGuiManager.close(p);
         p.sendMessage(ChatColor.GREEN + I18n.as("worldlistener.ICL.worldCreateStart", worldName));
         ItemMeta itemMeta = itemStack.getItemMeta();
         if (itemMeta != null && itemMeta.hasDisplayName()) {

@@ -6,6 +6,7 @@ import com.mohistmc.youer.api.WorldAPI;
 import com.mohistmc.youer.api.gui.DemoGUI;
 import com.mohistmc.youer.api.gui.GUIItem;
 import com.mohistmc.youer.api.gui.ItemStackFactory;
+import com.mohistmc.youer.api.gui.VirtualGuiManager;
 import com.mohistmc.youer.util.I18n;
 import java.util.ArrayList;
 import java.util.HashSet;
@@ -382,7 +383,7 @@ public class BlockEntityLimitsCommands extends Command {
                 limits.config().removeLimit(world.getName(), configuredKey);
                 player.sendMessage(ChatColor.GREEN + I18n.as("blockentitylimits.remove.success").formatted(typeName, world.getName()));
                 if (limits.table(world.getName()).isEmpty()) {
-                    player.closeInventory(); // nothing left to show
+                    VirtualGuiManager.close(player); // nothing left to show
                 } else {
                     openGui(player, world, limits);
                 }

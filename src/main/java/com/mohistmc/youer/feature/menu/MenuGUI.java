@@ -5,6 +5,7 @@ import com.mohistmc.youer.api.gui.DefaultGUI;
 import com.mohistmc.youer.api.gui.GUIItem;
 import com.mohistmc.youer.api.gui.GUIType;
 import com.mohistmc.youer.api.gui.ItemStackFactory;
+import com.mohistmc.youer.api.gui.VirtualGuiManager;
 import com.mohistmc.youer.feature.GlobalVariableSystem;
 import java.util.List;
 import java.util.Map;
@@ -94,7 +95,7 @@ public class MenuGUI {
                 public void ClickAction(ClickType type, Player p, ItemStack clickedItem) {
                     if (icon.hasUsePermission() && !p.hasPermission(icon.getUse_permission())) return;
                     if (!icon.isKeepOpen()) {
-                        p.closeInventory();
+                        VirtualGuiManager.close(p);
                     }
                     handleIconClick(p, icon);
                 }

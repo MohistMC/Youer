@@ -1,6 +1,6 @@
 package com.mohistmc.youer.feature;
 
-import com.mohistmc.youer.api.gui.GuiListener;
+import com.mohistmc.youer.api.gui.VirtualGuiManager;
 import com.mohistmc.youer.compat.PacketEventsCompat;
 import com.mohistmc.youer.commands.DeepseekCommand;
 import com.mohistmc.youer.commands.HatCommand;
@@ -41,13 +41,13 @@ import org.apache.logging.log4j.Logger;
 import org.bukkit.command.Command;
 import org.bukkit.event.Event;
 import org.bukkit.event.entity.PlayerDeathEvent;
-import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
-import org.bukkit.event.inventory.InventoryDragEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.inventory.PrepareAnvilEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.server.PluginDisableEvent;
 import org.bukkit.event.server.PluginEnableEvent;
 import org.bukkit.event.server.ServerLoadEvent;
 
@@ -122,12 +122,6 @@ public class YouerPlugin {
     }
 
     public static void registerListener(Event event) {
-        if (event instanceof InventoryClickEvent inventoryClickEvent) {
-            GuiListener.onInventoryClickEvent(inventoryClickEvent);
-        }
-        if (event instanceof InventoryDragEvent inventoryDragEvent) {
-            GuiListener.onInventoryDragEvent(inventoryDragEvent);
-        }
         if (event instanceof PrepareAnvilEvent prepareAnvilEvent) {
             EnchantmentFix.anvilListener(prepareAnvilEvent);
         }
@@ -135,7 +129,13 @@ public class YouerPlugin {
             BanListener.save(event1);
             PotionBanListener.save(event1);
             EntityClearListener.save(event1);
-            GuiListener.onInventoryCloseEvent(event1);
+        }
+        if (event instanceof PlayerQuitEvent quitEvent) {
+            VirtualGuiManager.forget(quitEvent.getPlayer());
+        }
+        if (event instanceof PluginDisableEvent disableEvent) {
+            PluginManager.unregisterCommands(disableEvent.getPlugin());
+            VirtualGuiManager.closeByPlugin(disableEvent.getPlugin().getClass().getClassLoader(), disableEvent.getPlugin().getDescription().getFullName());
         }
         if (event instanceof PlayerTeleportEvent event1) {
             WorldManager.hookTeleport(event1);

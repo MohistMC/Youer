@@ -42,8 +42,8 @@ public class PlayerAPI {
 
     // Don't count the default number of mods
     public static int getModSize(Player player) {
-        SocketAddress socketAddress = getRemoteAddress(player);
-        return !modlist.containsKey(socketAddress) ? 0 : modlist.get(socketAddress).size() - 1;
+        LinkedHashSet<String> mods = modlist.get(getRemoteAddress(player));
+        return mods == null ? 0 : Math.max(0, mods.size() - 1);
     }
 
     public static LinkedHashSet<String> getModlist(Player player) {

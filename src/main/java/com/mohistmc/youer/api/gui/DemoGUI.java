@@ -6,18 +6,28 @@ import java.util.List;
 import org.bukkit.Material;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.ClickType;
-import org.bukkit.event.inventory.InventoryCloseEvent;
 import org.bukkit.inventory.ItemStack;
 
 /**
+ * 6-row paginated GUI with 45 item slots (0..44) and fixed bottom controls.
+ * {@code openGUI} and {@code getGUI} call {@code render()}; paging buttons update {@code pageChoose} and
+ * redraw the same {@code GUI} instance without reopening the window.
+ *
  * @author LSeng
  */
 public class DemoGUI {
+
+    private static final GUIItem EMPTY_SLOT = new GUIItem(new ItemStack(Material.AIR));
 
     GUI gui;
     List<GUIItem> items = new ArrayList<>();
     int pageChoose = 0;
 
+    /**
+     * Creates a paginated GUI with close, previous/next page buttons.
+     *
+     * @param name window title
+     */
     public DemoGUI(String name) {
         this.gui = new GUI(GUIType.SIXBYNINE, name);
 
@@ -31,77 +41,141 @@ public class DemoGUI {
             @Override
             public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
                 if (!type.isShiftClick() && type.isLeftClick()) {
-                    u.closeInventory(InventoryCloseEvent.Reason.PLUGIN);
+                    VirtualGuiManager.close(u);
                 }
             }
         });
     }
 
+    /**
+     * Returns a paginated item by index.
+     *
+     * @param index index in the full item list
+     * @return display item
+     */
     public final GUIItem getItem(int index) {
         return this.items.get(index);
     }
 
+    /**
+     * Removes a paginated item by index.
+     *
+     * @param index index in the full item list
+     */
     public final void removeItem(int index) {
         this.items.remove(index);
     }
 
+    /**
+     * Removes a paginated item.
+     *
+     * @param item item to remove
+     */
     public final void removeItem(GUIItem item) {
         this.items.remove(item);
     }
 
+    /**
+     * Appends an item to the paginated list.
+     *
+     * @param item display item
+     */
     public final void addItem(GUIItem item) {
         this.items.add(item);
     }
 
+    /**
+     * Sets a raw GUI slot, bypassing pagination.
+     *
+     * @param slot target slot
+     * @param item display item
+     */
     public final void setItem(int slot, GUIItem item) {
         this.gui.setItem(slot, item);
     }
 
+    /**
+     * Appends items to the paginated list.
+     *
+     * @param items display items
+     */
     public final void addItem(List<GUIItem> items) {
         for (GUIItem item : items) {
             addItem(item);
         }
     }
 
+    /**
+     * Appends items to the paginated list.
+     *
+     * @param items display items
+     */
     public final void addItem(GUIItem... items) {
         for (GUIItem item : items) {
             addItem(item);
         }
     }
 
+    /**
+     * Returns the paginated item list.
+     *
+     * @return mutable item list
+     */
     public final List<GUIItem> getItems() {
         return this.items;
     }
 
+    /**
+     * Clears all paginated items.
+     */
     public final void clearItems() {
         this.items.clear();
     }
 
+    /**
+     * Sets the zero-based page index.
+     *
+     * @param page page index, clamped to {@code >= 0}
+     */
     public final void setPage(int page) {
         this.pageChoose = Math.max(0, page);
     }
 
+    /**
+     * Returns the zero-based page index.
+     *
+     * @return current page
+     */
     public final int getPage() {
         return this.pageChoose;
     }
 
-    // Call before openGUI; later changes need another openGUI to appear
+    /**
+     * Overrides a bottom bar slot. Call before {@code openGUI}; later changes need {@code refresh}.
+     *
+     * @param slot bottom bar slot
+     * @param item display item
+     */
     public void setBottomItem(int slot, GUIItem item) {
         this.gui.setItem(slot, item);
     }
 
+    /**
+     * Rebuilds the current page and returns the backing {@code GUI}.
+     *
+     * @return rendered GUI
+     */
     public GUI getGUI() {
-        return getGUI(this.items);
+        return render();
     }
 
-
-    private GUI getGUI(List<GUIItem> items) {
+    private GUI render() {
         int page = items.isEmpty() ? 1 : (items.size() + 44) / 45;
         if (pageChoose >= page) {
             pageChoose = Math.max(0, page - 1);
         }
         for (int i = 0; i < 45; i++) {
-            gui.setItem(i, new GUIItem(new ItemStack(Material.AIR)));
+            gui.setItem(i, EMPTY_SLOT);
         }
 
         int index = 0;
@@ -123,7 +197,7 @@ public class DemoGUI {
                 @Override
                 public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
                     DemoGUI.this.pageChoose--;
-                    openGUI(u);
+                    render();
                 }
             });
         }
@@ -139,7 +213,7 @@ public class DemoGUI {
                 @Override
                 public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
                     DemoGUI.this.pageChoose++;
-                    openGUI(u);
+                    render();
                 }
             });
         } else {
@@ -151,8 +225,13 @@ public class DemoGUI {
         return this.gui;
     }
 
+    /**
+     * Renders the current page and sends it to a player.
+     *
+     * @param p target player
+     */
     public void openGUI(Player p) {
-        getGUI().openGUI(p);
+        render().openGUI(p);
     }
 
 }

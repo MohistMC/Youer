@@ -2,8 +2,7 @@ package com.mohistmc.youer.feature.ban.bans;
 
 import com.mohistmc.youer.YouerConfig;
 import com.mohistmc.youer.api.ItemAPI;
-import com.mohistmc.youer.api.gui.GUI;
-import com.mohistmc.youer.api.gui.GuiListener;
+import com.mohistmc.youer.api.gui.VirtualGuiManager;
 import com.mohistmc.youer.feature.ban.BanConfig;
 import com.mohistmc.youer.feature.ban.BanType;
 import net.minecraft.world.InteractionHand;
@@ -122,8 +121,7 @@ public class BanItem {
         if (clicked == null || clicked.isEmpty()) return false;
         if (player instanceof FakePlayer) return false;
         if (player.getBukkitEntity().isOp()) return false;
-        GUI gui = GuiListener.openGUI.get(player.getBukkitEntity());
-        if (gui != null && gui.inv != null && slot < gui.inv.getSize()) return false;
+        if (VirtualGuiManager.isOpen(player.getBukkitEntity(), slot)) return false;
         return checkMoShou(player, clicked);
     }
 }
