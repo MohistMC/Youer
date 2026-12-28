@@ -50,6 +50,7 @@ public class WorldConfig {
     private static final ConcurrentHashMap<String, Boolean> noSaveCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> randomUUIDCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, Boolean> keepSpawnCache = new ConcurrentHashMap<>();
+    private static final ConcurrentHashMap<String, Boolean> borderIgnoreMaxCache = new ConcurrentHashMap<>();
     private static final ConcurrentHashMap<String, List<String>> whitelistCache = new ConcurrentHashMap<>();
 
     /**
@@ -81,6 +82,7 @@ public class WorldConfig {
         noSaveCache.clear();
         randomUUIDCache.clear();
         keepSpawnCache.clear();
+        borderIgnoreMaxCache.clear();
         whitelistCache.clear();
     }
 
@@ -95,6 +97,7 @@ public class WorldConfig {
         noSaveCache.remove(w);
         randomUUIDCache.remove(w);
         keepSpawnCache.remove(w);
+        borderIgnoreMaxCache.remove(w);
         whitelistCache.remove(w);
     }
 
@@ -372,6 +375,18 @@ public class WorldConfig {
                     if (WorldConfig.isRandomUUID(w)) {
                         WorldConfig.applyRandomUUID(world);
                     }
+                    if (isBorderIgnoreMax(w)) {
+                        double borderSize = config.get("worlds." + w + ".worldborder") != null
+                                ? config.getDouble("worlds." + w + ".worldborder")
+                                : world.getWorldBorder().getSize();
+                        double centerX = config.get("worlds." + w + ".worldborder_center_x") != null
+                                ? config.getDouble("worlds." + w + ".worldborder_center_x")
+                                : world.getWorldBorder().getCenter().getX();
+                        double centerZ = config.get("worlds." + w + ".worldborder_center_z") != null
+                                ? config.getDouble("worlds." + w + ".worldborder_center_z")
+                                : world.getWorldBorder().getCenter().getZ();
+                        WorldBorderManager.ensureAbsoluteMaxSize(world, centerX, centerZ, borderSize);
+                    }
                     if (config.get("worlds." + w + ".worldborder") != null) {
                         world.getWorldBorder().setSize(config.getDouble("worlds." + w + ".worldborder"));
                     }
@@ -579,6 +594,35 @@ public class WorldConfig {
         config.set("worlds." + w + ".randomuuid", randomuuid);
         randomUUIDCache.put(w, randomuuid);
         init();
+    }
+
+    public static boolean isBorderIgnoreMax(String w) {
+        return borderIgnoreMaxCache.computeIfAbsent(w, k -> config.getBoolean("worlds." + k + ".worldborder_ignore_max_size", false));
+    }
+
+    public static void setBorderIgnoreMax(String w, boolean enabled) {
+        config.set("worlds." + w + ".worldborder_ignore_max_size", enabled);
+        borderIgnoreMaxCache.put(w, enabled);
+        init();
+    }
+
+    /** Creates a minimal worlds.yml entry for a loaded world when the border override needs to be persisted. */
+    public static void ensureWorldEntry(World world) {
+        if (world == null) {
+            return;
+        }
+        String w = world.getName();
+        if (config.getString("worlds." + w) == null) {
+            config.set("worlds." + w + ".seed", world.getSeed());
+            config.set("worlds." + w + ".environment", world.getEnvironment().name());
+            config.set("worlds." + w + ".name", w);
+            config.set("worlds." + w + ".info", "-/-");
+            config.set("worlds." + w + ".difficulty", world.getDifficulty().name());
+            config.set("worlds." + w + ".youer", false);
+            config.set("worlds." + w + ".keepspawninmemory", true);
+            keepSpawnCache.put(w, true);
+            init();
+        }
     }
 
     /**

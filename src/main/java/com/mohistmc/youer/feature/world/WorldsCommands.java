@@ -12,6 +12,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.world.level.border.WorldBorder;
 import org.bukkit.Bukkit;
 import org.bukkit.Difficulty;
 import org.bukkit.GameMode;
@@ -27,7 +28,7 @@ import org.bukkit.inventory.ItemStack;
 
 public class WorldsCommands extends Command {
 
-    private final List<String> params = Arrays.asList("create", "delete", "tp", "import", "unload", "info", "addinfo", "setdisplayname", "setspawn", "gui", "difficulty", "gamemode", "maintenance", "naturalspawn", "keepspawn", "spawnforchunk", "nosave", "randomuuid", "noore", "nostructure", "noblocktick", "noentitytick");
+    private final List<String> params = Arrays.asList("create", "delete", "tp", "import", "unload", "info", "addinfo", "setdisplayname", "setspawn", "gui", "difficulty", "gamemode", "maintenance", "naturalspawn", "keepspawn", "spawnforchunk", "nosave", "randomuuid", "noore", "nostructure", "noblocktick", "noentitytick", "border");
 
     public WorldsCommands(String name) {
         super(name);
@@ -200,6 +201,99 @@ public class WorldsCommands extends Command {
                 WorldConfig.setChunkSpawn(worldName, enable);
             }
             sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as(key + (enable ? "enable" : "disable"), worldName));
+            return true;
+        }
+        if (args[0].equalsIgnoreCase("border")) {
+            World world;
+            String sizeArg = null;
+            boolean reset = false;
+            if (args.length == 1) {
+                if (!(sender instanceof Player player)) {
+                    sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.usage"));
+                    return false;
+                }
+                world = player.getWorld();
+            } else if (args.length == 2) {
+                if (sender instanceof Player player) {
+                    if (args[1].equalsIgnoreCase("reset")) {
+                        world = player.getWorld();
+                        reset = true;
+                    } else {
+                        try {
+                            Double.parseDouble(args[1]);
+                            world = player.getWorld();
+                            sizeArg = args[1];
+                        } catch (NumberFormatException ignored) {
+                            world = Bukkit.getWorld(args[1]);
+                            if (world == null) {
+                                sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.worldNotExists", args[1]));
+                                return false;
+                            }
+                        }
+                    }
+                } else {
+                    world = Bukkit.getWorld(args[1]);
+                    if (world == null) {
+                        sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.usage"));
+                        return false;
+                    }
+                }
+            } else if (args.length == 3) {
+                world = Bukkit.getWorld(args[1]);
+                if (world == null) {
+                    sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.worldNotExists", args[1]));
+                    return false;
+                }
+                if (args[2].equalsIgnoreCase("reset")) {
+                    reset = true;
+                } else {
+                    sizeArg = args[2];
+                }
+            } else {
+                sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.usage"));
+                return false;
+            }
+            if (reset) {
+                WorldBorderManager.resetBorderLimit(world);
+                WorldConfig.ensureWorldEntry(world);
+                WorldConfig.setBorderIgnoreMax(world.getName(), false);
+                WorldConfig.saveWorldBorder(world, world.getWorldBorder().getSize());
+                sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.reset",
+                        world.getName(), formatBorderNumber(world.getWorldBorder().getSize()),
+                        WorldAPI.getServerLevel(world).getWorldBorder().getAbsoluteMaxSize()));
+                return true;
+            }
+            if (sizeArg == null) {
+                sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.status",
+                        world.getName(), formatBorderNumber(world.getWorldBorder().getSize()),
+                        formatBorderNumber(world.getWorldBorder().getCenter().getX()),
+                        formatBorderNumber(world.getWorldBorder().getCenter().getZ()),
+                        WorldAPI.getServerLevel(world).getWorldBorder().getAbsoluteMaxSize()));
+                return true;
+            }
+            double size;
+            try {
+                size = Double.parseDouble(sizeArg);
+            } catch (NumberFormatException ignored) {
+                sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.invalid"));
+                return false;
+            }
+            if (!Double.isFinite(size) || size < 1.0D || size > WorldBorder.MAX_SIZE) {
+                sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.range",
+                        formatBorderNumber(1.0D), formatBorderNumber(WorldBorder.MAX_SIZE)));
+                return false;
+            }
+            if (!WorldBorderManager.setBorderSize(world, size)) {
+                sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.cancelled"));
+                return false;
+            }
+            WorldConfig.ensureWorldEntry(world);
+            WorldConfig.setBorderIgnoreMax(world.getName(),
+                    WorldBorderManager.exceedsVanillaLimit(world, world.getWorldBorder().getSize()));
+            WorldConfig.saveWorldBorder(world, world.getWorldBorder().getSize());
+            sender.sendMessage(I18n.as("worldmanage.prefix") + I18n.as("worldcommands.border.success",
+                    world.getName(), formatBorderNumber(world.getWorldBorder().getSize()),
+                    WorldAPI.getServerLevel(world).getWorldBorder().getAbsoluteMaxSize()));
             return true;
         }
         if (args[0].equalsIgnoreCase("noore") || args[0].equalsIgnoreCase("nostructure")
@@ -507,6 +601,11 @@ public class WorldsCommands extends Command {
             list.addAll(Bukkit.getWorldsByName());
         }
 
+        if (args.length == 2 && args[0].equalsIgnoreCase("border")) {
+            list.add("reset");
+            list.addAll(Bukkit.getWorldsByName());
+        }
+
         if (args.length == 2 && (args[0].equalsIgnoreCase("maintenance")
                 || args[0].equalsIgnoreCase("naturalspawn")
                 || args[0].equalsIgnoreCase("keepspawn")
@@ -561,5 +660,13 @@ public class WorldsCommands extends Command {
         player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds nostructure [world] <on|off> " + I18n.as("worldmanage.command.nostructure"));
         player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds noblocktick [world] <on|off> " + I18n.as("worldmanage.command.noblocktick"));
         player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds noentitytick [world] <on|off> " + I18n.as("worldmanage.command.noentitytick"));
+        player.sendMessage(I18n.as("worldmanage.prefix") + "/worlds border [world] <size|reset> " + I18n.as("worldmanage.command.border"));
+    }
+
+    private static String formatBorderNumber(double value) {
+        if (value == Math.rint(value)) {
+            return Long.toString((long) value);
+        }
+        return String.format(Locale.ROOT, "%.2f", value);
     }
 }
