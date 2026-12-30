@@ -1,13 +1,5 @@
 --- a/net/minecraft/world/level/storage/LevelStorageSource.java
 +++ b/net/minecraft/world/level/storage/LevelStorageSource.java
-@@ -62,6 +_,7 @@
- import net.minecraft.util.datafix.DataFixers;
- import net.minecraft.world.flag.FeatureFlagSet;
- import net.minecraft.world.flag.FeatureFlags;
-+import net.minecraft.world.level.GameRules;
- import net.minecraft.world.level.Level;
- import net.minecraft.world.level.LevelSettings;
- import net.minecraft.world.level.WorldDataConfiguration;
 @@ -144,6 +_,8 @@
          PrimaryLevelData primaryleveldata = PrimaryLevelData.parse(
              dynamic, levelsettings, worlddimensions$complete.specialWorldProperty(), worldgensettings.options(), lifecycle
@@ -137,15 +129,15 @@
 +        // read-only once submitted, so the background thread never races the main thread.
 +        private final List<CompletableFuture<Void>> pendingLevelDataWrites = new ArrayList<>();
 +
-+        // Saves the dimension's own world data into its folder (DIM-1, DIM1, dimensions/...), like Bukkit
++        // Saves the dimension's own PrimaryLevelData into its folder (DIM-1, DIM1, dimensions/...), like Bukkit
 +        // worlds each have their own level.dat, instead of overwriting the main world/level.dat.
-+        public void saveDimensionDataTag(RegistryAccess p_78288_, WorldData p_78289_, @Nullable CompoundTag p_78293_, ResourceKey<Level> dimension, GameRules dimensionGameRules) {
++        public void saveDimensionDataTag(RegistryAccess p_78288_, WorldData p_78289_, @Nullable CompoundTag p_78293_, ResourceKey<Level> dimension) {
 +            CompoundTag compoundtag = p_78289_.createTag(p_78288_, p_78293_);
 +            CompoundTag compoundtag1 = new CompoundTag();
 +            compoundtag1.put("Data", compoundtag);
 +            net.neoforged.neoforge.common.CommonHooks.writeAdditionalLevelSaveData(p_78289_, compoundtag1);
-+            // the shared settings' GameRules are the main world's; store the dimension's own rules instead
-+            compoundtag.put("GameRules", dimensionGameRules.createTag());
++            // Youer - mark this level.dat as a complete per-dimension PrimaryLevelData snapshot
++            compoundtag.putInt("YouerDimensionDataVersion", 1);
 +            // use getDimensionPath which resolves through this access's dimensionType
 +            // Youer - writes are async; the main thread only waits for them on shutdown (see close())
 +            this.submitLevelDataWrite(compoundtag1, this.getDimensionPath(dimension));

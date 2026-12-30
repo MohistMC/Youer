@@ -1,5 +1,6 @@
 package com.mohistmc.youer.feature.entityclear;
 
+import com.mohistmc.youer.YouerConfig;
 import com.mohistmc.youer.api.EntityAPI;
 import com.mohistmc.youer.api.ItemAPI;
 import com.mohistmc.youer.api.gui.DemoGUI;
@@ -10,6 +11,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
+import org.bukkit.Bukkit;
 import org.bukkit.ChatColor;
 import org.bukkit.Material;
 import org.bukkit.command.CommandSender;
@@ -25,12 +27,13 @@ import org.bukkit.inventory.ItemStack;
  */
 public class EntityClearCommand extends BukkitCommand {
 
-    private static final List<String> TYPES = Arrays.asList("item", "entity", "all", "trash", "add", "show");
+    private static final List<String> TYPES = Arrays.asList("item", "entity", "all", "trash", "add", "show", "world");
+    private static final List<String> WORLD_ACTIONS = Arrays.asList("add", "remove", "list");
 
     public EntityClearCommand(String name) {
         super(name);
         this.description = I18n.as("entityclear.description");
-        this.usageMessage = "/entityclear [item|entity|all|trash|add <item|entity>|show <item|entity>]";
+        this.usageMessage = "/entityclear [item|entity|all|trash|add <item|entity>|show <item|entity>|world <add|remove|list>]";
     }
 
     @Override
@@ -45,6 +48,24 @@ public class EntityClearCommand extends BukkitCommand {
             }
         } else if (!sender.isOp() && !testPermission(sender)) {
             return list;
+        } else if (args.length == 2 && args[0].equalsIgnoreCase("world")) {
+            for (String action : WORLD_ACTIONS) {
+                if (action.startsWith(args[1].toLowerCase(Locale.ENGLISH))) {
+                    list.add(action);
+                }
+            }
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("world") && args[1].equalsIgnoreCase("add")) {
+            for (String world : Bukkit.getWorldsByName()) {
+                if (world.toLowerCase(Locale.ENGLISH).startsWith(args[2].toLowerCase(Locale.ENGLISH))) {
+                    list.add(world);
+                }
+            }
+        } else if (args.length == 3 && args[0].equalsIgnoreCase("world") && args[1].equalsIgnoreCase("remove")) {
+            for (String regex : EntityClear.getAllWorldWhitelist()) {
+                if (regex.toLowerCase(Locale.ENGLISH).startsWith(args[2].toLowerCase(Locale.ENGLISH))) {
+                    list.add(regex);
+                }
+            }
         } else if (args.length == 2 && (args[0].equalsIgnoreCase("add") || args[0].equalsIgnoreCase("show"))) {
             for (String type : Arrays.asList("item", "entity")) {
                 if (type.toLowerCase().startsWith(args[1].toLowerCase())) {
@@ -304,6 +325,50 @@ public class EntityClearCommand extends BukkitCommand {
                         return false;
                     }
                 }
+            }
+            case "world" -> {
+                if (args.length < 2) {
+                    sender.sendMessage(ChatColor.RED + I18n.as("entityclear.world.usage"));
+                    return false;
+                }
+                String action = args[1].toLowerCase(Locale.ENGLISH);
+                if (action.equals("list")) {
+                    List<String> all = EntityClear.getAllWorldWhitelist();
+                    sender.sendMessage(ChatColor.GREEN + (all.isEmpty()
+                            ? I18n.as("entityclear.world.empty")
+                            : I18n.as("entityclear.world.list", String.join("§7, §f", all))));
+                    return true;
+                }
+                if ((!action.equals("add") && !action.equals("remove")) || args.length < 3) {
+                    sender.sendMessage(ChatColor.RED + I18n.as("entityclear.world.usage"));
+                    return false;
+                }
+                String regex = args[2];
+                if (action.equals("add")) {
+                    if (!EntityClear.isValidWorldRegex(regex)) {
+                        sender.sendMessage(ChatColor.RED + I18n.as("entityclear.world.invalid", regex));
+                        return false;
+                    }
+                    if (EntityClear.getAllWorldWhitelist().contains(regex)) {
+                        sender.sendMessage(ChatColor.YELLOW + I18n.as("entityclear.world.exists", regex));
+                        return false;
+                    }
+                    List<String> updated = new ArrayList<>(YouerConfig.clear_item_world_whitelist);
+                    updated.add(regex);
+                    EntityClear.saveWorldWhitelist(updated);
+                    sender.sendMessage(ChatColor.GREEN + I18n.as("entityclear.world.added", regex));
+                    return true;
+                }
+                List<String> updated = new ArrayList<>(YouerConfig.clear_item_world_whitelist);
+                boolean removed = updated.remove(regex);
+                boolean runtimeRemoved = EntityClear.getRuntimeWorldWhitelist().contains(regex);
+                EntityClear.removeWorldWhitelist(regex);
+                if (removed) {
+                    EntityClear.saveWorldWhitelist(updated);
+                }
+                String key = (removed || runtimeRemoved) ? "entityclear.world.removed" : "entityclear.world.notfound";
+                sender.sendMessage(ChatColor.GREEN + I18n.as(key, regex));
+                return true;
             }
             default -> {
                 sender.sendMessage(ChatColor.RED + I18n.as("entityclear.usage"));

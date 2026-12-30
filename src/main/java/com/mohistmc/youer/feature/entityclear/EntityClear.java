@@ -3,6 +3,7 @@ package com.mohistmc.youer.feature.entityclear;
 import com.mohistmc.youer.YouerConfig;
 import com.mohistmc.youer.util.I18n;
 import com.mohistmc.youer.util.YamlUtils;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ScheduledExecutorService;
@@ -248,6 +249,28 @@ public class EntityClear {
         return RUNTIME_WORLD_WHITELIST.stream().map(Pattern::pattern).toList();
     }
 
+    public static List<String> getAllWorldWhitelist() {
+        List<String> all = new ArrayList<>(YouerConfig.clear_item_world_whitelist);
+        for (String regex : getRuntimeWorldWhitelist()) {
+            if (!all.contains(regex)) {
+                all.add(regex);
+            }
+        }
+        return all;
+    }
+
+    public static boolean isValidWorldRegex(String regex) {
+        if (regex == null || regex.isEmpty()) {
+            return false;
+        }
+        try {
+            Pattern.compile(regex);
+            return true;
+        } catch (PatternSyntaxException e) {
+            return false;
+        }
+    }
+
     static boolean matchesWorldPrefix(String worldName, List<String> patterns) {
         for (Pattern pattern : RUNTIME_WORLD_WHITELIST) {
             if (pattern.matcher(worldName).lookingAt()) {
@@ -282,6 +305,12 @@ public class EntityClear {
         YouerConfig.yml.set("entity.clear.monster.whitelist", list);
         YamlUtils.save(YouerConfig.youeryml, YouerConfig.yml);
         YouerConfig.clear_monster_whitelist = list;
+    }
+
+    public static void saveWorldWhitelist(List<String> list) {
+        YouerConfig.yml.set("entity.clear.item.world_whitelist", list);
+        YamlUtils.save(YouerConfig.youeryml, YouerConfig.yml);
+        YouerConfig.clear_item_world_whitelist = list;
     }
 
     // ==================== 清理执行 ====================

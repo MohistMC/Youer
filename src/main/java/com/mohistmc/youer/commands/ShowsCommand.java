@@ -16,6 +16,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.function.Consumer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
@@ -119,139 +120,14 @@ public class ShowsCommand extends Command {
                 return true;
             }
             case "entitys" -> {
-
-                ServerLevel serverLevel = WorldAPI.getServerLevel(player.getWorld());
-                Map<EntityType<?>, List<Entity>> entityByType = new HashMap<>();
-                for (Entity entity : serverLevel.getAllEntities()) {
-                    entityByType.computeIfAbsent(entity.getType(), k -> new ArrayList<>()).add(entity);
-                }
-
-                List<Map.Entry<EntityType<?>, List<Entity>>> infoIds = new ArrayList<>(entityByType.entrySet());
-                infoIds.sort((o1, o2) -> Integer.compare(o2.getValue().size(), o1.getValue().size()));
-
-                int allSize = 0;
-                for (List<Entity> value : entityByType.values()) {
-                    allSize += value.size();
-                }
-
-                DemoGUI wh = new DemoGUI(I18n.as("shows.entitys.title", allSize));
-                for (Map.Entry<EntityType<?>, List<Entity>> s : infoIds) {
-                    EntityType<?> entityType = s.getKey();
-                    List<Entity> entities = s.getValue();
-
-                    String topChunk = "";
-                    int maxCount = 0;
-                    Map<String, Integer> chunkCount = new HashMap<>();
-                    for (Entity entity : entities) {
-                        String chunkKey = chunkKey(entity.getX(), entity.getZ());
-                        int count = chunkCount.merge(chunkKey, 1, Integer::sum);
-                        if (count > maxCount) {
-                            maxCount = count;
-                            topChunk = chunkKey;
-                        }
-                    }
-                    final String finalTopChunk = topChunk;
-                    final int finalMaxCount = maxCount;
-
-                    wh.addItem(new GUIItem(new ItemStackFactory(ItemAPI.getEggMaterial(entityType))
-                                       .setLore(List.of(
-                                               "§7====================",
-                                               I18n.as("shows.entitys.item.name", entities.size()),
-                                               I18n.as("shows.entitys.item.entity", EntityType.getKey(entityType)),
-                                               I18n.as("shows.entitys.item.chunk", topChunk, maxCount),
-                                               "",
-                                               I18n.as("shows.entitys.item.click"),
-                                               I18n.as("shows.entitys.item.click.right"),
-                                               "§7===================="
-                                       ))
-                                       .build()) {
-                                   @Override
-                                   public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
-                                       if (type.isShiftClick()) {
-                                           return;
-                                       }
-                                       if (type.isRightClick()) {
-                                           openEntityDetailGUI(u, entityType, entities);
-                                           return;
-                                       }
-                                       if (type.isLeftClick()) {
-                                           teleportToChunk(u, finalTopChunk, finalMaxCount);
-                                       }
-                                   }
-                               }
-                    );
-                }
+                DemoGUI wh = new DemoGUI(I18n.as("shows.entitys.title", entityCount(player)));
+                renderEntityList(wh, player);
                 wh.openGUI(player);
                 return true;
             }
             case "blockentitys" -> {
-
-                ServerLevel serverLevel = WorldAPI.getServerLevel(player.getWorld());
-                Map<Material, List<BlockPos>> posByMaterial = new HashMap<>();
-                for (TickingBlockEntity blockEntityTicker : new ArrayList<>(serverLevel.blockEntityTickers)) {
-                    BlockPos pos = blockEntityTicker.getPos();
-                    if (pos == null) continue;
-                    Block block = CraftBlock.at(serverLevel, pos);
-                    Material material = block.getType();
-                    if (material.isAir() || material.asItemType() == null) continue;
-                    posByMaterial.computeIfAbsent(material, k -> new ArrayList<>()).add(pos);
-                }
-
-                List<Map.Entry<Material, List<BlockPos>>> infoIds = new ArrayList<>(posByMaterial.entrySet());
-                infoIds.sort((o1, o2) -> Integer.compare(o2.getValue().size(), o1.getValue().size()));
-
-                int allSize = 0;
-                for (List<BlockPos> value : posByMaterial.values()) {
-                    allSize += value.size();
-                }
-
-                DemoGUI wh = new DemoGUI(I18n.as("shows.blockentitys.title", allSize));
-                for (Map.Entry<Material, List<BlockPos>> s : infoIds) {
-                    Material material = s.getKey();
-                    List<BlockPos> positions = s.getValue();
-
-                    String topChunk = "";
-                    int maxCount = 0;
-                    Map<String, Integer> chunkCount = new HashMap<>();
-                    for (BlockPos pos : positions) {
-                        String chunkKey = chunkKey(pos.getX(), pos.getZ());
-                        int count = chunkCount.merge(chunkKey, 1, Integer::sum);
-                        if (count > maxCount) {
-                            maxCount = count;
-                            topChunk = chunkKey;
-                        }
-                    }
-                    final String finalTopChunk = topChunk;
-                    final int finalMaxCount = maxCount;
-
-                    wh.addItem(new GUIItem(new ItemStackFactory(material)
-                                       .setLore(List.of(
-                                               "§7====================",
-                                               I18n.as("shows.entitys.item.name", positions.size()),
-                                               I18n.as("shows.blockentitys.item.entity", material),
-                                               I18n.as("shows.entitys.item.chunk", topChunk, maxCount),
-                                               "",
-                                               I18n.as("shows.entitys.item.click"),
-                                               I18n.as("shows.entitys.item.click.right"),
-                                               "§7===================="
-                                       ))
-                                       .build()) {
-                                   @Override
-                                   public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
-                                       if (type.isShiftClick()) {
-                                           return;
-                                       }
-                                       if (type.isRightClick()) {
-                                           openBlockEntityDetailGUI(u, material, positions);
-                                           return;
-                                       }
-                                       if (type.isLeftClick()) {
-                                           teleportToChunk(u, finalTopChunk, finalMaxCount);
-                                       }
-                                   }
-                               }
-                    );
-                }
+                DemoGUI wh = new DemoGUI(I18n.as("shows.blockentitys.title", blockEntityCount(player)));
+                renderBlockEntityList(wh, player);
                 wh.openGUI(player);
                 return true;
             }
@@ -376,27 +252,179 @@ public class ShowsCommand extends Command {
         return String.format(Locale.ROOT, "%.2f", value);
     }
 
-    private GUIItem backItem(String param) {
+    private GUIItem backItem(Consumer<Player> onBack) {
         return new GUIItem(new ItemStackFactory(Material.ARROW)
                 .setDisplayName(I18n.as("shows.detail.back"))
                 .build()) {
             @Override
             public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
                 if (!type.isShiftClick() && type.isLeftClick()) {
-                    execute(u, "shows", new String[]{param});
+                    onBack.accept(u);
                 }
             }
         };
     }
 
-    private void openEntityDetailGUI(Player player, EntityType<?> entityType, List<Entity> entities) {
+    private Map<EntityType<?>, List<Entity>> entityByType(Player player) {
+        ServerLevel serverLevel = WorldAPI.getServerLevel(player.getWorld());
+        Map<EntityType<?>, List<Entity>> entityByType = new HashMap<>();
+        for (Entity entity : serverLevel.getAllEntities()) {
+            entityByType.computeIfAbsent(entity.getType(), k -> new ArrayList<>()).add(entity);
+        }
+        return entityByType;
+    }
+
+    private Map<Material, List<BlockPos>> posByMaterial(Player player) {
+        ServerLevel serverLevel = WorldAPI.getServerLevel(player.getWorld());
+        Map<Material, List<BlockPos>> posByMaterial = new HashMap<>();
+        for (TickingBlockEntity blockEntityTicker : new ArrayList<>(serverLevel.blockEntityTickers)) {
+            BlockPos pos = blockEntityTicker.getPos();
+            if (pos == null) continue;
+            Block block = CraftBlock.at(serverLevel, pos);
+            Material material = block.getType();
+            if (material.isAir() || material.asItemType() == null) continue;
+            posByMaterial.computeIfAbsent(material, k -> new ArrayList<>()).add(pos);
+        }
+        return posByMaterial;
+    }
+
+    private int entityCount(Player player) {
+        int allSize = 0;
+        for (List<Entity> value : entityByType(player).values()) {
+            allSize += value.size();
+        }
+        return allSize;
+    }
+
+    private int blockEntityCount(Player player) {
+        int allSize = 0;
+        for (List<BlockPos> value : posByMaterial(player).values()) {
+            allSize += value.size();
+        }
+        return allSize;
+    }
+
+    private void renderEntityList(DemoGUI gui, Player player) {
+        gui.clearItems();
+        gui.setPage(0);
+        gui.setBottomItem(47, new GUIItem(new ItemStackFactory(Material.GRAY_STAINED_GLASS_PANE).hideTooltip().build()));
+
+        List<Map.Entry<EntityType<?>, List<Entity>>> infoIds = new ArrayList<>(entityByType(player).entrySet());
+        infoIds.sort((o1, o2) -> Integer.compare(o2.getValue().size(), o1.getValue().size()));
+        for (Map.Entry<EntityType<?>, List<Entity>> s : infoIds) {
+            EntityType<?> entityType = s.getKey();
+            List<Entity> entities = s.getValue();
+
+            String topChunk = "";
+            int maxCount = 0;
+            Map<String, Integer> chunkCount = new HashMap<>();
+            for (Entity entity : entities) {
+                String chunkKey = chunkKey(entity.getX(), entity.getZ());
+                int count = chunkCount.merge(chunkKey, 1, Integer::sum);
+                if (count > maxCount) {
+                    maxCount = count;
+                    topChunk = chunkKey;
+                }
+            }
+            final String finalTopChunk = topChunk;
+            final int finalMaxCount = maxCount;
+
+            gui.addItem(new GUIItem(new ItemStackFactory(ItemAPI.getEggMaterial(entityType))
+                                   .setLore(List.of(
+                                           "§7====================",
+                                           I18n.as("shows.entitys.item.name", entities.size()),
+                                           I18n.as("shows.entitys.item.entity", EntityType.getKey(entityType)),
+                                           I18n.as("shows.entitys.item.chunk", topChunk, maxCount),
+                                           "",
+                                           I18n.as("shows.entitys.item.click"),
+                                           I18n.as("shows.entitys.item.click.right"),
+                                           "§7===================="
+                                   ))
+                                   .build()) {
+                               @Override
+                               public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
+                                   if (type.isShiftClick()) {
+                                       return;
+                                   }
+                                   if (type.isRightClick()) {
+                                       renderEntityDetail(gui, entityType, entities);
+                                       return;
+                                   }
+                                   if (type.isLeftClick()) {
+                                       teleportToChunk(u, finalTopChunk, finalMaxCount);
+                                   }
+                               }
+                           }
+            );
+        }
+        gui.getGUI();
+    }
+
+    private void renderBlockEntityList(DemoGUI gui, Player player) {
+        gui.clearItems();
+        gui.setPage(0);
+        gui.setBottomItem(47, new GUIItem(new ItemStackFactory(Material.GRAY_STAINED_GLASS_PANE).hideTooltip().build()));
+
+        List<Map.Entry<Material, List<BlockPos>>> infoIds = new ArrayList<>(posByMaterial(player).entrySet());
+        infoIds.sort((o1, o2) -> Integer.compare(o2.getValue().size(), o1.getValue().size()));
+        for (Map.Entry<Material, List<BlockPos>> s : infoIds) {
+            Material material = s.getKey();
+            List<BlockPos> positions = s.getValue();
+
+            String topChunk = "";
+            int maxCount = 0;
+            Map<String, Integer> chunkCount = new HashMap<>();
+            for (BlockPos pos : positions) {
+                String chunkKey = chunkKey(pos.getX(), pos.getZ());
+                int count = chunkCount.merge(chunkKey, 1, Integer::sum);
+                if (count > maxCount) {
+                    maxCount = count;
+                    topChunk = chunkKey;
+                }
+            }
+            final String finalTopChunk = topChunk;
+            final int finalMaxCount = maxCount;
+
+            gui.addItem(new GUIItem(new ItemStackFactory(material)
+                                   .setLore(List.of(
+                                           "§7====================",
+                                           I18n.as("shows.entitys.item.name", positions.size()),
+                                           I18n.as("shows.blockentitys.item.entity", material),
+                                           I18n.as("shows.entitys.item.chunk", topChunk, maxCount),
+                                           "",
+                                           I18n.as("shows.entitys.item.click"),
+                                           I18n.as("shows.entitys.item.click.right"),
+                                           "§7===================="
+                                   ))
+                                   .build()) {
+                               @Override
+                               public void ClickAction(ClickType type, Player u, ItemStack itemStack) {
+                                   if (type.isShiftClick()) {
+                                       return;
+                                   }
+                                   if (type.isRightClick()) {
+                                       renderBlockEntityDetail(gui, material, positions);
+                                       return;
+                                   }
+                                   if (type.isLeftClick()) {
+                                       teleportToChunk(u, finalTopChunk, finalMaxCount);
+                                   }
+                               }
+                           }
+            );
+        }
+        gui.getGUI();
+    }
+
+    private void renderEntityDetail(DemoGUI gui, EntityType<?> entityType, List<Entity> entities) {
         List<Entity> sorted = new ArrayList<>(entities);
         sorted.sort(Comparator.<Entity>comparingDouble(Entity::getX)
                 .thenComparingDouble(Entity::getY)
                 .thenComparingDouble(Entity::getZ));
 
-        DemoGUI gui = new DemoGUI(I18n.as("shows.entitys.detail.title", EntityType.getKey(entityType), sorted.size()));
-        gui.setItem(47, backItem("entitys"));
+        gui.clearItems();
+        gui.setPage(0);
+        gui.setItem(47, backItem(u -> renderEntityList(gui, u)));
 
         for (Entity entity : sorted) {
             List<String> lore = new ArrayList<>();
@@ -426,17 +454,18 @@ public class ShowsCommand extends Command {
                 }
             });
         }
-        gui.openGUI(player);
+        gui.getGUI();
     }
 
-    private void openBlockEntityDetailGUI(Player player, Material material, List<BlockPos> positions) {
+    private void renderBlockEntityDetail(DemoGUI gui, Material material, List<BlockPos> positions) {
         List<BlockPos> sorted = new ArrayList<>(positions);
         sorted.sort(Comparator.<BlockPos>comparingInt(BlockPos::getX)
                 .thenComparingInt(BlockPos::getY)
                 .thenComparingInt(BlockPos::getZ));
 
-        DemoGUI gui = new DemoGUI(I18n.as("shows.blockentitys.detail.title", material, sorted.size()));
-        gui.setItem(47, backItem("blockentitys"));
+        gui.clearItems();
+        gui.setPage(0);
+        gui.setItem(47, backItem(u -> renderBlockEntityList(gui, u)));
 
         for (BlockPos pos : sorted) {
             List<String> lore = new ArrayList<>();
@@ -457,7 +486,7 @@ public class ShowsCommand extends Command {
                 }
             });
         }
-        gui.openGUI(player);
+        gui.getGUI();
     }
 
     private void openSoundCategoryGUI(Player player, String namespace, List<Sound> sounds) {

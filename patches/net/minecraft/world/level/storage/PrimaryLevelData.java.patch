@@ -46,7 +46,7 @@
  import org.slf4j.Logger;
  
  public class PrimaryLevelData implements ServerLevelData, WorldData {
-@@ -74,6 +_,34 @@
+@@ -74,6 +_,38 @@
      private boolean wasModded;
      private final Set<String> removedFeatureFlags;
      private final TimerQueue<MinecraftServer> scheduledEvents;
@@ -69,6 +69,10 @@
 +        this.world = world;
 +        world.getWorld().readBukkitValues(pdc);
 +        pdc = null;
++    }
++
++    public void setPdcTag(@Nullable Tag pdc) {
++        this.pdc = pdc;
 +    }
 +
 +    // CraftBukkit start - Check if the name stored in NBT is the correct one
@@ -198,14 +202,16 @@
          this.raining = p_78576_;
      }
  
-@@ -436,6 +_,12 @@
+@@ -436,6 +_,14 @@
      @Override
      public void setDifficulty(Difficulty p_78521_) {
          this.settings = this.settings.withDifficulty(p_78521_);
 +        // CraftBukkit start
-+        ClientboundChangeDifficultyPacket packet = new ClientboundChangeDifficultyPacket(this.getDifficulty(), this.isDifficultyLocked());
-+        for (ServerPlayer player : this.world.players()) {
-+            player.connection.send(packet);
++        if (this.world != null) {
++            ClientboundChangeDifficultyPacket packet = new ClientboundChangeDifficultyPacket(this.getDifficulty(), this.isDifficultyLocked());
++            for (ServerPlayer player : this.world.players()) {
++                player.connection.send(packet);
++            }
 +        }
 +        // CraftBukkit end
      }

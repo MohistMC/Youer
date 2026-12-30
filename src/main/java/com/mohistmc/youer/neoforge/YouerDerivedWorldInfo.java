@@ -2,20 +2,20 @@ package com.mohistmc.youer.neoforge;
 
 import com.mojang.serialization.Dynamic;
 import com.mojang.serialization.Lifecycle;
-import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
-import javax.annotation.Nullable;
 import net.minecraft.CrashReportCategory;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
 import net.minecraft.nbt.NbtOps;
+import net.minecraft.nbt.NbtUtils;
+import net.minecraft.nbt.Tag;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.MinecraftServer;
+import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.Difficulty;
 import net.minecraft.world.level.GameRules;
 import net.minecraft.world.level.GameType;
@@ -36,54 +36,95 @@ import net.minecraft.world.level.timers.TimerQueue;
 
 public class YouerDerivedWorldInfo extends PrimaryLevelData {
 
-    private final ServerLevelData derivedWorldInfo;
-    private final GameRules gameRules; // Youer - per-dimension game rules
+    public static final String DIMENSION_DATA_VERSION_TAG = "YouerDimensionDataVersion";
+    public static final int DIMENSION_DATA_VERSION = 1;
+    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("Youer");
 
-    public YouerDerivedWorldInfo(ServerLevelData derivedWorldInfo, GameRules gameRules, LevelSettings p_78470_, WorldOptions p_78471_, SpecialWorldProperty p_252268_, Lifecycle p_78472_) {
+    private final ServerLevelData derivedWorldInfo;
+
+    public YouerDerivedWorldInfo(ServerLevelData derivedWorldInfo, LevelSettings p_78470_, WorldOptions p_78471_, SpecialWorldProperty p_252268_, Lifecycle p_78472_) {
         super(p_78470_, p_78471_, p_252268_, p_78472_);
         this.derivedWorldInfo = derivedWorldInfo;
-        this.gameRules = gameRules;
     }
 
-    public static YouerDerivedWorldInfo create(ServerLevelData worldInfo, GameRules gameRules) {
-        return new YouerDerivedWorldInfo(worldInfo, gameRules, worldSettings(worldInfo), generatorSettings(worldInfo), specialWorldProperty(worldInfo), lifecycle(worldInfo));
+    public static YouerDerivedWorldInfo create(ServerLevelData worldInfo) {
+        return new YouerDerivedWorldInfo(worldInfo, worldSettings(worldInfo), generatorSettings(worldInfo), specialWorldProperty(worldInfo), lifecycle(worldInfo));
     }
 
-    // Youer - per-dimension state persisted in each dimension's own level.dat
-    public record DimensionData(GameRules gameRules, Difficulty difficulty, boolean difficultyLocked) {
-    }
-
-    // Youer - restore game rules, difficulty and difficulty-locked state persisted in the dimension's own level.dat
-    public static DimensionData loadDimensionData(MinecraftServer server, LevelStorageSource.LevelStorageAccess storage, ResourceKey<Level> dimension) {
-        WorldData worldData = server.getWorldData();
-        GameRules rules = worldData.getGameRules().copy();
-        Difficulty difficulty = worldData.getDifficulty();
-        boolean difficultyLocked = worldData.isDifficultyLocked();
-        Path dimensionLevelFile = DimensionType.getStorageFolder(dimension, storage.levelDirectory.path()).resolve("level.dat");
+    // Youer - each derived dimension owns an independent PrimaryLevelData persisted in its own level.dat
+    public static PrimaryLevelData loadDimensionData(MinecraftServer server, LevelStorageSource.LevelStorageAccess storage, ResourceKey<Level> dimension) {
+        WorldData mainWorldData = server.getWorldData();
+        Path dimensionFolder = DimensionType.getStorageFolder(dimension, storage.levelDirectory.path());
+        String dimensionName = dimensionFolder.getFileName().toString();
+        Path dimensionLevelFile = dimensionFolder.resolve("level.dat");
+        CompoundTag fileData = null;
+        boolean modern = false;
         if (Files.isRegularFile(dimensionLevelFile)) {
             try {
-                CompoundTag dimensionData = NbtIo.readCompressed(dimensionLevelFile, NbtAccounter.unlimitedHeap()).getCompound("Data");
-                if (dimensionData.contains("GameRules")) {
-                    rules = new GameRules(new Dynamic<>(NbtOps.INSTANCE, dimensionData.get("GameRules")));
+                CompoundTag rootTag = NbtIo.readCompressed(dimensionLevelFile, NbtAccounter.create(104857600L));
+                CompoundTag rawTag = rootTag.getCompound("Data");
+                int dataVersion = NbtUtils.getDataVersion(rawTag, -1);
+                Dynamic<Tag> fixedTag = DataFixTypes.LEVEL.updateToCurrentVersion(
+                        server.getFixerUpper(),
+                        new Dynamic<Tag>(NbtOps.INSTANCE, rawTag),
+                        dataVersion
+                );
+                if (fixedTag.getValue() instanceof CompoundTag compoundTag) {
+                    fileData = compoundTag;
+                    modern = compoundTag.getInt(DIMENSION_DATA_VERSION_TAG) >= DIMENSION_DATA_VERSION;
                 }
-                if (dimensionData.contains("Difficulty")) {
-                    difficulty = Difficulty.byId(dimensionData.getInt("Difficulty"));
-                }
-                if (dimensionData.contains("DifficultyLocked")) {
-                    difficultyLocked = dimensionData.getBoolean("DifficultyLocked");
-                }
-            } catch (IOException ioexception) {
-                LOGGER.error("Failed to read dimension data from {}", dimensionLevelFile, ioexception);
+            } catch (Exception exception) {
+                LOGGER.error("Failed to read dimension data from {}", dimensionLevelFile, exception);
             }
         }
-        return new DimensionData(rules, difficulty, difficultyLocked);
+        try {
+            if (modern && fileData != null) {
+                return parseDimensionData(server, fileData, dimensionName);
+            }
+            CompoundTag baseTag = mainWorldData.createTag(server.registryAccess(), null);
+            baseTag.putString("LevelName", dimensionName);
+            baseTag.remove("BukkitValues");
+            if (fileData != null) {
+                // Legacy dimension level.dat only owned game rules/difficulty; its other fields were stale copies
+                // of the shared main-world state, so migrate those from the current main-world data instead.
+                if (fileData.contains("GameRules")) {
+                    baseTag.put("GameRules", fileData.get("GameRules").copy());
+                }
+                if (fileData.contains("Difficulty")) {
+                    baseTag.putInt("Difficulty", fileData.getInt("Difficulty"));
+                }
+                if (fileData.contains("DifficultyLocked") && fileData.getBoolean("DifficultyLocked")) {
+                    baseTag.putBoolean("DifficultyLocked", true);
+                }
+                if (fileData.contains("BukkitValues")) {
+                    baseTag.put("BukkitValues", fileData.get("BukkitValues").copy());
+                }
+            }
+            return parseDimensionData(server, baseTag, dimensionName);
+        } catch (Exception exception) {
+            LOGGER.error("Failed to load dimension data for {}, falling back to the main world's state", dimension, exception);
+            CompoundTag baseTag = mainWorldData.createTag(server.registryAccess(), null);
+            baseTag.putString("LevelName", dimensionName);
+            baseTag.remove("BukkitValues");
+            return parseDimensionData(server, baseTag, dimensionName);
+        }
     }
 
-    public static GameRules loadDimensionGameRules(MinecraftServer server, LevelStorageSource.LevelStorageAccess storage, ResourceKey<Level> dimension) {
-        return loadDimensionData(server, storage, dimension).gameRules();
+    private static PrimaryLevelData parseDimensionData(MinecraftServer server, CompoundTag data, String dimensionName) {
+        Dynamic<Tag> dynamic = new Dynamic<Tag>(NbtOps.INSTANCE, data);
+        WorldData mainWorldData = server.getWorldData();
+        LevelSettings settings = LevelSettings.parse(dynamic, mainWorldData.getDataConfiguration());
+        PrimaryLevelData result = PrimaryLevelData.parse(
+                dynamic,
+                settings,
+                specialWorldProperty(mainWorldData),
+                mainWorldData.worldGenOptions(),
+                mainWorldData.worldGenSettingsLifecycle()
+        );
+        result.setPdcTag(dynamic.getElement("BukkitValues", null));
+        result.checkName(dimensionName);
+        return result;
     }
-
-    private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("Youer");
 
     private static LevelSettings worldSettings(ServerLevelData data) {
         if (data instanceof DerivedLevelData derived) {
@@ -119,14 +160,18 @@ public class YouerDerivedWorldInfo extends PrimaryLevelData {
         data = resolveDelegate(data);
 
         if (data instanceof WorldData d) {
-            return (d.isFlatWorld() ?
-                    SpecialWorldProperty.FLAT :
-                    (d.isDebugWorld() ?
-                            SpecialWorldProperty.DEBUG :
-                            SpecialWorldProperty.NONE));
+            return specialWorldProperty(d);
         }
 
         return SpecialWorldProperty.NONE;
+    }
+
+    private static SpecialWorldProperty specialWorldProperty(WorldData data) {
+        return data.isFlatWorld() ?
+                SpecialWorldProperty.FLAT :
+                (data.isDebugWorld() ?
+                        SpecialWorldProperty.DEBUG :
+                        SpecialWorldProperty.NONE);
     }
 
     private static Lifecycle lifecycle(ServerLevelData data) {
@@ -173,11 +218,6 @@ public class YouerDerivedWorldInfo extends PrimaryLevelData {
     @Override
     public void setDayTime(long time) {
         derivedWorldInfo.setDayTime(time);
-    }
-
-    @Override
-    public String getLevelName() {
-        return derivedWorldInfo.getLevelName();
     }
 
     @Override
@@ -262,7 +302,7 @@ public class YouerDerivedWorldInfo extends PrimaryLevelData {
 
     @Override
     public GameRules getGameRules() {
-        return this.gameRules;
+        return derivedWorldInfo.getGameRules();
     }
 
     // Youer - dragon fight state must be shared with the main world, else it resets every boot
@@ -304,36 +344,8 @@ public class YouerDerivedWorldInfo extends PrimaryLevelData {
     }
 
     @Override
-    public void setDifficulty(Difficulty difficulty) {
-        if (derivedWorldInfo instanceof DerivedLevelData derived) {
-            derived.setDifficulty(difficulty);
-        } else if (derivedWorldInfo instanceof WorldData worldData) {
-            worldData.setDifficulty(difficulty);
-        }
-        super.setDifficulty(difficulty);
-    }
-
-    @Override
     public boolean isDifficultyLocked() {
         return derivedWorldInfo.isDifficultyLocked();
-    }
-
-    @Override
-    public void setDifficultyLocked(boolean locked) {
-        if (derivedWorldInfo instanceof DerivedLevelData derived) {
-            derived.setDifficultyLocked(locked);
-        } else if (derivedWorldInfo instanceof WorldData worldData) {
-            worldData.setDifficultyLocked(locked);
-        }
-        super.setDifficultyLocked(locked);
-    }
-
-    @Override
-    public CompoundTag createTag(RegistryAccess registryAccess, @Nullable CompoundTag playerTag) {
-        CompoundTag tag = super.createTag(registryAccess, playerTag);
-        tag.putByte("Difficulty", (byte) this.getDifficulty().getId());
-        tag.putBoolean("DifficultyLocked", this.isDifficultyLocked());
-        return tag;
     }
 
     @Override
