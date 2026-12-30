@@ -57,7 +57,7 @@ public final class JarModule {
     private static final Pattern LEADING_DOTS = Pattern.compile("^\\.");
     private static final Pattern TRAILING_DOTS = Pattern.compile("\\.$");
     private static final Pattern NUMBERLIKE_PARTS = Pattern.compile("(?<=^|\\.)([0-9]+)");
-    private static final Pattern MOD_ID = Pattern.compile("(?m)^\\s*modId\\s*=\\s*\"([^\"]+)\"");
+    private static final Pattern MOD_ID = Pattern.compile("(?m)^\\s*modId\\s*=\\s*[\"']([^\"']+)[\"']");
     private static final Pattern KEYWORD_PARTS = Pattern.compile("(?<=^|\\.)("
         + String.join("|", "abstract", "continue", "for", "new", "switch", "assert", "default", "goto",
         "package", "synchronized", "boolean", "do", "if", "private", "this", "break", "double", "implements",
@@ -103,13 +103,15 @@ public final class JarModule {
     public static JarModule of(Path jar) {
         try (ZipFile zip = new ZipFile(jar.toFile())) {
             Manifest manifest = readManifest(zip);
-            byte[] descriptor = findModuleInfo(zip, manifest);
+            boolean fmlMod = hasModsToml(zip);
+            // FML ignores a module-info.class in a mod jar and builds an automatic module named after its mod id.
+            byte[] descriptor = fmlMod ? null : findModuleInfo(zip, manifest);
             Set<String> packages = new HashSet<>();
             Enumeration<? extends ZipEntry> entries = zip.entries();
             while (entries.hasMoreElements()) {
                 addPackages(packages, entries.nextElement().getName());
             }
-            return build(jar, descriptor, manifest, packages, modId(zip));
+            return build(jar, descriptor, manifest, packages, modId(zip), fmlMod);
         } catch (IOException e) {
             return null;
         }
@@ -130,11 +132,17 @@ public final class JarModule {
             int descriptorVersion = -1;
             int runtime = Runtime.version().feature();
             Set<String> packages = new HashSet<>();
+            String neoforgeToml = null;
+            String legacyToml = null;
             ZipEntry current;
             while ((current = nested.getNextEntry()) != null) {
                 String name = current.getName();
                 if (MANIFEST_PATH.equals(name)) {
                     manifest = new Manifest(nested);
+                } else if (MODS_TOML.equals(name)) {
+                    neoforgeToml = new String(nested.readAllBytes(), StandardCharsets.UTF_8);
+                } else if (MODS_TOML_LEGACY.equals(name)) {
+                    legacyToml = new String(nested.readAllBytes(), StandardCharsets.UTF_8);
                 } else if (MODULE_INFO_PATH.equals(name)) {
                     descriptor = nested.readAllBytes();
                 } else if (name.startsWith(VERSIONS_PREFIX) && name.endsWith(MODULE_INFO_SUFFIX)) {
@@ -148,10 +156,24 @@ public final class JarModule {
                 }
                 nested.closeEntry();
             }
-            return build(Path.of(fileName), descriptor, manifest, packages, null);
+            boolean fmlMod = neoforgeToml != null || legacyToml != null;
+            String modId = neoforgeToml == null ? null : parseModId(neoforgeToml);
+            if (modId == null && legacyToml != null) {
+                modId = parseModId(legacyToml);
+            }
+            return build(Path.of(fileName), fmlMod ? null : descriptor, manifest, packages, modId, fmlMod);
         } catch (IOException e) {
             return null;
         }
+    }
+
+    private static boolean hasModsToml(ZipFile zip) {
+        return zip.getEntry(MODS_TOML) != null || zip.getEntry(MODS_TOML_LEGACY) != null;
+    }
+
+    private static String parseModId(String toml) {
+        Matcher matcher = MOD_ID.matcher(toml);
+        return matcher.find() ? matcher.group(1) : null;
     }
 
     private static String modId(ZipFile zip) {
@@ -165,9 +187,9 @@ public final class JarModule {
                 continue;
             }
             try (InputStream in = zip.getInputStream(entry)) {
-                Matcher matcher = MOD_ID.matcher(new String(in.readAllBytes(), StandardCharsets.UTF_8));
-                if (matcher.find()) {
-                    return matcher.group(1);
+                String id = parseModId(new String(in.readAllBytes(), StandardCharsets.UTF_8));
+                if (id != null) {
+                    return id;
                 }
             } catch (IOException e) {
                 return null;
@@ -191,9 +213,9 @@ public final class JarModule {
                     ZipEntry entry;
                     while ((entry = stream.getNextEntry()) != null) {
                         if (MODS_TOML.equals(entry.getName()) || MODS_TOML_LEGACY.equals(entry.getName())) {
-                            Matcher matcher = MOD_ID.matcher(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
-                            if (matcher.find()) {
-                                return matcher.group(1);
+                            String id = parseModId(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+                            if (id != null) {
+                                return id;
                             }
                         }
                     }
@@ -205,7 +227,14 @@ public final class JarModule {
         return null;
     }
 
-    private static JarModule build(Path path, byte[] descriptor, Manifest manifest, Set<String> packages, String modId) {
+    private static JarModule build(Path path, byte[] descriptor, Manifest manifest, Set<String> packages, String modId, boolean fmlMod) {
+        if (fmlMod) {
+            // ModJarMetadata in FML never reads module-info.class: it builds an automatic module
+            // named after the mod id from the packages that actually contain class files.
+            packages.removeIf(JarModule::isResourceRootPackage);
+            String name = modId != null ? modId : computeName(path);
+            return new JarModule(path, name, true, packages, Map.of(), Set.of("java.base"), Set.of());
+        }
         if (descriptor != null) {
             try (InputStream in = new ByteArrayInputStream(descriptor)) {
                 ModuleDescriptor module = ModuleDescriptor.read(in);
@@ -233,6 +262,11 @@ public final class JarModule {
         String name = automatic != null ? automatic : modId != null ? modId : computeName(path);
         Set<String> requires = Set.of("java.base");
         return new JarModule(path, name, true, packages, Map.of(), requires, Set.of());
+    }
+
+    private static boolean isResourceRootPackage(String pkg) {
+        return pkg.equals("assets") || pkg.startsWith("assets.")
+            || pkg.equals("data") || pkg.startsWith("data.");
     }
 
     /**
