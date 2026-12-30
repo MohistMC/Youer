@@ -6,8 +6,10 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.UUID;
+import javax.annotation.Nullable;
 import net.minecraft.CrashReportCategory;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtAccounter;
 import net.minecraft.nbt.NbtIo;
@@ -47,9 +49,16 @@ public class YouerDerivedWorldInfo extends PrimaryLevelData {
         return new YouerDerivedWorldInfo(worldInfo, gameRules, worldSettings(worldInfo), generatorSettings(worldInfo), specialWorldProperty(worldInfo), lifecycle(worldInfo));
     }
 
-    // Youer - restore game rules persisted in the dimension's own level.dat
-    public static GameRules loadDimensionGameRules(MinecraftServer server, LevelStorageSource.LevelStorageAccess storage, ResourceKey<Level> dimension) {
-        GameRules rules = server.getWorldData().getGameRules().copy();
+    // Youer - per-dimension state persisted in each dimension's own level.dat
+    public record DimensionData(GameRules gameRules, Difficulty difficulty, boolean difficultyLocked) {
+    }
+
+    // Youer - restore game rules, difficulty and difficulty-locked state persisted in the dimension's own level.dat
+    public static DimensionData loadDimensionData(MinecraftServer server, LevelStorageSource.LevelStorageAccess storage, ResourceKey<Level> dimension) {
+        WorldData worldData = server.getWorldData();
+        GameRules rules = worldData.getGameRules().copy();
+        Difficulty difficulty = worldData.getDifficulty();
+        boolean difficultyLocked = worldData.isDifficultyLocked();
         Path dimensionLevelFile = DimensionType.getStorageFolder(dimension, storage.levelDirectory.path()).resolve("level.dat");
         if (Files.isRegularFile(dimensionLevelFile)) {
             try {
@@ -57,16 +66,31 @@ public class YouerDerivedWorldInfo extends PrimaryLevelData {
                 if (dimensionData.contains("GameRules")) {
                     rules = new GameRules(new Dynamic<>(NbtOps.INSTANCE, dimensionData.get("GameRules")));
                 }
+                if (dimensionData.contains("Difficulty")) {
+                    difficulty = Difficulty.byId(dimensionData.getInt("Difficulty"));
+                }
+                if (dimensionData.contains("DifficultyLocked")) {
+                    difficultyLocked = dimensionData.getBoolean("DifficultyLocked");
+                }
             } catch (IOException ioexception) {
-                LOGGER.error("Failed to read game rules from {}", dimensionLevelFile, ioexception);
+                LOGGER.error("Failed to read dimension data from {}", dimensionLevelFile, ioexception);
             }
         }
-        return rules;
+        return new DimensionData(rules, difficulty, difficultyLocked);
+    }
+
+    public static GameRules loadDimensionGameRules(MinecraftServer server, LevelStorageSource.LevelStorageAccess storage, ResourceKey<Level> dimension) {
+        return loadDimensionData(server, storage, dimension).gameRules();
     }
 
     private static final org.slf4j.Logger LOGGER = org.slf4j.LoggerFactory.getLogger("Youer");
 
     private static LevelSettings worldSettings(ServerLevelData data) {
+        if (data instanceof DerivedLevelData derived) {
+            LevelSettings base = worldSettings(derived.wrapped);
+            return new LevelSettings(base.levelName(), base.gameType(), base.hardcore(), derived.getDifficulty(),
+                    base.allowCommands(), derived.getGameRules(), base.getDataConfiguration(), base.getLifecycle());
+        }
         data = resolveDelegate(data);
 
         if (data instanceof PrimaryLevelData bridged) {
@@ -280,8 +304,36 @@ public class YouerDerivedWorldInfo extends PrimaryLevelData {
     }
 
     @Override
+    public void setDifficulty(Difficulty difficulty) {
+        if (derivedWorldInfo instanceof DerivedLevelData derived) {
+            derived.setDifficulty(difficulty);
+        } else if (derivedWorldInfo instanceof WorldData worldData) {
+            worldData.setDifficulty(difficulty);
+        }
+        super.setDifficulty(difficulty);
+    }
+
+    @Override
     public boolean isDifficultyLocked() {
         return derivedWorldInfo.isDifficultyLocked();
+    }
+
+    @Override
+    public void setDifficultyLocked(boolean locked) {
+        if (derivedWorldInfo instanceof DerivedLevelData derived) {
+            derived.setDifficultyLocked(locked);
+        } else if (derivedWorldInfo instanceof WorldData worldData) {
+            worldData.setDifficultyLocked(locked);
+        }
+        super.setDifficultyLocked(locked);
+    }
+
+    @Override
+    public CompoundTag createTag(RegistryAccess registryAccess, @Nullable CompoundTag playerTag) {
+        CompoundTag tag = super.createTag(registryAccess, playerTag);
+        tag.putByte("Difficulty", (byte) this.getDifficulty().getId());
+        tag.putBoolean("DifficultyLocked", this.isDifficultyLocked());
+        return tag;
     }
 
     @Override

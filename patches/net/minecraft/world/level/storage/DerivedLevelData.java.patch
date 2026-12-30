@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/storage/DerivedLevelData.java
 +++ b/net/minecraft/world/level/storage/DerivedLevelData.java
-@@ -3,21 +_,37 @@
+@@ -3,21 +_,45 @@
  import java.util.UUID;
  import net.minecraft.CrashReportCategory;
  import net.minecraft.core.BlockPos;
@@ -25,6 +25,8 @@
 +    }
 +
 +    private final GameRules gameRules; // Youer - per-dimension game rules, independent from the main world's
++    private Difficulty difficulty; // Youer - per-dimension difficulty, independent from the main world's
++    private boolean difficultyLocked; // Youer - per-dimension difficulty lock, independent from the main world's
 +
 +    // Youer - keep the vanilla two-arg constructor: precompiled mods (e.g. AE2 spatial storage) link against
 +    // (WorldData, ServerLevelData), so removing it would cause NoSuchMethodError at runtime
@@ -33,9 +35,15 @@
 +    }
 +
 +    public DerivedLevelData(WorldData p_78079_, ServerLevelData p_78080_, GameRules gameRules) {
++        this(p_78079_, p_78080_, gameRules, p_78079_.getDifficulty(), p_78079_.isDifficultyLocked());
++    }
++
++    public DerivedLevelData(WorldData p_78079_, ServerLevelData p_78080_, GameRules gameRules, Difficulty difficulty, boolean difficultyLocked) {
          this.worldData = p_78079_;
          this.wrapped = p_78080_;
 +        this.gameRules = gameRules;
++        this.difficulty = difficulty;
++        this.difficultyLocked = difficultyLocked;
      }
  
      @Override
@@ -67,6 +75,29 @@
      public GameRules getGameRules() {
 -        return this.worldData.getGameRules();
 +        return this.gameRules; // Youer - the dimension's own game rules instead of the main world's
+     }
+ 
+     @Override
+@@ -146,12 +_,20 @@
+ 
+     @Override
+     public Difficulty getDifficulty() {
+-        return this.worldData.getDifficulty();
++        return this.difficulty; // Youer - the dimension's own difficulty instead of the main world's
++    }
++
++    public void setDifficulty(Difficulty difficulty) {
++        this.difficulty = difficulty;
+     }
+ 
+     @Override
+     public boolean isDifficultyLocked() {
+-        return this.worldData.isDifficultyLocked();
++        return this.difficultyLocked; // Youer - the dimension's own difficulty lock instead of the main world's
++    }
++
++    public void setDifficultyLocked(boolean difficultyLocked) {
++        this.difficultyLocked = difficultyLocked;
      }
  
      @Override
