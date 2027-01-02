@@ -174,34 +174,46 @@
              @Override
 -            public void onSetSize(WorldBorder border, double newSize) {
 -                PlayerList.this.broadcastAll(new ClientboundSetBorderSizePacket(border), level.dimension());
-+            public void onSetSize(final WorldBorder border, final double newSize) {
-+                PlayerList.this.broadcastWorldborder(new ClientboundSetBorderSizePacket(border), level.dimension()); // Paper - virtual world border API
-             }
- 
-             @Override
+-            }
+-
+-            @Override
 -            public void onLerpSize(WorldBorder border, double fromSize, double targetSize, long ticks, long gameTime) {
 -                PlayerList.this.broadcastAll(new ClientboundSetBorderLerpSizePacket(border), level.dimension());
-+            public void onLerpSize(final WorldBorder border, final double fromSize, final double targetSize, final long ticks, final long gameTime) {
-+                PlayerList.this.broadcastWorldborder(new ClientboundSetBorderLerpSizePacket(border), level.dimension()); // Paper - virtual world border API
-             }
- 
-             @Override
+-            }
+-
+-            @Override
 -            public void onSetCenter(WorldBorder border, double x, double z) {
 -                PlayerList.this.broadcastAll(new ClientboundSetBorderCenterPacket(border), level.dimension());
-+            public void onSetCenter(final WorldBorder border, final double x, final double z) {
-+                PlayerList.this.broadcastWorldborder(new ClientboundSetBorderCenterPacket(border), level.dimension()); // Paper - virtual world border API
-             }
- 
-             @Override
+-            }
+-
+-            @Override
 -            public void onSetWarningTime(WorldBorder border, int time) {
 -                PlayerList.this.broadcastAll(new ClientboundSetBorderWarningDelayPacket(border), level.dimension());
-+            public void onSetWarningTime(final WorldBorder border, final int time) {
-+                PlayerList.this.broadcastWorldborder(new ClientboundSetBorderWarningDelayPacket(border), level.dimension()); // Paper - virtual world border API
-             }
- 
-             @Override
+-            }
+-
+-            @Override
 -            public void onSetWarningBlocks(WorldBorder border, int blocks) {
 -                PlayerList.this.broadcastAll(new ClientboundSetBorderWarningDistancePacket(border), level.dimension());
++            public void onSetSize(final WorldBorder border, final double newSize) {
++                PlayerList.this.broadcastWorldborder(new ClientboundSetBorderSizePacket(border), level.dimension()); // Paper - virtual world border API
++            }
++
++            @Override
++            public void onLerpSize(final WorldBorder border, final double fromSize, final double targetSize, final long ticks, final long gameTime) {
++                PlayerList.this.broadcastWorldborder(new ClientboundSetBorderLerpSizePacket(border), level.dimension()); // Paper - virtual world border API
++            }
++
++            @Override
++            public void onSetCenter(final WorldBorder border, final double x, final double z) {
++                PlayerList.this.broadcastWorldborder(new ClientboundSetBorderCenterPacket(border), level.dimension()); // Paper - virtual world border API
++            }
++
++            @Override
++            public void onSetWarningTime(final WorldBorder border, final int time) {
++                PlayerList.this.broadcastWorldborder(new ClientboundSetBorderWarningDelayPacket(border), level.dimension()); // Paper - virtual world border API
++            }
++
++            @Override
 +            public void onSetWarningBlocks(final WorldBorder border, final int blocks) {
 +                PlayerList.this.broadcastWorldborder(new ClientboundSetBorderWarningDistancePacket(border), level.dimension()); // Paper - virtual world border API
              }
@@ -300,12 +312,14 @@
          }
  
          this.broadcastAll(new ClientboundPlayerInfoRemovePacket(List.of(player.getUUID())));
-+        return playerQuitEvent.quitMessage();
-     }
- 
+-    }
+-
 -    public @Nullable Component canPlayerLogin(SocketAddress address, NameAndId nameAndId) {
 -        if (this.bans.isBanned(nameAndId)) {
 -            UserBanListEntry ban = this.bans.get(nameAndId);
++        return playerQuitEvent.quitMessage();
++    }
++
 +    public record LoginResult(@Nullable Component message, org.bukkit.event.player.PlayerLoginEvent.Result result) {
 +        public static final LoginResult ALLOW = new LoginResult(null, org.bukkit.event.player.PlayerLoginEvent.Result.ALLOWED);
 +
@@ -458,8 +472,8 @@
 +        // Paper end
 +
          return player;
-+    }
-+
+     }
+ 
 +    public ServerPlayer respawn(ServerPlayer serverPlayer, boolean keepAllPlayerData, Entity.RemovalReason removalReason, org.bukkit.event.player.PlayerRespawnEvent.RespawnReason respawnReason) {
 +        org.bukkit.event.player.PlayerRespawnEvent.RespawnReason previous = ServerPlayer.RESPAWN_REASON_CONTEXT.get();
 +        ServerPlayer.RESPAWN_REASON_CONTEXT.set(respawnReason);
@@ -472,8 +486,8 @@
 +                ServerPlayer.RESPAWN_REASON_CONTEXT.set(previous);
 +            }
 +        }
-     }
- 
++    }
++
      public void sendActivePlayerEffects(ServerPlayer player) {
          this.sendActiveEffects(player, player.connection);
      }
@@ -585,6 +599,7 @@
          }
  
 -        this.server.getCommands().sendCommands(player);
+-    }
 +        if (recalculatePermissions) { // Paper - Add sendOpLevel API
 +            player.getBukkitEntity().recalculatePermissions(); // CraftBukkit
 +            this.server.getCommands().sendCommands(player);
@@ -610,7 +625,7 @@
 +            player.sixRowEnderchestSlotCount = -1;
 +        }
 +        // Purpur end - Barrels and enderchests 6 rows
-     }
++    }
 +
 +    // Paper start - whitelist verify event / login event
 +    public LoginResult canBypassFullServerLogin(final NameAndId nameAndId, final LoginResult currentResult) {
@@ -750,6 +765,10 @@
 +        // Paper end - restart reasons
          for (ServerPlayer player : List.copyOf(this.players)) {
 -            player.connection.disconnectForShutdown();
+-        }
+-    }
+-
+-    public void broadcastSystemMessage(Component message, boolean overlay) {
 +            // Paper start - restart reasons
 +            final Component reason = io.papermc.paper.adventure.PaperAdventure.asVanilla(
 +                java.util.Objects.requireNonNullElseGet(
@@ -779,10 +798,9 @@
 +    public void broadcastMiniMessage(@org.jspecify.annotations.Nullable String message, boolean overlay) { // Purpur - Component related conveniences
 +        if (message != null && !message.isEmpty()) {
 +            this.broadcastMessage(net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(message), overlay);
-         }
-     }
- 
--    public void broadcastSystemMessage(Component message, boolean overlay) {
++        }
++    }
++
 +    public void broadcastMessage(net.kyori.adventure.text.@org.jspecify.annotations.Nullable Component message, boolean overlay) { // Purpur
 +        if (message != null) {
 +            this.broadcastSystemMessage(io.papermc.paper.adventure.PaperAdventure.asVanilla(message), overlay);
@@ -917,15 +935,17 @@
      public void reloadResources() {
 -        for (PlayerAdvancements advancements : this.advancements.values()) {
 -            advancements.reload(this.server.getAdvancements());
+-        }
+-
 +        RecipeManager recipeManager = this.server.getRecipeManager();
 +        for (ServerPlayer player : this.players) {
 +            player.getAdvancements().reload(this.server.getAdvancements());
 +            player.getAdvancements().flushDirty(player, false); // CraftBukkit - trigger immediate flush of advancements
 +        var dataSyncEvent = net.neoforged.neoforge.common.NeoForge.EVENT_BUS.post(new net.neoforged.neoforge.event.OnDatapackSyncEvent(this, null));
 +            net.neoforged.neoforge.common.CommonHooks.sendRecipes(player, dataSyncEvent.getRecipeTypesToSend(), recipeManager.recipeMap());
-         }
++        }
 +    }
- 
++
 +    // Paper start - API for updating recipes on clients
 +    public void reloadAdvancementData() {
 +        for (ServerPlayer player : this.players) {
@@ -952,11 +972,11 @@
              player.getRecipeBook().sendInitialRecipeBook(player);
 +            net.neoforged.neoforge.common.CommonHooks.sendRecipes(player, dataSyncEvent.getRecipeTypesToSend(), recipeManager.recipeMap());
          }
-     }
++    }
 +    // Paper end - API for updating recipes on clients
 +
 +    /// Neo: {@return the player data storage}
 +    public PlayerDataStorage getPlayerIo() {
 +        return this.playerIo;
-+    }
+     }
  }

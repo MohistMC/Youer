@@ -158,6 +158,7 @@
              if (packetListener == null) {
                  throw new IllegalStateException("Received a packet before the packet listener was initialized");
              }
+-
 +            // Paper start - packet limiter
 +            if (this.stopReadingPackets) {
 +                return;
@@ -173,7 +174,7 @@
 +                            return;
 +                        }
 +                    }
- 
++
 +                    for (Class<?> check = packet.getClass(); check != Object.class; check = check.getSuperclass()) {
 +                        io.papermc.paper.configuration.GlobalConfiguration.PacketLimiter.PacketLimit packetSpecificLimit =
 +                                io.papermc.paper.configuration.GlobalConfiguration.get().packetLimiter.overrides.get(check);
@@ -285,9 +286,11 @@
              action.accept(this);
          } else {
 -            this.pendingActions.add(action);
+-        }
+-    }
 +            this.pendingActions.add(new WrappedConsumer(action)); // Paper - Optimize network
-         }
-     }
++        }
++    }
 +
 +    // Paper start - Add netty task scheduling helper
 +    /**
@@ -343,12 +346,13 @@
 -            this.channel.writeAndFlush(packet, this.channel.voidPromise());
 -        } else {
 -            this.channel.write(packet, this.channel.voidPromise());
+-        }
 +        // Paper start - Optimize network
 +        final net.minecraft.server.level.ServerPlayer player = this.getPlayer();
 +        if (!this.isConnected()) {
 +            packet.onPacketDispatchFinish(player, null);
 +            return;
-         }
++        }
 +        try {
 +            final ChannelFuture future;
 +            // Paper end - Optimize network

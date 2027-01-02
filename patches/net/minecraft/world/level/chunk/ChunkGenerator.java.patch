@@ -1,6 +1,6 @@
 --- a/net/minecraft/world/level/chunk/ChunkGenerator.java
 +++ b/net/minecraft/world/level/chunk/ChunkGenerator.java
-@@ -102,9 +_,16 @@
+@@ -102,11 +_,18 @@
      public ChunkGenerator(BiomeSource biomeSource, Function<Holder<Biome>, BiomeGenerationSettings> generationSettingsGetter) {
          this.biomeSource = biomeSource;
          this.generationSettingsGetter = generationSettingsGetter;
@@ -9,15 +9,17 @@
 +        this.featuresPerStep = net.neoforged.neoforge.common.util.Lazy.of(
              () -> FeatureSorter.buildFeaturesPerStep(List.copyOf(biomeSource.possibleBiomes()), b -> generationSettingsGetter.apply(b).features(), true)
          );
-+    }
-+
+     }
+ 
 +    /// Neo: reset the features per step to let them recompute
 +    @org.jetbrains.annotations.ApiStatus.Internal
 +    public void refreshFeaturesPerStep() {
 +        ((net.neoforged.neoforge.common.util.Lazy<?>) this.featuresPerStep).invalidate();
-     }
- 
++    }
++
      public void validate() {
+         this.featuresPerStep.get();
+     }
 @@ -117,8 +_,8 @@
  
      protected abstract MapCodec<? extends ChunkGenerator> codec();
@@ -247,6 +249,7 @@
                  throw new ReportedException(report);
              }
          }
+-    }
 +        this.fixSnow(level, chunk); // Paper - fix MC-119599
 +    
 +        }
@@ -265,7 +268,7 @@
 +            limitedRegion.saveEntities();
 +            limitedRegion.breakLink();
 +        }
-     }
++    }
 +
 +    public void applyBiomeDecoration(
 +        final WorldGenLevel level, final ChunkAccess chunk, final StructureManager structureManager, final boolean addVanillaDecorations

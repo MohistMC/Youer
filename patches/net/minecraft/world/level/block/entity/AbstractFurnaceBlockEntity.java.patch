@@ -184,6 +184,10 @@
  
 -    public int getBurnDuration(ServerLevel level, ItemStack fuelItem) {
 -        return ResolvableInt.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::burnTime, this.getLootContext(level), 0);
+-    }
+-
+-    public float getSpeedMultiplier(ServerLevel level, ItemStack fuelItem) {
+-        return ResolvableFloat.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::speedMultiplier, this.getLootContext(level), 1.0F);
 +    private static boolean burn(NonNullList<ItemStack> items, ItemStack inputItemStack, ItemStack result, RecipeHolder<? extends AbstractCookingRecipe> recipe, net.minecraft.world.level.Level level, BlockPos blockPos) { // CraftBukkit
 +        // CraftBukkit start - fire FurnaceSmeltEvent
 +        org.bukkit.inventory.ItemStack apiIngredient = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(inputItemStack);
@@ -209,10 +213,8 @@
 +
 +        burn(items, inputItemStack, result);
 +        return true; // Paper - make burn return a boolean again
-     }
- 
--    public float getSpeedMultiplier(ServerLevel level, ItemStack fuelItem) {
--        return ResolvableFloat.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::speedMultiplier, this.getLootContext(level), 1.0F);
++    }
++
 +    protected int getBurnDuration(ServerLevel level, ItemStack fuelItem) {
 +        // Neo: add fuel stack to loot context
 +        return ResolvableInt.getFromItem(fuelItem, DataComponents.COOKING_FUEL, CookingFuel::burnTime, this.getLootContext(level, fuelItem), 0);
@@ -224,7 +226,7 @@
      }
  
      private static int getTotalCookTime(RecipeHolder<? extends AbstractCookingRecipe> recipe, AbstractFurnaceBlockEntity entity) {
-@@ -326,14 +_,31 @@
+@@ -326,11 +_,17 @@
  
      @Override
      public void setItem(int slot, ItemStack itemStack) {
@@ -243,10 +245,10 @@
              this.cookingTotalTime = getTotalCookTime(serverLevel, this);
              this.cookingTimer = 0;
              this.setChanged();
-+        }
-+    }
-+
-+    @Override
+@@ -338,6 +_,17 @@
+     }
+ 
+     @Override
 +    public void onTransfer(int slot, int amountChange, net.neoforged.neoforge.transfer.transaction.TransactionContext transaction) {
 +        if (slot == 0) {
 +            int currentAmount = this.getItem(slot).getCount();
@@ -254,9 +256,13 @@
 +                this.cookingResetJournal.updateSnapshots(transaction);
 +                this.needsCookingReset = true;
 +            }
-         }
-     }
- 
++        }
++    }
++
++    @Override
+     public boolean canPlaceItem(int slot, ItemStack itemStack) {
+         if (slot == 2) {
+             return false;
 @@ -368,8 +_,8 @@
      public void awardUsedRecipes(Player player, List<ItemStack> itemStacks) {
      }

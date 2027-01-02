@@ -98,7 +98,7 @@
      protected int fallFlyTicks;
      private long lastKineticHitFeedbackTime = -2147483648L;
      private BlockPos lastPos;
-@@ -276,17 +_,39 @@
+@@ -276,18 +_,41 @@
      private float swimAmount;
      private float swimAmountO;
      protected Brain<?> brain;
@@ -134,11 +134,14 @@
      protected LivingEntity(EntityType<? extends LivingEntity> type, Level level) {
          super(type, level);
          this.attributes = new AttributeMap(DefaultAttributes.getSupplier(type));
+-        this.setHealth(this.getMaxHealth());
 +        this.initAttributes(); // Purpur - Configurable entity base attributes
 +        this.craftAttributes = new org.bukkit.craftbukkit.attribute.CraftAttributeMap(this.attributes); // CraftBukkit
-         this.setHealth(this.getMaxHealth());
++        // CraftBukkit - this.setHealth(this.getMaxHealth()) inlined and simplified to skip the instanceof check for Player, as getBukkitEntity() is not initialized in constructor
++        this.entityData.set(LivingEntity.DATA_HEALTH_ID, this.getMaxHealth());
          this.equipment = this.createEquipment();
          this.blocksBuilding = true;
+         this.reapplyPosition();
 @@ -357,6 +_,8 @@
              .add(Attributes.AIR_DRAG_MODIFIER)
              .add(Attributes.FRICTION_MODIFIER)
@@ -343,6 +346,21 @@
              this.level().addFreshEntity(entity);
          }
  
+@@ -793,7 +_,13 @@
+ 
+     @Override
+     protected void readAdditionalSaveData(ValueInput input) {
+-        this.internalSetAbsorptionAmount(input.getFloatOr("AbsorptionAmount", 0.0F));
++        // Paper start - Check for NaN
++        float absorptionAmount = input.getFloatOr("AbsorptionAmount", 0.0F);
++        if (Float.isNaN(absorptionAmount)) {
++            absorptionAmount = 0;
++        }
++        this.internalSetAbsorptionAmount(absorptionAmount);
++        // Paper end - Check for NaN
+         if (this.level() != null && !this.level().isClientSide()) {
+             input.read("attributes", AttributeInstance.Packed.LIST_CODEC).ifPresent(this.getAttributes()::apply);
+         }
 @@ -806,7 +_,18 @@
              this.effectsDirty = true;
          }
@@ -583,22 +601,65 @@
          }
      }
  
-@@ -1173,8 +_,12 @@
+@@ -1170,11 +_,47 @@
+     }
+ 
+     public float getHealth() {
++        // CraftBukkit start - Use unscaled health
++        if (this instanceof ServerPlayer player) {
++            return (float) player.getBukkitEntity().getHealth();
++        }
++        // CraftBukkit end
          return this.entityData.get(DATA_HEALTH_ID);
      }
  
 -    public void setHealth(float health) {
 -        this.entityData.set(DATA_HEALTH_ID, Math.clamp(health, 0.0F, this.getMaxHealth()));
++    // Paper start - Check for NaN
++    public void setHealth(float health, final boolean clamp) { // Paper - Fix MC-17876 - add clamp parameter
++        if (Float.isNaN(health)) { health = getMaxHealth(); if (this.valid) {
++            System.err.println("[NAN-HEALTH] " + getScoreboardName() + " had NaN health set");
++        } } // Paper end - Check for NaN
++        // CraftBukkit start - Handle scaled health
++        if (this instanceof ServerPlayer) {
++            org.bukkit.craftbukkit.entity.CraftPlayer player = ((ServerPlayer) this).getBukkitEntity();
++            // Squeeze
++            if (health < 0.0F) {
++                player.setRealHealth(0.0);
++            } else if (clamp && health > player.getMaxHealth()) { // Paper - Fix MC-17876
++                player.setRealHealth(player.getMaxHealth());
++            } else {
++                player.setRealHealth(health);
++            }
++
++            player.updateScaledHealth(false);
++            return;
++        }
++        // CraftBukkit end
++        // Paper start - Fix MC-17876
++        if (clamp) {
++            health = Math.clamp(health, 0.0F, this.getMaxHealth());
++        } else {
++            health = Math.max(health, 0.0F);
++        }
++
++        this.entityData.set(DATA_HEALTH_ID, health);
++    }
 +    public void setHealth(final float health) {
 +        this.setHealth(health, true);
-+    }
-+
-+    public void setHealth(final float health, final boolean clamp) { // Paper - Fix MC-17876
-+        this.entityData.set(DATA_HEALTH_ID, clamp ? Math.clamp(health, 0.0F, this.getMaxHealth()) : health);
++        // Paper end - Fix MC-17876
      }
  
      public boolean isDeadOrDying() {
-@@ -1198,12 +_,22 @@
+@@ -1191,19 +_,29 @@
+             return false;
+         }
+ 
+-        if (this.isDeadOrDying()) {
++        if (this.isRemoved() || this.dead || this.getHealth() <= 0.0F) { // CraftBukkit - Don't allow entities that got set to dead/killed elsewhere to get damaged and die
+             return false;
+         }
+ 
          if (source.is(DamageTypeTags.IS_FIRE) && this.hasEffect(MobEffects.FIRE_RESISTANCE)) {
              return false;
          }
@@ -635,25 +696,24 @@
 +                this.damageContainers.pop();
                  return false;
              }
- 
++
 +            // Neo: If we are going to do damage despite invulnerability (due to the damage being higher than prior), we need to setup the container differently.
 +            this.damageContainers.peek().setShouldCauseSideEffects(false);
 +            this.damageContainers.peek().setPostAttackInvulnerabilityTicks(this.damageCooldownTime);
 +            this.damageContainers.peek().setReduction(net.neoforged.neoforge.common.damagesource.DamageContainer.Reduction.INVULNERABILITY, this.lastHurt);
-+
+ 
              this.actuallyHurt(level, source, damage - this.lastHurt);
+-            this.lastHurt = damage;
+-            tookFullDamage = false;
 +            // Neo: lastHurt, in both blocks, needs to always be set to the value of `damage` since it is pre-reduction. Using a post reduction value invalidates iframes.
 +            // Since we're in the "damage while invuln is active" block, we need to make sure we don't reduce the lastHurt amount.
 +            this.lastHurt = java.lang.Math.max(this.lastHurt, damage);
 +            this.damageCooldownTime = this.damageContainers.peek().getPostAttackInvulnerabilityTicks();
-+        } else {
-+            this.actuallyHurt(level, source, damage);
-             this.lastHurt = damage;
--            tookFullDamage = false;
--        } else {
+         } else {
 -            this.lastHurt = damage;
 -            this.damageCooldownTime = 20;
--            this.actuallyHurt(level, source, damage);
+             this.actuallyHurt(level, source, damage);
++            this.lastHurt = damage;
 +            this.damageCooldownTime = this.damageContainers.peek().getPostAttackInvulnerabilityTicks();
              this.hurtDuration = 10;
              this.hurtTime = this.hurtDuration;
@@ -806,13 +866,10 @@
 +            if (protection != null && net.neoforged.neoforge.common.CommonHooks.onLivingUseTotem(this, killingDamage, itemStack, hand)) {
 +                usedHand = hand;
                  protectionItem = itemStack.copy();
--                itemStack.shrink(1);
-                 break;
-             }
-         }
- 
--        if (protectionItem != null) {
--            if (this instanceof ServerPlayer player) {
++                break;
++            }
++        }
++
 +        final org.bukkit.inventory.EquipmentSlot handSlot = (usedHand != null) ? org.bukkit.craftbukkit.CraftEquipmentSlot.getHand(usedHand) : null;
 +        final org.bukkit.event.entity.EntityResurrectEvent event = new org.bukkit.event.entity.EntityResurrectEvent(this.getBukkitEntity(), handSlot);
 +        event.setCancelled(protectionItem == null);
@@ -822,7 +879,13 @@
 +            protection = null;
 +        } else {
 +            if (!itemStack.isEmpty() && protectionItem != null) {
-+                itemStack.shrink(1);
+                 itemStack.shrink(1);
+-                break;
+-            }
+-        }
+-
+-        if (protectionItem != null) {
+-            if (this instanceof ServerPlayer player) {
 +            }
 +            // Paper start - fix NPE when pre-cancelled EntityResurrectEvent is uncancelled
 +            if (protection == null) {
@@ -859,7 +922,18 @@
 -            if (killer != null) {
 -                killer.awardKillScore(this, source);
 -            }
-+            if (this.level() instanceof ServerLevel serverLevel) {
+-
+-            if (this.isSleeping()) {
+-                this.stopSleeping();
+-            }
+-
+-            this.stopUsingItem();
+-            if (!this.level().isClientSide() && this.hasCustomName()) {
+-                LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
+-            }
+-
+-            this.handleKillingBlow();
+             if (this.level() instanceof ServerLevel serverLevel) {
 +                // Paper start
 +                this.deathDropItems = new java.util.ArrayList<>();
 +                if (sourceEntity != null) {
@@ -874,25 +948,16 @@
 +                    this.setHealth((float) deathEvent.getReviveHealth());
 +                    return;
 +                }
- 
--            if (this.isSleeping()) {
--                this.stopSleeping();
--            }
++
 +                // Youer start - inline former lambda so mod mixin targets stay in die() bytecode
 +                if (killer != null) {
 +                    killer.awardKillScore(this, source);
 +                }
- 
--            this.stopUsingItem();
--            if (!this.level().isClientSide() && this.hasCustomName()) {
--                LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
--            }
++
 +                if (this.isSleeping()) {
 +                    this.stopSleeping();
 +                }
- 
--            this.handleKillingBlow();
--            if (this.level() instanceof ServerLevel serverLevel) {
++
 +                this.stopUsingItem();
 +                if (!this.level().isClientSide() && this.hasCustomName()) {
 +                    if (io.papermc.paper.configuration.GlobalConfiguration.get().logging.namedLivingEntityDeaths) LOGGER.info("Named entity {} died: {}", this, this.getCombatTracker().getDeathMessage().getString());
@@ -948,7 +1013,7 @@
          boolean playerKilled = this.lastHurtByPlayerMemoryTime > 0;
          if (this.shouldDropLoot(level)) {
              this.dropFromLootTable(level, source, playerKilled);
-@@ -1554,9 +_,23 @@
+@@ -1554,18 +_,33 @@
  
          this.dropEquipment(level);
          this.dropExperience(level, source.getEntity());
@@ -960,8 +1025,8 @@
      }
  
      protected void dropEquipment(ServerLevel level) {
-+    }
-+
+     }
+ 
 +    public int getExpReward(ServerLevel level, @Nullable Entity killer) {
 +        if (!this.wasExperienceConsumed()
 +            && (this.isAlwaysExperienceDropper()
@@ -969,10 +1034,11 @@
 +            return net.neoforged.neoforge.event.EventHooks.getExperienceDrop(this, this.getLastHurtByPlayer(), this.getExperienceReward(level, killer));
 +        }
 +        return 0;
-     }
- 
++    }
++
      protected void dropExperience(ServerLevel level, @Nullable Entity killer) {
-@@ -1565,7 +_,8 @@
+         if (!this.wasExperienceConsumed()
+             && (
                  this.isAlwaysExperienceDropper()
                      || this.lastHurtByPlayerMemoryTime > 0 && this.shouldDropExperience() && level.getGameRules().get(GameRules.MOB_DROPS)
              )) {
@@ -1042,20 +1108,20 @@
      }
  
      public boolean isLookingAtMe(LivingEntity target, double coneSize, boolean adjustForDistance, boolean seeThroughTransparentBlocks, double... gazeHeights) {
-@@ -1820,6 +_,13 @@
-         } else {
+@@ -1821,6 +_,13 @@
              effectiveFallDistance = fallDistance;
          }
-+
+ 
 +        var event = net.neoforged.neoforge.common.CommonHooks.onLivingFall(this, effectiveFallDistance, damageModifier);
 +        if (event.isCanceled()) {
 +            return false;
 +        }
 +        effectiveFallDistance = event.getDistance();
 +        damageModifier = event.getDamageMultiplier();
- 
++
          boolean damaged = super.causeFallDamage(effectiveFallDistance, damageModifier, damageSource);
          int dmg = this.calculateFallDamage(effectiveFallDistance, damageModifier);
+         if (dmg > 0) {
 @@ -1884,11 +_,11 @@
              int xx = Mth.floor(this.getX());
              int yy = Mth.floor(this.getY() - 0.2F);
@@ -1225,9 +1291,10 @@
  
      public final void setArrowCount(int count) {
 -        this.entityData.set(DATA_ARROW_COUNT_ID, count);
+-    }
 +        // CraftBukkit start
 +        setArrowCount(count, false);
-     }
++    }
 +
 +    public final void setArrowCount(int i, boolean flag) {
 +        ArrowBodyCountChangeEvent event = CraftEventFactory.callArrowBodyCountChangeEvent(this, getArrowCount(), i, flag);
@@ -1600,6 +1667,15 @@
      }
  
      @Override
+@@ -3385,7 +_,7 @@
+     }
+ 
+     public final void setAbsorptionAmount(float absorptionAmount) {
+-        this.internalSetAbsorptionAmount(Math.clamp(absorptionAmount, 0.0F, this.getMaxAbsorption()));
++        this.internalSetAbsorptionAmount(!Float.isNaN(absorptionAmount) ? Math.clamp(absorptionAmount, 0.0F, this.getMaxAbsorption()) : 0.0F); // Paper - Check for NaN
+     }
+ 
+     protected void internalSetAbsorptionAmount(float absorptionAmount) {
 @@ -3414,8 +_,11 @@
  
      private void updatingUsingItem() {

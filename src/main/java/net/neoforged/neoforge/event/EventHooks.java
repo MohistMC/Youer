@@ -1239,16 +1239,4 @@ public class EventHooks {
         }
         return enchLevel;
     }
-
-    /// Called from [#processEquipmentDropChance(ServerLevel,LivingEntity,DamageSource,float,EquipmentSlot)] to allow changing the slot chance.
-    ///
-    /// @param level          Level instance
-    /// @param entity         Entity dropping equipment
-    /// @param killingBlow    Damage source used to kill the entity
-    /// @param chance         Mutable chance to modify in the event
-    /// @param originalChance Chance before enchantments ran
-    /// @param slot           Slot containing the item to drop
-    public static void onEquipmentDropChance(ServerLevel level, LivingEntity entity, DamageSource killingBlow, MutableFloat chance, float originalChance, @Nullable EquipmentSlot slot) {
-        NeoForge.EVENT_BUS.post(new GetEquipmentDropChanceEvent(level, entity, killingBlow, chance, originalChance, slot));
-    }
 }

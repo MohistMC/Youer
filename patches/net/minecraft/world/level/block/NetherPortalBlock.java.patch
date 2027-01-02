@@ -130,8 +130,11 @@
 -        } else {
 -            if (entity.isSpectator()) {
 -                return null;
+-            }
+-
 +        } else if (result == null || result.canCreatePortal()) { // CraftBukkit
-+            Direction.Axis sourcePortalAxis = entity.level().getBlockState(portalEntryPos).getOptionalValue(AXIS).orElse(Direction.Axis.X);
+             Direction.Axis sourcePortalAxis = entity.level().getBlockState(portalEntryPos).getOptionalValue(AXIS).orElse(Direction.Axis.X);
+-            Optional<BlockUtil.FoundRectangle> createdExit = newLevel.getPortalForcer().createPortal(approximateExitPos, sourcePortalAxis);
 +            Optional<BlockUtil.FoundRectangle> createdExit;
 +            // Youer start - vanilla 2-arg createPortal shape, the entity travels via a thread local
 +            PORTAL_CREATE_ENTITY.set(entity);
@@ -139,10 +142,7 @@
 +                createdExit = newLevel.getPortalForcer().createPortal(approximateExitPos, sourcePortalAxis);
 +            } finally {
 +                PORTAL_CREATE_ENTITY.remove();
-             }
--
--            Direction.Axis sourcePortalAxis = entity.level().getBlockState(portalEntryPos).getOptionalValue(AXIS).orElse(Direction.Axis.X);
--            Optional<BlockUtil.FoundRectangle> createdExit = newLevel.getPortalForcer().createPortal(approximateExitPos, sourcePortalAxis);
++            }
 +            // Youer end
              if (createdExit.isEmpty()) {
 -                LOGGER.error("Unable to create a portal, likely target out of worldborder");

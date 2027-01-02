@@ -13,7 +13,7 @@
      private final Long2ObjectMap<Optional<R>> storage = new Long2ObjectOpenHashMap<>();
      private final LongLinkedOpenHashSet dirtyChunks = new LongLinkedOpenHashSet();
      private final Codec<P> codec;
-@@ -53,10 +_,23 @@
+@@ -53,11 +_,24 @@
      private final Function<Runnable, R> factory;
      private final HolderGetter.Provider registryAccess;
      private final ChunkIOErrorReporter errorReporter;
@@ -22,7 +22,7 @@
      private final LongSet loadedChunks = new LongOpenHashSet();
      private final Long2ObjectMap<CompletableFuture<Optional<SectionStorage.PackedChunk<P>>>> pendingLoads = new Long2ObjectOpenHashMap<>();
      private final Object loadLock = new Object();
-+
+ 
 +    // Paper start - rewrite chunk system
 +    private final SimpleRegionStorage simpleRegionStorage; // Youer - keep vanilla field for mod accessors
 +    private final RegionFileStorage regionStorage;
@@ -35,9 +35,10 @@
 +    @Override
 +    public void moonrise$close() throws IOException {}
 +    // Paper end - rewrite chunk system
- 
++
      public SectionStorage(
          SimpleRegionStorage simpleRegionStorage,
+         Codec<P> codec,
 @@ -68,7 +_,7 @@
          ChunkIOErrorReporter errorReporter,
          LevelHeightAccessor levelHeightAccessor
@@ -81,10 +82,8 @@
 -                    throw new CompletionException(throwable);
 -                }
 -            });
-+    private CompletableFuture<Optional<SectionStorage.PackedChunk<P>>> tryRead(final ChunkPos chunkPos) {
-+        throw new IllegalStateException("Only chunk system can write state, offending class:" + this.getClass().getName()); // Paper - rewrite chunk system
-     }
- 
+-    }
+-
 -    private void unpackChunk(ChunkPos pos, SectionStorage.@Nullable PackedChunk<P> packedChunk) {
 -        if (packedChunk == null) {
 -            for (int sectionY = this.levelHeightAccessor.getMinSectionY(); sectionY <= this.levelHeightAccessor.getMaxSectionY(); sectionY++) {
@@ -106,10 +105,8 @@
 -                });
 -            }
 -        }
-+    private void unpackChunk(final ChunkPos pos, final SectionStorage.@Nullable PackedChunk<P> packedChunk) {
-+        throw new IllegalStateException("Only chunk system can load in state, offending class:" + this.getClass().getName()); // Paper - rewrite chunk system
-     }
- 
+-    }
+-
 -    private void writeChunk(ChunkPos chunkPos) {
 -        RegistryOps<Tag> registryOps = this.registryAccess.createSerializationContext(NbtOps.INSTANCE);
 -        Dynamic<Tag> tag = this.writeChunk(chunkPos, registryOps);
@@ -122,6 +119,14 @@
 -        } else {
 -            LOGGER.error("Expected compound tag, got {}", value);
 -        }
++    private CompletableFuture<Optional<SectionStorage.PackedChunk<P>>> tryRead(final ChunkPos chunkPos) {
++        throw new IllegalStateException("Only chunk system can write state, offending class:" + this.getClass().getName()); // Paper - rewrite chunk system
++    }
++
++    private void unpackChunk(final ChunkPos pos, final SectionStorage.@Nullable PackedChunk<P> packedChunk) {
++        throw new IllegalStateException("Only chunk system can load in state, offending class:" + this.getClass().getName()); // Paper - rewrite chunk system
++    }
++
 +    private void writeChunk(final ChunkPos chunkPos) {
 +        throw new IllegalStateException("Only chunk system can write state, offending class:" + this.getClass().getName()); // Paper - rewrite chunk system
      }
@@ -141,9 +146,11 @@
      @Override
      public void close() throws IOException {
 -        this.simpleRegionStorage.close();
+-    }
+-
 +        this.moonrise$close(); // Paper - rewrite chunk system
-     }
- 
++    }
++
 +    /// Neo: Removes the data for the given chunk position.
 +    /// See [NeoForge#937](https://github.com/neoforged/NeoForge/pull/937)
 +    public void remove(ChunkPos chunkPos) {

@@ -58,6 +58,21 @@
 -            this.affectEntitiesAround(level, potion);
 -            if (potion.hasEffects()) {
 -                this.onHitAsPotion(level, potionItemStack, hitResult);
+-            }
+-
+-            if (potion.potion().isPresent() && potion.potion().get().value().hasInstantEffects()) {
+-                level.levelEvent(2007, this.blockPosition(), potion.getColor());
+-                if (!this.isSilent()) {
+-                    level.levelEvent(1054, this.blockPosition(), 0);
+-                }
+-            } else {
+-                level.levelEvent(2002, this.blockPosition(), potion.getColor());
+-                if (!this.isSilent()) {
+-                    level.levelEvent(1053, this.blockPosition(), 0);
+-                }
+-            }
+-
+-            this.discard();
 +            boolean showEffects = this.affectEntitiesAround(level, potion, hitResult); // Paper - pass HitResult / Fix potions splash events
 +            if (true || potion.hasEffects()) { // CraftBukkit - Call event even if no effects to apply
 +                // Youer start - keep vanilla void onHitAsPotion signature for mod mixins
@@ -65,12 +80,8 @@
 +                this.onHitAsPotion(level, potionItemStack, hitResult); // Paper - pass HitResult
 +                showEffects |= this.lastPotionSplashSuccess;
 +                // Youer end
-             }
- 
--            if (potion.potion().isPresent() && potion.potion().get().value().hasInstantEffects()) {
--                level.levelEvent(2007, this.blockPosition(), potion.getColor());
--                if (!this.isSilent()) {
--                    level.levelEvent(1054, this.blockPosition(), 0);
++            }
++
 +            if (showEffects) { // Paper - Fix potions splash events
 +                if (potion.potion().isPresent() && potion.potion().get().value().hasInstantEffects()) {
 +                    level.levelEvent(LevelEvent.PARTICLES_INSTANT_POTION_SPLASH, this.blockPosition(), potion.getColor());
@@ -82,16 +93,9 @@
 +                    if (!this.isSilent()) {
 +                        level.levelEvent(LevelEvent.SOUND_SPELL_POTION_SPLASH, this.blockPosition(), 0);
 +                    }
-                 }
--            } else {
--                level.levelEvent(2002, this.blockPosition(), potion.getColor());
--                if (!this.isSilent()) {
--                    level.levelEvent(1053, this.blockPosition(), 0);
--                }
--            }
++                }
 +            } // Paper - Fix potions splash events
- 
--            this.discard();
++
 +            this.discard(org.bukkit.event.entity.EntityRemoveEvent.Cause.HIT); // CraftBukkit - add Bukkit remove cause
          }
      }
